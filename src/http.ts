@@ -124,7 +124,7 @@ import { listRepoSkills, fetchRepoFileWithSource, fetchRepoSkillDir, resolveSkil
 import { listClaims, listKept, markKept, unmarkKept } from "./claims.js";
 import { makeRedactor, isPlumbingError } from "./redact.js";
 import { isSecretKey, probeMcpServer, boxSecretPolicy, boxExclusion, loadEffectiveMcpStore } from "./mcp-store.js";
-import { allGrantSecrets, discoverOAuth, finishSignIn, pendingReturnTo, removeGrant, renameGrant, signInView, startSignIn, withSignInTokens } from "./mcp-oauth.js";
+import { allGrantSecrets, discoverOAuth, finishSignIn, PASTE_BACK_REDIRECT, pendingReturnTo, removeGrant, signInFromPastedUrl, renameGrant, signInView, startSignIn, withSignInTokens } from "./mcp-oauth.js";
 import { parseDurationSec, type BoxView, type WatchSnapshot } from "./monitor.js";
 import { quietSinceSec, shouldNap } from "./nap.js";
 import { listChanges, readDiff, readFullDiff, discardChange, fetchPull, fetchPullDetail, forgetPull } from "./changes.js";
@@ -3307,7 +3307,20 @@ app.post("/mcp-servers/sign-in.json", async (req: Request, res: Response) => {
       res.status(404).json({ error: "no such server" });
       return;
     }
-    res.json({ url: await startSignIn(server, signInRedirectUri(req), returnTo) });
+    // pasteBack: the organisation blocks this site as a callback, so the provider sends the browser
+    // to a loopback address and the person pastes that address into /mcp-servers/sign-in/finish.json.
+    res.json({ url: await startSignIn(server, body.pasteBack === true ? PASTE_BACK_REDIRECT : signInRedirectUri(req), returnTo) });
+  } catch (e) {
+    res.status(400).json({ error: clientError(e) });
+  }
+});
+app.post("/mcp-servers/sign-in/finish.json", async (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const pasted = String((req.body as Record<string, unknown> | undefined)?.url ?? "").slice(0, 8000);
+  try {
+    const done = await signInFromPastedUrl(pasted);
+    console.error(`[mcp-oauth] ${ownerKey()} signed in to ${done.name} by paste-back${done.account ? ` as ${done.account}` : ""}`);
+    res.json({ ok: true, ...done });
   } catch (e) {
     res.status(400).json({ error: clientError(e) });
   }

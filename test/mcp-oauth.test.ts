@@ -13,6 +13,9 @@ import { registerUserStoreBackend } from "../src/user-store.js";
 import { withPrincipal, type Principal } from "../src/tenancy.js";
 import {
   accessTokenFor,
+  codeFromPastedUrl,
+  PASTE_BACK_REDIRECT,
+  signInFromPastedUrl,
   authServerMetadataCandidates,
   discoverOAuth,
   finishSignIn,
@@ -154,6 +157,25 @@ test("sign in, then a box gets the owner's token; another owner gets nothing", a
   assert.equal(forBob.store.servers.atlassian.enabled, false);
   assert.deepEqual(forBob.signedOut, ["atlassian"]);
   withPrincipal(bob, () => assert.equal(signInView(server()).connected, false));
+});
+
+test("paste-back: a loopback redirect, the landed address pasted back by the same person", async () => {
+  freshStore();
+  const p = fakeProvider();
+  const url = await withPrincipal(alice, () => startSignIn(server(), PASTE_BACK_REDIRECT, "/dashboard/integrations", p.fetcher));
+  assert.equal(new URL(url).searchParams.get("redirect_uri"), "http://127.0.0.1:47613/mcp-oauth/callback");
+  const { state, code } = p.approve(url);
+  const landed = `${PASTE_BACK_REDIRECT}?code=${code}&state=${state}`;
+  assert.deepEqual(codeFromPastedUrl(`  ${landed}
+`), { code, state });
+  assert.deepEqual(codeFromPastedUrl(`code=${code}&state=${state}`), { code, state });
+  assert.equal(codeFromPastedUrl(`${PASTE_BACK_REDIRECT}?error=access_denied`).error, "access_denied");
+  await withPrincipal(alice, () => assert.rejects(signInFromPastedUrl("http://127.0.0.1:47613/"), /no sign-in code/));
+  // Someone else holding the address cannot finish it, and the attempt does not burn it.
+  await withPrincipal(bob, () => assert.rejects(signInFromPastedUrl(landed, p.fetcher), /started by someone else/));
+  const done = await withPrincipal(alice, () => signInFromPastedUrl(landed, p.fetcher));
+  assert.deepEqual(done, { name: "atlassian", account: "a.person@example.com" });
+  withPrincipal(alice, () => assert.equal(signInView(server()).connected, true));
 });
 
 test("near expiry the token is refreshed once and the rotated refresh token kept", async () => {

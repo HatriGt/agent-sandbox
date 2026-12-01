@@ -2217,3 +2217,12 @@ reason. **Sign in to an app** pills under Code mode add Atlassian, Linear, Notio
 and go straight to the provider; an app whose host is already in the list is not offered. The browser
 leaves for the provider and comes back to the same page with `?signin=ok|error`, which becomes a toast
 and is taken off the address. Proof: `node .shots/mcp-oauth/fixture.mjs [--dark] [--empty]`.
+
+### Sign in by link (2026-12-01)
+
+Some organisations allow only listed sign-in callback domains (Atlassian: "Access to this domain is
+restricted"). An oauth row that isn't signed in gets a ghost link icon next to Sign in that opens
+"Sign in to <name> by link". It has two numbered steps: open the sign-in in a new tab (the provider
+redirects to `http://127.0.0.1:47613/mcp-oauth/callback`, which those policies let through, and the
+page doesn't load), then paste that address. Finish stays disabled until the paste holds a `code=`.
+Proof: `.shots/mcp-oauth/fixture.mjs` shots `bylink`, `bylink-pasted`, `bylink-done`.

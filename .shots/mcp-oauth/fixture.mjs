@@ -42,8 +42,13 @@ await page.route("**/*", (route) => {
   const p = new URL(route.request().url()).pathname;
   if (p === "/fleet.json" || p === "/monitor.json") return json(route, { boxes: [], lifecycle: {}, at: now });
   if (p === "/mcp-servers.json" && route.request().method() === "GET") return json(route, { servers, config, baked: {}, lastProvision: {} });
+  if (p === "/mcp-servers/sign-in/finish.json") {
+    asked.push(route.request().postDataJSON());
+    return json(route, { ok: true, name: "atlassian", account: "a.ravichandran@atomdn.com" });
+  }
   if (p === "/mcp-servers/sign-in.json") {
     asked.push(route.request().postDataJSON());
+    if (route.request().postDataJSON().pasteBack) return json(route, { url: "https://mcp.atlassian.com/v1/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A47613%2Fmcp-oauth%2Fcallback" });
     // Stand in for the provider: straight back with ?signin=ok.
     return json(route, { url: `${base}/dashboard/integrations?signin=ok&server=atlassian` });
   }
@@ -64,7 +69,23 @@ if (!empty) {
   console.log("atlassian row:", (await row.innerText()).replace(/\s+/g, " "));
   console.log("linear row:", (await page.getByRole("row", { name: /linear/i }).first().innerText()).replace(/\s+/g, " "));
   console.log("sentry row:", (await page.getByRole("row", { name: /sentry/i }).first().innerText()).replace(/\s+/g, " "));
-  await row.getByRole("button", { name: "Sign in" }).click();
+  await row.hover();
+  await page.waitForTimeout(300);
+  await mcp.screenshot({ path: out("row") });
+  // Sign in by link: the dialog, then a pasted address.
+  await row.getByRole("button", { name: /by link/ }).click();
+  const dlg = page.getByRole("dialog");
+  await dlg.waitFor();
+  await page.waitForTimeout(600);
+  await dlg.screenshot({ path: out("bylink") });
+  await dlg.getByRole("textbox").fill("http://127.0.0.1:47613/mcp-oauth/callback?code=abc123&state=xyz");
+  await page.waitForTimeout(300);
+  await dlg.screenshot({ path: out("bylink-pasted") });
+  await dlg.getByRole("button", { name: "Finish sign-in" }).click();
+  await page.waitForTimeout(900);
+  await page.screenshot({ path: out("bylink-done") });
+  console.log("by-link asked:", JSON.stringify(asked.splice(0)));
+  await row.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL(/signin=ok/, { timeout: 10000 }).catch(() => {});
   await page.locator("section[aria-labelledby='mcp-h']").waitFor({ timeout: 15000 });
   await page.waitForTimeout(1200);

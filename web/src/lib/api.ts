@@ -1376,7 +1376,8 @@ export const api = {
   /** One server's health: the same MCP initialize handshake the in-box claude does at startup, then `tools/list`. */
   mcpTest: (name: string, org?: string) => post<McpProbe>("/mcp-servers/test.json", scoped({ name }, org)),
   /** Where to send the browser to sign in to an OAuth server; it comes back to `returnTo` with ?signin=ok|error. */
-  mcpSignIn: (name: string, returnTo: string) => post<{ url: string }>("/mcp-servers/sign-in.json", { name, returnTo }),
+  mcpSignIn: (name: string, returnTo: string, pasteBack = false) => post<{ url: string }>("/mcp-servers/sign-in.json", { name, returnTo, ...(pasteBack ? { pasteBack } : {}) }),
+  mcpSignInFinish: (url: string) => post<{ ok: true; name: string; account?: string }>("/mcp-servers/sign-in/finish.json", { url }),
   mcpSignOut: (name: string) => post<{ ok: true }>("/mcp-servers/sign-out.json", { name }),
   skills: (signal?: AbortSignal, org?: string) => fetch(url("/skills.json", q(org)), { headers: authHeaders, signal }).then(parse<SkillsResponse>),
   skillMutate: (body: Record<string, unknown>, org?: string) => post<SkillsResponse>("/skills.json", scoped(body, org)),

@@ -339,10 +339,12 @@ export async function startSignIn(s: Pick<McpServer, "name" | "url" | "type">, r
 }
 
 /** Step 2: the browser came back with a code. Stores the grant under the owner who started. */
-export async function finishSignIn(state: string, code: string, fetcher?: Fetcher): Promise<{ owner: string; name: string; returnTo: string; account?: string }> {
+export async function finishSignIn(state: string, code: string, fetcher?: Fetcher, expectOwner?: string): Promise<{ owner: string; name: string; returnTo: string; account?: string }> {
   sweepPending();
   const p = pending.get(state);
   if (!p) throw new Error("This sign-in link expired or was already used. Start again from the MCP page.");
+  // A pasted link is finished by whoever is signed in to the dashboard: it must be the person who started.
+  if (expectOwner !== undefined && p.owner !== expectOwner) throw new Error("This sign-in was started by someone else. Start again from your own MCP page.");
   pending.delete(state);
   const f = fetcher ?? (await guardedFetch());
   const base = { tokenEndpoint: p.plan.tokenEndpoint, clientId: p.clientId, clientSecret: p.clientSecret, authMethod: p.authMethod };
@@ -369,6 +371,36 @@ export async function finishSignIn(state: string, code: string, fetcher?: Fetche
   store.grants[p.name] = JSON.parse(JSON.stringify(grant)) as McpGrant;
   saveGrants(store, p.owner);
   return { owner: p.owner, name: p.name, returnTo: p.returnTo, ...(grant.account ? { account: grant.account } : {}) };
+}
+
+/**
+ * The redirect for organisations that block this site as a sign-in callback (Atlassian admins can
+ * allow only listed domains; loopback addresses stay allowed because desktop clients use them). The
+ * browser lands on a page that does not load, and the person pastes its address back: see
+ * signInFromPastedUrl. Nothing listens on this port; it only has to be a valid loopback redirect.
+ */
+export const PASTE_BACK_REDIRECT = "http://127.0.0.1:47613/mcp-oauth/callback";
+
+/** Reads code and state out of the address the provider sent the browser to (whole URL or just its query). */
+export function codeFromPastedUrl(pasted: string): { code?: string; state?: string; error?: string } {
+  const t = pasted.trim();
+  let q: URLSearchParams;
+  try {
+    q = new URL(t).searchParams;
+  } catch {
+    q = new URLSearchParams(t.replace(/^[^?]*\?/, ""));
+  }
+  const error = q.get("error_description") ?? q.get("error") ?? undefined;
+  return { ...(q.get("code") ? { code: q.get("code")! } : {}), ...(q.get("state") ? { state: q.get("state")! } : {}), ...(error ? { error } : {}) };
+}
+
+/** Finishes a paste-back sign-in for the caller. Throws a sentence the dashboard can show. */
+export async function signInFromPastedUrl(pasted: string, fetcher?: Fetcher): Promise<{ name: string; account?: string }> {
+  const { code, state, error } = codeFromPastedUrl(pasted);
+  if (error) throw new Error(`The sign-in was refused: ${error}`);
+  if (!code || !state) throw new Error("That address has no sign-in code in it. Copy the whole address of the tab you landed on after Accept (it starts with http://127.0.0.1).");
+  const done = await finishSignIn(state, code, fetcher, ownerKey());
+  return { name: done.name, ...(done.account ? { account: done.account } : {}) };
 }
 
 /** The returnTo of a pending sign-in, so a failed callback can still go back to the right page. */

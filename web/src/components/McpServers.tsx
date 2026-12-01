@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Braces, Check, ClipboardPaste, Copy, List, LogIn, LogOut, Pencil, Plug, Plus, RotateCcw, Trash2, UserRound, WandSparkles, X, Zap } from "lucide-react";
+import { Braces, Check, ClipboardPaste, Copy, ExternalLink, Link2, List, LogIn, LogOut, Pencil, Plug, Plus, RotateCcw, Trash2, UserRound, WandSparkles, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, followedLine, type McpServersResponse, type McpServerView, type OrgRef } from "@/lib/api";
 import { SharedBy } from "@/components/org/SharedBy";
@@ -15,6 +15,7 @@ import { Sheet } from "@/components/ui/sheet";
 import { Dialog, DialogContent, DialogFooter } from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
+import { Field, Input } from "@/components/ui/field";
 import { ArmButton } from "@/components/ui/arm-button";
 import { Switch } from "@/components/ui/switch";
 import { DataTable, MetaLine, StatusDot, type Column } from "@/components/ui/data-table";
@@ -438,6 +439,7 @@ function ServerActions({
 }) {
   const [busy, setBusy] = React.useState(false);
   const [signing, setSigning] = React.useState(false);
+  const [byLink, setByLink] = React.useState(false);
   const signedIn = !!s.signIn?.connected;
   const toggle = () => {
     setBusy(true);
@@ -470,6 +472,19 @@ function ServerActions({
           Sign in
         </Button>
       )}
+      {s.auth === "oauth" && signInHere && !signedIn && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button size="icon-xs" variant="ghost" onClick={() => setByLink(true)} disabled={!s.enabled} aria-label={`Sign in to ${s.name} by link`}>
+              <Link2 />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Sign in by link, for organisations that block this site</TooltipContent>
+        </Tooltip>
+      )}
+      <Dialog open={byLink} onOpenChange={setByLink}>
+        {byLink && <SignInByLink name={s.name} onDone={() => { setByLink(false); onSignedOut(); }} onClose={() => setByLink(false)} />}
+      </Dialog>
       {s.auth === "oauth" && signInHere && signedIn && (
         <ArmButton size="icon-xs" variant="ghost" icon={<LogOut />} label={`Sign out of ${s.name}`} armedLabel="Sign out?" onConfirm={signOut} />
       )}
@@ -515,6 +530,104 @@ async function startSignIn(name: string): Promise<void> {
     toast.error(`Could not start the sign-in to ${name}`, { description: errMsg(e) });
     throw e;
   }
+}
+
+/**
+ * Sign-in for organisations whose admin allows only listed callback domains (Atlassian's "Access to
+ * this domain is restricted"): the provider sends the browser to a loopback address instead, which
+ * every such policy lets through, and the person pastes the address that tab landed on.
+ */
+function SignInByLink({ name, onDone, onClose }: { name: string; onDone: () => void; onClose: () => void }) {
+  const [url, setUrl] = React.useState<string | null>(null);
+  const [startErr, setStartErr] = React.useState<string | null>(null);
+  const [opened, setOpened] = React.useState(false);
+  const [pasted, setPasted] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [err, setErr] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    api
+      .mcpSignIn(name, window.location.pathname, true)
+      .then((r) => live && setUrl(r.url))
+      .catch((e: unknown) => live && setStartErr(errMsg(e)));
+    return () => {
+      live = false;
+    };
+  }, [name]);
+  const looksRight = /[?&]code=/.test(pasted);
+  const finish = async () => {
+    if (!looksRight || busy) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await api.mcpSignInFinish(pasted);
+      toast.success(`Signed in to ${r.name}`, { description: r.account ? `As ${r.account}. Sandboxes get it from their next run or turn.` : "Sandboxes get it from their next run or turn." });
+      onDone();
+    } catch (e) {
+      setErr(errMsg(e));
+      setBusy(false);
+    }
+  };
+  return (
+    <DialogContent title={`Sign in to ${name} by link`} description="For organisations that block this site as a sign-in address. Two steps, same account." className="w-[min(34rem,calc(100vw-2rem))]">
+      <ol className="flex flex-col gap-4 text-meta">
+        <li className="flex flex-col gap-2">
+          <p>
+            <span className="text-muted-foreground stamp mr-2">1</span>
+            Open the sign-in, choose your site and press Accept. The tab then lands on a page that does not load. That is expected.
+          </p>
+          <div>
+            {startErr ? (
+              <p className="bg-destructive/10 text-destructive rounded-lg px-3 py-2" role="alert">
+                {startErr}
+              </p>
+            ) : (
+              <Button size="sm" asChild={!!url} loading={!url} variant={opened ? "secondary" : "default"}>
+                {url ? (
+                  <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>
+                    <ExternalLink />
+                    {opened ? "Open again" : "Open sign-in"}
+                  </a>
+                ) : (
+                  <span>Preparing…</span>
+                )}
+              </Button>
+            )}
+          </div>
+        </li>
+        <li className="flex flex-col gap-2">
+          <p>
+            <span className="text-muted-foreground stamp mr-2">2</span>
+            Copy the whole address of that tab and paste it here.
+          </p>
+          <Field label="Address" hint="Starts with http://127.0.0.1 and holds a code that works once, for you only." error={err ?? (pasted && !looksRight ? "That address has no code in it yet. Press Accept first." : undefined)}>
+            {(w) => (
+              <Input
+                {...w}
+                mono
+                autoFocus={opened}
+                value={pasted}
+                placeholder="http://127.0.0.1:47613/mcp-oauth/callback?code=…"
+                onChange={(e) => setPasted(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void finish();
+                }}
+              />
+            )}
+          </Field>
+        </li>
+      </ol>
+      <DialogFooter>
+        <Button type="button" size="sm" variant="ghost" onClick={onClose} className="ml-auto">
+          Cancel
+        </Button>
+        <Button size="sm" loading={busy} disabled={!looksRight} onClick={() => void finish()}>
+          <LogIn />
+          Finish sign-in
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  );
 }
 
 /* ───────────────────────────── apps you sign in to ───────────────────────────── */
