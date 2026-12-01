@@ -43,7 +43,6 @@ export function CodeModeSetting({ data, enabledServers }: { data: McpServersResp
       const choice = prefs.agents.find((a) => a.id === prefs.defaultAgent);
       const saved = await api.saveAgentPrefs({
         defaultAgent: prefs.defaultAgent,
-        defaultModel: prefs.defaultModel ?? "",
         codeMode: next,
         ...(choice?.supervised === false ? { allowPartialSupervision: true } : {}),
       });

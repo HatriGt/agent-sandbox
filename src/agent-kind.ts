@@ -8,6 +8,8 @@
  * broker) self-detects the agent without plumbing it through each caller.
  */
 import { allBlobs, hasUserStoreBackend, loadBlob, saveBlob, ownerKey } from "./user-store.js";
+import { INCLUDED, normalizeRoutes, routesOf, type ModelRoutes } from "./model-routes.js";
+import type { ProviderRecord } from "./providers.js";
 
 export type AgentKind = "claude" | "omp" | "codex" | "opencode";
 
@@ -26,8 +28,13 @@ export function isAgentKind(v: unknown): v is AgentKind {
 
 export interface AgentPrefs {
   defaultAgent: AgentKind;
-  /** The model the composer preselects for this owner (a model id of the default agent); absent = the agent's own default. */
-  defaultModel?: string;
+  /**
+   * Bring your own key (docs/plan-model-access.md): what Chats and Automations run on â€” a source
+   * ("included" or a saved provider id) and the default model on it. A lane absent = the
+   * deployment's route and model. Replaces the older `defaultModel`, which reads back as
+   * `routes.chats = { source: "included", model }`.
+   */
+  routes?: ModelRoutes;
   /** When Claude Code compacts the conversation on its own; absent = "standard" (its default). */
   autoCompact?: AutoCompactMode;
   /**
@@ -72,9 +79,9 @@ export const AGENT_PREFS_KIND = "agent-prefs";
  * Validate a caller-supplied prefs body. Missing means the default; a PRESENT-but-unknown value is
  * an error (silently coercing a typo'd pick to claude would look like the setting didn't save).
  */
-export function normalizeAgentPrefs(raw: unknown): AgentPrefs {
-  const r = (raw ?? {}) as { defaultAgent?: unknown; defaultModel?: unknown; autoCompact?: unknown; codeMode?: unknown };
-  const model = modelOf(r.defaultModel);
+export function normalizeAgentPrefs(raw: unknown, providers?: ProviderRecord[]): AgentPrefs {
+  const r = (raw ?? {}) as { defaultAgent?: unknown; defaultModel?: unknown; routes?: unknown; autoCompact?: unknown; codeMode?: unknown };
+  const model = routesIn(r, providers);
   if (r.codeMode !== undefined && r.codeMode !== null && r.codeMode !== "" && !isCodeModeSetting(r.codeMode)) {
     throw new Error(`codeMode must be one of: ${CODE_MODE_SETTINGS.join(", ")}`);
   }
@@ -91,10 +98,16 @@ export function normalizeAgentPrefs(raw: unknown): AgentPrefs {
   return { defaultAgent: r.defaultAgent, ...model, ...compact };
 }
 
-/** A non-empty, short model id; anything else means "no preference". */
-function modelOf(v: unknown): { defaultModel?: string } {
-  const s = typeof v === "string" ? v.trim().slice(0, 120) : "";
-  return s ? { defaultModel: s } : {};
+/**
+ * The routes of a body or a stored blob. A body's `routes` is validated (a typo'd lane throws, like
+ * a typo'd agent); the older `defaultModel` field still reads as the Chats row on the included
+ * route, so a blob saved before Bring your own key keeps its pick.
+ */
+function routesIn(r: { defaultModel?: unknown; routes?: unknown }, providers?: ProviderRecord[]): { routes?: ModelRoutes } {
+  const routes = r.routes !== undefined ? normalizeRoutes(r.routes, providers) : {};
+  const legacy = typeof r.defaultModel === "string" ? r.defaultModel.trim().slice(0, 120) : "";
+  if (!routes.chats && legacy) routes.chats = { source: INCLUDED, model: legacy };
+  return Object.keys(routes).length ? { routes } : {};
 }
 
 /** "standard" is the default and is not stored, so an untouched blob and a reset one read the same. */
@@ -115,10 +128,13 @@ export function loadAgentPrefs(owner = ownerKey()): AgentPrefs {
   try {
     const raw = loadBlob(AGENT_PREFS_KIND, owner);
     if (!raw) return { defaultAgent: "claude" };
-    const parsed = JSON.parse(raw) as { defaultAgent?: unknown; defaultModel?: unknown; autoCompact?: unknown; codeMode?: unknown };
+    const parsed = JSON.parse(raw) as { defaultAgent?: unknown; defaultModel?: unknown; routes?: unknown; autoCompact?: unknown; codeMode?: unknown };
+    const stored = routesOf(parsed.routes);
+    const legacy = typeof parsed.defaultModel === "string" && parsed.defaultModel.trim() ? parsed.defaultModel.trim().slice(0, 120) : "";
+    const routes = stored.routes?.chats || !legacy ? stored : { routes: { ...stored.routes, chats: { source: INCLUDED, model: legacy } } };
     return {
       defaultAgent: isAgentKind(parsed.defaultAgent) ? parsed.defaultAgent : "claude",
-      ...modelOf(parsed.defaultModel),
+      ...routes,
       ...compactOf(parsed.autoCompact),
       ...codeModeOf(parsed.codeMode),
     };

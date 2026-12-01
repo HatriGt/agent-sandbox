@@ -2123,3 +2123,84 @@ controller now reads those out, and the grid shows them as columns.
   the pin measured, the chips, a search, the sheet with the Columns placeholders, a phone); it
   imports `briefOf` from `dist/` so the mocked rows carry the same `brief` the controller sends.
   `test/trigger-facts.test.ts` pins the six rows that were live on 2026-11-27.
+
+## Round: Bring your own key, and Usage (2026-12-01)
+
+Runs went through the deployment's ccproxy and nothing in the product let a person say "use my
+own Anthropic key for automations, keep chats on the included route". The old Integrations ·
+Model providers table stored keys but nothing pointed work at them, and there was no view of what
+the fleet spends. Two pages under Account now carry this.
+
+- **Bring your own key** (`/dashboard/keys`): two sections on one page. *Keys* is one table where
+  the service's own route sits first as a virtual row ("Included · the service's route · none
+  needed") above the keys the person brought (masked key, model count, which drivers can run on
+  it, and *Used by*: the lanes and automation names pointing at it; a key in use has its Remove
+  button disabled with the reason in the title). *What runs on what* is a three-column sheet:
+  Lane (Chats · Automations, each with a one-line gloss), Source (Included or a key the default
+  driver can use; a key it cannot use is counted in a footnote, not hidden silently), Default
+  model (the models listed from that source, "Opus 5.5" style labels; the first entry is the
+  source's own default). Saving a row is immediate, the sheet never has a Save button.
+- **Overrides at the point of use, not another settings page.** The composer's model menu groups
+  models by source (Included first, then each key by its label) with the default marked and
+  "Back to the default model" at the foot; the key's models carry the catalog's labels and tier
+  dots and a key the chosen coding agent cannot run on is left out. The automation editor gains a
+  *Runs on* row (source + model, "Default · Anthropic · team key · Claude Sonnet 5.5" as the first
+  option); the Autopilot header carries a *Runs on* line with a `change` link to the page.
+- **Usage** (`/dashboard/usage`), first cut: a head sheet of three figures, a flat day histogram
+  with a tooltip, and three bullet-row breakdown sheets. Rejected the same day as basic, generic
+  and non-interactive; the round below replaces it.
+- **Honesty rules.** A missing key or a key the driver cannot use fails the run with a sentence,
+  never a silent fall back to the included route. "every run priced" vs "n of m priced" is a chip
+  on the Spend figure, so an unpriced model is visible, not averaged away.
+- Proof: `node .shots/byok-fixture.mjs [--dark]` over Vite + the local controller with the keys,
+  prefs, usage, models and triggers mocked: the keys page, the routes sheet, Usage over 30 days
+  for everyone and 7 days in tokens, a hovered bar, the Autopilot header line, the editor's Runs
+  on row, the composer's model menu. Outputs `.shots/out/byok-*-{light,dark}.png`.
+
+## Round: Usage, one chart that answers (2026-12-01)
+
+The first Usage page was three numbers, a histogram and three lists: it showed figures but let
+nothing be asked of them. Every question an operator has about spend is a comparison (which
+model, which person, which lane, this month against last, this day against the rest), so the page
+is now one chart that stacks the window by a chosen dimension and every other element is a handle
+on that same chart. Looked at (per `Inspiration sources`) before drawing: Vercel's Usage page
+(one stacked area, a legend that isolates, period deltas in the head), Linear Insights (one
+dimension at a time, segmented not tabbed), PostHog's hover table (a split of the hovered point
+with a total line), and the amicro Mono Charts sheet already in the system for the type.
+
+- **One sheet, one chart.** The card is the Mono Charts sheet: mono eyebrow with the window's
+  dates (`MODEL USAGE · 1 NOV – 30 NOV`), three bold figures (Spend · Tokens · Runs) with mono
+  units and chips, and the chart under them. The metric toggle (Spend | Tokens | Runs) sits in the
+  sheet's top-right; choosing one re-draws the chart in that unit and the matching figure's label
+  goes to foreground ink. Nothing else on the page is a chart.
+- **Deltas against the window before.** Each figure's first chip compares the window with the one
+  just before it, same length (`+25% vs prior 30d`; `new · nothing in the prior 30d` when the
+  earlier window is empty), from the controller's `previous` total in `/usage.json`. The second
+  chip is the figure's own fact: `97.0M in · 6.9M out`, `9.8 a day`, `n of m priced`.
+- **Stacked by one dimension in tiers of the one ink.** The bars stack the day by Model, Source,
+  Lane or Person (an admin on Everyone) in opacity tiers of `--viz-ink-live` (100 · 72 · 52 · 38 ·
+  27 · 18 %), first series at the bottom, never a second hue. Past five series the rest fold into
+  "Others (n)". Daily draws columns; Cumulative draws the running sum as a stacked area with a
+  hairline top, so a month's slope reads at a glance. Dashed `--viz-grid` gridlines at nice ticks
+  (`$0 $20 $40 $60`, `2.5M`, `12`), mono axis labels, the last day always labelled.
+- **The chart answers the pointer and the keyboard.** A crosshair follows the day; the hovered
+  column goes to full tier opacity while the rest dim; the tooltip is a `viz-tile` at `shadow-e2`
+  that splits the day by series (dot, label, share, value) with a total line and a mono footer
+  (`6 runs · 1.1M in · 72k out`), and flips to the pointer's other side at the edge. While a day
+  is under the pointer the head's figures read *that day* as plain text (no spring: a hover
+  cannot wait for a ticker to settle) with the day as the chip (`on Fri 27 Nov`, `2% of the
+  window`); leaving brings the window totals back through the ticker. The chart is focusable:
+  ←/→ scrub, Home/End jump, Enter pins the day (the tooltip says `pinned`), Escape clears.
+- **Legend and table are the same series.** The legend is a row of `viz-pill` chips (dot in the
+  series' tier, label, share). Hovering a chip or a table row lights that series alone; clicking
+  isolates it (the chart draws only it, the table row goes `data-state=selected`, an `all` chip
+  appears to bring the rest back); clicking again clears. The breakdown table below (Model ·
+  Share meter · Spend · Tokens in/out · Runs · Per run) swaps with the dimension, so By person is
+  the same table with people in it, not a separate sheet.
+- **Export is a verb on the page.** `CSV` in the page actions writes the window day by day:
+  totals, then every series' spend and tokens as columns.
+- Proof: `node .shots/byok-fixture.mjs [--dark]`, the usage steps: the page for one person, for
+  everyone (head, legend and axis readouts printed), day 27 hovered (tooltip and head agree on the
+  day's total), Sonnet isolated from the legend with the table row selected, Cumulative, stacked
+  by Person, 7 days in Tokens, then ←/→ and Enter pinning Thu 26 Nov. Outputs
+  `.shots/out/byok-usage-{,everyone,hover,only,cumulative,person,7d-tokens}-{light,dark}.png`.

@@ -581,6 +581,17 @@ const MIGRATIONS: string[] = [
   -- still spreads across the columns.
   ALTER TABLE triggers ADD COLUMN facts_json TEXT;
   `,
+  `
+  -- Bring your own key (docs/plan-model-access.md). What a run ran on, as columns the Usage page
+  -- groups by: the model id, the key's label ("Anthropic"; NULL on the included route) and the
+  -- route ("included" | "key"). cost_usd was only ever written from a digest that carried a price
+  -- (none did); it is now derived from the usage columns and the model's list price at archive time.
+  ALTER TABLE run_archive ADD COLUMN model TEXT;
+  ALTER TABLE run_archive ADD COLUMN provider TEXT;
+  ALTER TABLE run_archive ADD COLUMN route TEXT;
+  -- An automation's own "Runs on": "included", a provider id, or NULL (the Automations row).
+  ALTER TABLE triggers ADD COLUMN provider_id TEXT;
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

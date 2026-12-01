@@ -24,6 +24,8 @@ interface RunSettingsModel {
   current: ModelChoice | null;
   models: ModelChoice[];
   defaultId: string;
+  /** Which entry carries the "default" note when the default is on a key: `${providerId}:${modelId}`; absent = the included `defaultId`. */
+  defaultKey?: string;
   onPick: (m: ModelChoice) => void;
   /** True when the active model is not the deployment default (or comes from your own provider). */
   offDefault: boolean;
@@ -129,7 +131,8 @@ export function HarnessList({ list, value, onChange }: { list: HarnessView[]; va
   );
 }
 
-export function ModelList({ current, models, defaultId, onPick }: RunSettingsModel) {
+export function ModelList({ current, models, defaultId, defaultKey, onPick }: RunSettingsModel) {
+  const isDefault = (m: ModelChoice) => (defaultKey ? `${m.provider ?? ""}:${m.id}` === defaultKey : m.id === defaultId && !m.provider);
   const [q, setQ] = React.useState("");
   const shown = React.useMemo(() => {
     const s = q.trim().toLowerCase();
@@ -174,7 +177,7 @@ export function ModelList({ current, models, defaultId, onPick }: RunSettingsMod
                 <span className={cn("size-2 shrink-0 rounded-full", TIER_TINT[m.tier])} aria-hidden />
                 <span className="text-foreground min-w-0 flex-1 truncate text-meta">
                   {m.label}
-                  {m.id === defaultId && !m.provider && <span className="text-faint ml-1.5 text-micro">default</span>}
+                  {isDefault(m) && <span className="text-faint ml-1.5 text-micro">default</span>}
                 </span>
                 <span className="text-faint hidden truncate font-mono text-micro sm:inline">{m.id}</span>
                 {on && <Check className="text-foreground size-3.5 shrink-0" strokeWidth={2.5} aria-hidden />}

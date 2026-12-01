@@ -745,6 +745,11 @@ export interface TriggerInput {
   quiet: boolean;
   agent?: string;
   model?: string;
+  /**
+   * Bring your own key: what this automation runs on — "included" (the deployment's route), a
+   * saved provider id, or absent (the owner's Automations row). `model` is read on that source.
+   */
+  provider?: string;
   /** Saved harness (src/harness.ts); the trigger's own agent/model win over it. */
   harnessId?: string;
   /** Saved workflow (src/workflow.ts): the rendered task becomes its first step. */
@@ -857,6 +862,10 @@ export function normalizeTrigger(body: unknown): { ok: true; trigger: TriggerInp
   if (b.workflowId !== undefined && b.workflowId !== null && b.workflowId !== "" && !(typeof b.workflowId === "string" && /^wf_[\w-]{6,40}$/.test(b.workflowId))) {
     return { ok: false, error: "workflowId is not a saved workflow id" };
   }
+  if (b.provider !== undefined && b.provider !== null && b.provider !== "" && !(typeof b.provider === "string" && /^(included|[0-9a-f-]{8,64})$/i.test(b.provider))) {
+    return { ok: false, error: "provider must be \"included\" or a saved key id" };
+  }
+  const provider = typeof b.provider === "string" && b.provider ? b.provider : undefined;
   const workflowId = typeof b.workflowId === "string" && b.workflowId ? b.workflowId : undefined;
   // Alert presets default to the built-in Incident responder harness (the owner can pick another).
   const harnessId =
@@ -879,6 +888,7 @@ export function normalizeTrigger(body: unknown): { ok: true; trigger: TriggerInp
       quiet: b.quiet === true,
       ...(typeof b.agent === "string" && b.agent.trim() ? { agent: b.agent.trim() } : {}),
       ...(typeof b.model === "string" && b.model.trim() ? { model: b.model.trim() } : {}),
+      ...(provider ? { provider } : {}),
       ...(harnessId ? { harnessId } : {}),
       ...(workflowId ? { workflowId } : {}),
     },

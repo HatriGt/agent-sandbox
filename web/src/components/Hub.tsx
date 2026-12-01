@@ -21,7 +21,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { RepoPicker, type PickedRepo } from "@/components/RepoPicker";
-import { useModelChoice, type ModelChoice } from "@/components/thread/ModelPicker";
+import { tierOf, useModelChoice, type ModelChoice } from "@/components/thread/ModelPicker";
+import { modelLabel } from "@/components/BringYourOwnKey";
 import { RunOptionChips, type Attempts, type ChipKey, type VerifySpec } from "@/components/thread/RunSettings";
 import { ComposerToolbar, HarnessMenu, ModelMenu, WorkflowMenu, MoreMenu, PlusMenu, SkillsMenu, useComposerMenus, type MoreSection } from "@/components/composer/Toolbar";
 import { SkillMenu } from "@/components/thread/SkillMenu";
@@ -320,12 +321,23 @@ export function Hub({
     setSlash(null);
   };
   const provModels = React.useMemo<ModelChoice[]>(
-    () => (providers?.providers ?? []).flatMap((p) => (p.models ?? []).map((id) => ({ id, label: id, tier: "other" as const, group: p.label, provider: p.id }))),
-    [providers]
+    // A key's models carry the labels and tiers the catalog uses ("Opus 5.5", the tier's dot), and
+    // a key the chosen coding agent cannot run on stays out of the list.
+    () =>
+      (providers?.providers ?? [])
+        .filter((p) => !agent.current || p.drivers.includes(agent.current.id))
+        .flatMap((p) => (p.models ?? []).map((id) => ({ id, label: modelLabel(id, model.models), tier: tierOf(id), group: p.label, provider: p.id }))),
+    [providers, agent.current, model.models]
   );
   const pickerModels = React.useMemo(
-    () => (provModels.length ? [...model.models.map((m) => ({ ...m, group: "Deployment" })), ...provModels] : model.models),
+    () => (provModels.length ? [...model.models.map((m) => ({ ...m, group: "Included" })), ...provModels] : model.models),
     [model.models, provModels]
+  );
+  // Bring your own key: when the Chats row is on a key, that key's model is the default the
+  // picker marks and the composer sends nothing for (the controller applies the row).
+  const keyDefault = React.useMemo(
+    () => (model.defaultProvider ? (provModels.find((m) => m.provider === model.defaultProvider && m.id === model.defaultOnKey) ?? provModels.find((m) => m.provider === model.defaultProvider) ?? null) : null),
+    [model.defaultProvider, model.defaultOnKey, provModels]
   );
   const pickModel = (m: ModelChoice) => {
     if (m.provider) setProvPick(m);
@@ -482,7 +494,9 @@ export function Hub({
         launchId,
         repos: picked.length ? picked.map((p) => ({ repo: p.repo, ref: p.ref || undefined })) : undefined,
         attachments: attached.length ? attached.map((a) => ({ name: a.name, dataUrl: a.dataUrl, kind: a.kind, note: attachmentNote(a) })) : undefined,
-        ...(provPick ? { model: provPick.id, provider: provPick.provider } : model.picked ? { model: model.picked } : {}),
+        // A pick from the Included group while the default is a key says so ("included"), so the
+        // controller's Chats row does not put the thread back on the key.
+        ...(provPick ? { model: provPick.id, provider: provPick.provider } : model.picked ? { model: model.picked, ...(keyDefault ? { provider: "included" } : {}) } : {}),
         // The agent chip shows "partial" before the pick is sent, so choosing it IS the acknowledgement.
         ...(agent.picked ? { agent: agent.picked, ...(agent.current?.supervised === false ? { allowPartialSupervision: true } : {}) } : {}),
         ...(attempts > 1 ? { attempts } : {}),
@@ -541,19 +555,20 @@ export function Hub({
   };
 
   // Everything behind the Settings control, in one object both the panel and the chips read.
-  const activeModel = provPick ?? model.current;
+  const activeModel = provPick ?? (keyDefault && !model.picked ? keyDefault : model.current);
+  const isDefaultModel = (m: ModelChoice | null) => !!m && (keyDefault ? m.provider === keyDefault.provider && m.id === keyDefault.id : m.id === model.defaultId && !m.provider);
   const runOptions = {
     harness: { list: harnesses, value: harness, onChange: setHarness },
     model: {
       current: activeModel,
       models: pickerModels,
       defaultId: model.defaultId,
+      ...(keyDefault ? { defaultKey: `${keyDefault.provider ?? ""}:${keyDefault.id}` } : {}),
       onPick: pickModel,
-      offDefault: !!activeModel && (activeModel.id !== model.defaultId || !!activeModel.provider),
+      offDefault: !!activeModel && !isDefaultModel(activeModel),
       onReset: () => {
         setProvPick(null);
-        const d = model.models.find((m) => m.id === model.defaultId);
-        if (d) model.pick(d);
+        model.clear();
       },
     },
     agent: { choices: agent.choices, current: agent.current, defaultId: agent.defaultId, onPick: agent.pick },

@@ -20,15 +20,28 @@ export interface ModelChoice {
 
 const LS_KEY = (box: string) => `asb-model-${box}`;
 
+/** The tier a model id names ("claude-sonnet-5-5" → sonnet): the dot colour in the picker. */
+export function tierOf(id: string): ModelChoice["tier"] {
+  const m = id.match(/^(?:ak-)?claude-(opus|sonnet|haiku)/);
+  return m ? (m[1] as ModelChoice["tier"]) : "other";
+}
+
 export function useModelChoice(box: string | null): {
   current: ModelChoice | null;
   models: ModelChoice[];
   defaultId: string;
+  /** Bring your own key: the Chats row is on this key (its id) and `defaultOnKey` is the model there. */
+  defaultProvider: string | null;
+  defaultOnKey: string | null;
   pick: (m: ModelChoice) => void;
+  /** Forget the pick: the next message goes on the owner's default again. */
+  clear: () => void;
   picked: string | null;
 } {
   const [models, setModels] = React.useState<ModelChoice[]>([]);
   const [defaultId, setDefaultId] = React.useState("");
+  const [defaultProvider, setDefaultProvider] = React.useState<string | null>(null);
+  const [defaultOnKey, setDefaultOnKey] = React.useState<string | null>(null);
   const [serverCurrent, setServerCurrent] = React.useState<string | null>(null);
   // The pick the user made THIS session (sent with the next message); localStorage bridges reloads.
   const [picked, setPicked] = React.useState<string | null>(() => {
@@ -52,6 +65,8 @@ export function useModelChoice(box: string | null): {
       .then((r) => {
         setModels(r.models);
         setDefaultId(r.default);
+        setDefaultProvider(r.defaultProvider ?? null);
+        setDefaultOnKey(r.defaultModel ?? null);
         setServerCurrent(r.current);
       })
       .catch(() => {});
@@ -70,5 +85,13 @@ export function useModelChoice(box: string | null): {
     },
     [box]
   );
-  return { current, models, defaultId, pick, picked };
+  const clear = React.useCallback(() => {
+    setPicked(null);
+    try {
+      if (box) localStorage.removeItem(LS_KEY(box));
+    } catch {
+      /* storage blocked */
+    }
+  }, [box]);
+  return { current, models, defaultId, defaultProvider, defaultOnKey, pick, clear, picked };
 }

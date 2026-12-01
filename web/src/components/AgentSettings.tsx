@@ -5,6 +5,7 @@ import { api, type AgentPrefs, type HarnessView } from "@/lib/api";
 import type { AutoCompactMode } from "@/lib/context-health";
 import { setAutoCompactMode } from "@/hooks/useAutoCompactMode";
 import { DriverBadges } from "@/components/DriverPicker";
+import { useGo } from "@/lib/route";
 import { Button } from "@/components/ui/button";
 import { Field, inputClass } from "@/components/ui/field";
 import { SettingsSection } from "@/components/ui/settings";
@@ -38,10 +39,10 @@ const COMPACT_HINT: Record<AutoCompactMode, string> = {
 };
 
 export function AgentSettings({ harnesses = [] }: { harnesses?: HarnessView[] }) {
+  const go = useGo();
   const [prefs, setPrefs] = React.useState<AgentPrefs | null>(null);
-  const [catalog, setCatalog] = React.useState<{ default: string; models: { id: string; label: string }[] } | null>(null);
-  // Which control is saving: an agent id, or "model" for the select.
-  const [busy, setBusy] = React.useState<AgentId | "model" | "compact" | null>(null);
+  // Which control is saving: an agent id, or "compact" for the select.
+  const [busy, setBusy] = React.useState<AgentId | "compact" | null>(null);
   const [saved, setSaved] = React.useState(false);
 
   React.useEffect(() => {
@@ -50,14 +51,10 @@ export function AgentSettings({ harnesses = [] }: { harnesses?: HarnessView[] })
       .agentPrefs(ctrl.signal)
       .then(setPrefs)
       .catch(() => {});
-    api
-      .models(undefined, ctrl.signal)
-      .then((r) => setCatalog({ default: r.default, models: r.models }))
-      .catch(() => {});
     return () => ctrl.abort();
   }, []);
 
-  const save = async (next: { defaultAgent: AgentId; defaultModel: string; autoCompact?: AutoCompactMode }, who: AgentId | "model" | "compact") => {
+  const save = async (next: { defaultAgent: AgentId; autoCompact?: AutoCompactMode }, who: AgentId | "compact") => {
     if (!prefs || busy) return;
     setBusy(who);
     try {
@@ -74,10 +71,10 @@ export function AgentSettings({ harnesses = [] }: { harnesses?: HarnessView[] })
     }
   };
   const pick = (id: AgentId) => {
-    if (prefs && prefs.defaultAgent !== id) void save({ defaultAgent: id, defaultModel: prefs.defaultModel ?? "" }, id);
+    if (prefs && prefs.defaultAgent !== id) void save({ defaultAgent: id }, id);
   };
 
-  const isFactory = prefs?.defaultAgent === FACTORY && !prefs?.defaultModel;
+  const isFactory = prefs?.defaultAgent === FACTORY;
   return (
     <SettingsSection
       id="drivers"
@@ -94,7 +91,7 @@ export function AgentSettings({ harnesses = [] }: { harnesses?: HarnessView[] })
       }
       actions={
         prefs && !isFactory ? (
-          <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => void save({ defaultAgent: FACTORY, defaultModel: "" }, FACTORY)} disabled={busy !== null}>
+          <Button size="xs" variant="ghost" className="text-muted-foreground" onClick={() => void save({ defaultAgent: FACTORY }, FACTORY)} disabled={busy !== null}>
             <RotateCcw className="size-3.5" />
             Reset to default
           </Button>
@@ -146,35 +143,13 @@ export function AgentSettings({ harnesses = [] }: { harnesses?: HarnessView[] })
         )}
       </Swap>
       {prefs && (
-        <Field
-          label="Default model"
-          className="mt-5 max-w-xl"
-          hint={
-            catalog === null
-              ? "Loading the model catalog…"
-              : prefs.defaultModel
-                ? "Preselected in every new-task composer you open; a thread keeps whatever it started on."
-                : `New tasks start on the deployment default${catalog.default ? ` (${catalog.models.find((m) => m.id === catalog.default)?.label ?? catalog.default})` : ""}.`
-          }
-        >
-          {(wire) => (
-            <select
-              {...wire}
-              className={cn(inputClass, "cursor-pointer")}
-              value={prefs.defaultModel ?? ""}
-              disabled={busy !== null || catalog === null}
-              onChange={(e) => void save({ defaultAgent: prefs.defaultAgent, defaultModel: e.target.value }, "model")}
-            >
-              <option value="">Deployment default{catalog?.default ? ` — ${catalog.models.find((m) => m.id === catalog.default)?.label ?? catalog.default}` : ""}</option>
-              {(catalog?.models ?? []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-              {prefs.defaultModel && catalog && !catalog.models.some((m) => m.id === prefs.defaultModel) && <option value={prefs.defaultModel}>{prefs.defaultModel} (not in the catalog)</option>}
-            </select>
-          )}
-        </Field>
+        <p className="text-muted-foreground mt-5 max-w-xl text-meta">
+          Which model, and whose key, each new thread and automation runs on is set under{" "}
+          <button type="button" className="text-foreground underline-offset-2 hover:underline" onClick={() => go({ view: "keys" })}>
+            Bring your own key
+          </button>
+          .
+        </p>
       )}
       {prefs && (
         <Field
@@ -188,7 +163,7 @@ export function AgentSettings({ harnesses = [] }: { harnesses?: HarnessView[] })
               className={cn(inputClass, "cursor-pointer")}
               value={prefs.autoCompact ?? "standard"}
               disabled={busy !== null}
-              onChange={(e) => void save({ defaultAgent: prefs.defaultAgent, defaultModel: prefs.defaultModel ?? "", autoCompact: e.target.value as AutoCompactMode }, "compact")}
+              onChange={(e) => void save({ defaultAgent: prefs.defaultAgent, autoCompact: e.target.value as AutoCompactMode }, "compact")}
             >
               <option value="standard">When the context is nearly full (default)</option>
               <option value="early">Early — at about 100K tokens</option>

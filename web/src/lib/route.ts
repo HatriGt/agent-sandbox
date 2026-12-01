@@ -31,6 +31,8 @@ export type ConsoleRoute =
   | { view: "playbooks" }
   | { view: "integrations" }
   | { view: "account" }
+  | { view: "keys" }
+  | { view: "usage" }
   | { view: "org"; id?: string }
   | { view: "connect" }
   | { view: "welcome" }
@@ -56,6 +58,8 @@ export function parseConsolePath(pathname: string): ConsoleRoute {
   if (/^\/autopilot\/playbooks\/?$/.test(rest)) return { view: "playbooks" };
   if (/^\/(accounts|integrations)\/?$/.test(rest)) return { view: "integrations" };
   if (/^\/account\/?$/.test(rest)) return { view: "account" };
+  if (/^\/(keys|account\/keys)\/?$/.test(rest)) return { view: "keys" };
+  if (/^\/(usage|account\/usage)\/?$/.test(rest)) return { view: "usage" };
   const org = rest.match(/^\/org(?:\/([^/]+))?\/?$/);
   if (org) return { view: "org", id: org[1] ? decodeURIComponent(org[1]) : undefined };
   if (/^\/connect\/?$/.test(rest)) return { view: "connect" };
@@ -94,6 +98,10 @@ export function consolePath(r: ConsoleRoute): string {
       return `${BASE}/integrations`;
     case "account":
       return `${BASE}/account`;
+    case "keys":
+      return `${BASE}/keys`;
+    case "usage":
+      return `${BASE}/usage`;
     case "org":
       return r.id ? `${BASE}/org/${encodeURIComponent(r.id)}` : `${BASE}/org`;
     case "connect":

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { lazyRetry } from "@/lib/lazy-retry";
 import { Link, useLocation, useNavigationType } from "react-router";
-import { Activity as ActivityIcon, ArrowRight, Bell, BellOff, Brain, Building2, ChevronRight, Clock, Cpu, FileSearch, GitCompare, Keyboard, Layers, LayoutGrid, ListChecks, LogOut, Menu, MessageCircleQuestion, Moon, MoonStar, Palette, PanelLeftClose, PanelLeftOpen, PanelRight, Pause, Pin, PinOff, Plug, PlugZap, Plus, Search, Shield, Sparkles, Square, Sun, SunMedium, UserRound, WifiOff, Workflow, Zap } from "lucide-react";
+import { Activity as ActivityIcon, ArrowRight, Bell, BellOff, Brain, Building2, ChartColumn, ChevronRight, Clock, Cpu, FileSearch, GitCompare, Keyboard, KeyRound, Layers, LayoutGrid, ListChecks, LogOut, Menu, MessageCircleQuestion, Moon, MoonStar, Palette, PanelLeftClose, PanelLeftOpen, PanelRight, Pause, Pin, PinOff, Plug, PlugZap, Plus, Search, Shield, Sparkles, Square, Sun, SunMedium, UserRound, WifiOff, Workflow, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { setMotionPref, useMotionPref, useReducedMotion, type MotionPref } from "@/lib/motion-pref";
 import { THEMES, setTheme, toggleScheme, useTheme } from "@/lib/theme";
@@ -33,6 +33,8 @@ import { Hub } from "@/components/Hub";
 import { Account } from "@/components/Account";
 import { Connect } from "@/components/Connect";
 import { Admin } from "@/components/Admin";
+import { BringYourOwnKey } from "@/components/BringYourOwnKey";
+import { Usage } from "@/components/Usage";
 import { PageEnter } from "@/components/ui/page";
 import { TrialBadge } from "@/components/TrialBadge";
 import { Capacity } from "@/components/Capacity";
@@ -320,6 +322,14 @@ export default function App() {
     go({ view: "admin" });
     setMobileRail(false);
   }, [go]);
+  const showKeys = React.useCallback(() => {
+    go({ view: "keys" });
+    setMobileRail(false);
+  }, [go]);
+  const showUsage = React.useCallback(() => {
+    go({ view: "usage" });
+    setMobileRail(false);
+  }, [go]);
   const showOrg = React.useCallback(() => {
     go({ view: "org" });
     setMobileRail(false);
@@ -414,6 +424,8 @@ export default function App() {
       { id: "playbooks", label: "Playbooks", icon: <ListChecks />, group: "Go to", keywords: "workflows steps pipeline checks retry yaml autopilot", run: showPlaybooks },
       { id: "integrations", label: "Integrations", hint: "g a", icon: <Plug />, group: "Go to", keywords: "accounts providers secrets github mcp", run: showIntegrations },
       { id: "account", label: "Account", icon: <UserRound />, group: "Go to", keywords: "settings profile keys notifications", run: showAccount },
+      { id: "byok", label: "Bring your own key", icon: <KeyRound />, group: "Go to", keywords: "api key anthropic openai model provider byok", run: showKeys },
+      { id: "usage", label: "Usage", icon: <ChartColumn />, group: "Go to", keywords: "cost spend tokens models dollars", run: showUsage },
       ...(getMe()?.mode === "saas" && getMe()?.role === "admin" ? [{ id: "admin", label: "Admin · users", icon: <Shield />, group: "Go to", keywords: "people members", run: showAdmin }] : []),
       ...(getMe()?.mode === "saas" && getMe()?.kind === "user" ? [{ id: "org", label: "Organisation", icon: <Building2 />, group: "Go to", keywords: "team org company share members invite", run: showOrg }] : []),
       { id: "connect", label: "Connect an IDE", icon: <PlugZap />, group: "Go to", keywords: "cursor claude code mcp api key", run: showConnect },
@@ -590,6 +602,8 @@ export default function App() {
       case "harnesses":
       case "integrations":
       case "account":
+      case "keys":
+      case "usage":
       case "connect":
       case "welcome":
       case "admin":
@@ -689,6 +703,10 @@ export default function App() {
                       ? [{ label: "Organisation" }]
                     : route.view === "connect"
                       ? [{ label: "Account", onClick: showAccount }, { label: "Connect an IDE" }]
+                      : route.view === "keys"
+                        ? [{ label: "Account", onClick: showAccount }, { label: "Bring your own key" }]
+                        : route.view === "usage"
+                          ? [{ label: "Account", onClick: showAccount }, { label: "Usage" }]
                       : [{ label: { history: "History", activity: "Activity", skills: "Skills", memory: "Memory", harnesses: "Harnesses", integrations: "Integrations", account: "Account", welcome: "Welcome" }[route.view] }];
 
   // The expanded rail body is rendered twice — in the desktop <aside> and inside the phone drawer.
@@ -794,7 +812,7 @@ export default function App() {
         {/* Account/Connect must be reachable in token mode too — the operator uses
             notifications, API keys and the IDE wizard just like a saas user. */}
         <NavItem
-          active={view === "account" || view === "connect" || view === "admin" || view === "welcome"}
+          active={view === "account" || view === "connect" || view === "admin" || view === "welcome" || view === "keys" || view === "usage"}
           onClick={showAccount}
           icon={
             getMe()?.kind === "user" ? (
@@ -972,7 +990,7 @@ export default function App() {
               </span>
               {getMe()?.kind === "user" && getMe()?.mode === "saas" && <RailIcon active={view === "org"} onClick={showOrg} icon={<Building2 />} label="Organisation" />}
               <div className="mt-auto flex flex-col items-center gap-1.5">
-                <RailIcon active={view === "account" || view === "connect" || view === "admin" || view === "welcome"} onClick={showAccount} icon={<UserRound />} label={getMe()?.kind === "user" ? "Account" : "Operator"} />
+                <RailIcon active={view === "account" || view === "connect" || view === "admin" || view === "welcome" || view === "keys" || view === "usage"} onClick={showAccount} icon={<UserRound />} label={getMe()?.kind === "user" ? "Account" : "Operator"} />
                 <ThemePicker side="right" align="end">
                   <RailIcon icon={<Palette />} label={`Theme: ${theme.label}`} />
                 </ThemePicker>
@@ -1077,6 +1095,14 @@ export default function App() {
                 ) : view === "admin" ? (
                   <PageEnter className="h-full min-h-0">
                     <Admin onBack={showAccount} />
+                  </PageEnter>
+                ) : view === "keys" ? (
+                  <PageEnter className="h-full min-h-0">
+                    <BringYourOwnKey onBack={showAccount} />
+                  </PageEnter>
+                ) : view === "usage" ? (
+                  <PageEnter className="h-full min-h-0">
+                    <Usage onBack={showAccount} />
                   </PageEnter>
                 ) : route.view === "org" ? (
                   <PageEnter className="h-full min-h-0">

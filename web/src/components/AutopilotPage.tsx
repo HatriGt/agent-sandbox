@@ -13,6 +13,7 @@ import { api, type Automation, type BoxView } from "@/lib/api";
 import { useCached } from "@/lib/cache";
 import { Automations, seedAutomation } from "@/components/Automations";
 import { PlaybooksPage } from "@/components/PlaybooksPage";
+import { RunsOnLine } from "@/components/BringYourOwnKey";
 
 export type AutopilotTab = "automations" | "playbooks";
 const ORDER: readonly AutopilotTab[] = ["automations", "playbooks"];
@@ -58,6 +59,7 @@ export function AutopilotPage({
           <h1 className="text-foreground font-serif text-h1 font-normal tracking-[-0.01em]">Autopilot</h1>
           <p className="text-muted-foreground mt-1 text-meta">Work that runs without you: when it starts, and how it gets done.</p>
           <LiveLine triggers={triggers} onOpen={() => onTab("automations")} />
+          <RunsOnLine lane="automations" />
         </header>
         <div
           role="tablist"

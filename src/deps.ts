@@ -43,6 +43,7 @@ import {
 } from "./msb.js";
 import { runInteractive } from "./interactive.js";
 import { providerEgressDomains, providerEnv, providerEnvFile } from "./providers.js";
+import { applyLaneRoute, noteBoxRoute } from "./model-access.js";
 import { PROVIDER_ENV_PATH } from "./drivers/sentinels.js";
 import { setBoxSkillSelection } from "./skill-store.js";
 import { runVerification } from "./verify.js";
@@ -499,6 +500,11 @@ export const deps: HandlerDeps = {
     creds?: AgentCreds,
     interact?: Interact
   ): Promise<DelegationResult> {
+    // Bring your own key (src/model-access.ts): a run that names neither provider nor model takes
+    // the owner's lane row (Chats or Automations), here so every launch path gets it. A row that
+    // cannot serve this run (its key gone, or one the driver cannot use) fails the launch with
+    // the reason; never a silent switch to the included route.
+    applyLaneRoute(plan);
     // A thread's model provider needs its endpoint reachable: derived, never typed in twice.
     if (plan.provider) allowDomains = Array.from(new Set([...(allowDomains ?? []), ...providerEgressDomains(plan.provider)]));
     // Which host takes this run (src/host-pick.ts; placeRun holds the slot until the box is in
@@ -833,6 +839,8 @@ async function runOnHost(runCfg: Config, cfg: Config, plan: DelegatePlan, allowD
     const body = providerEnvFile(providerEnv(plan.provider, plan.model));
     await execInBox(runCfg, box, `umask 077 && cat > ${PROVIDER_ENV_PATH}`, { input: body });
   }
+  // What this box runs on, for the receipt and the ledger (src/model-access.ts).
+  noteBoxRoute(box, plan);
 
   // Staging is transient (already copied into the box). Clean it; refill pool on claim.
   if (sessionRoot) void cleanupStaging(runCfg, sessionRoot);

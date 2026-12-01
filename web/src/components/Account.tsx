@@ -4,7 +4,7 @@ import { setMotionPref, useMotionPref, useReducedMotion, type MotionPref } from 
 import { useTheme } from "@/lib/theme";
 import { ThemePicker } from "@/components/ThemePicker";
 import { Segmented } from "@/components/ui/segmented";
-import { Activity as ActivityIcon, ChevronDown, Download, Palette, PlugZap, Shield } from "lucide-react";
+import { Activity as ActivityIcon, ChartColumn, ChevronDown, Download, KeyRound, Palette, PlugZap, Shield } from "lucide-react";
 import { toast } from "sonner";
 import { api, type BoxView } from "@/lib/api";
 import { getMe, setMe } from "@/lib/auth";
@@ -223,6 +223,14 @@ export function Account({ onBack, onConnect, onAdmin }: { onBack: () => void; on
           <Button variant="ghost" onClick={() => go({ view: "activity" })} className="text-muted-foreground">
             <ActivityIcon />
             View activity
+          </Button>
+          <Button variant="ghost" onClick={() => go({ view: "usage" })} className="text-muted-foreground">
+            <ChartColumn />
+            Usage
+          </Button>
+          <Button variant="ghost" onClick={() => go({ view: "keys" })} className="text-muted-foreground">
+            <KeyRound />
+            Bring your own key
           </Button>
           <Button variant="outline" onClick={onConnect}>
             <PlugZap />

@@ -27,7 +27,7 @@ const DRIVER_LABEL: Record<string, string> = { claude: "Claude Code", omp: "oh-m
 /** Shared cache so the composer's model picker and this page read one fetch. */
 let cache: ProvidersResponse | null = null;
 const listeners = new Set<(r: ProvidersResponse) => void>();
-function publish(r: ProvidersResponse) {
+export function publish(r: ProvidersResponse) {
   cache = r;
   for (const l of listeners) l(r);
 }
@@ -139,7 +139,7 @@ const PROVIDER_COLUMNS: Column<ProviderView>[] = [
   },
 ];
 
-function ProviderActions({ p }: { p: ProviderView }) {
+export function ProviderActions({ p }: { p: ProviderView }) {
   const [busy, setBusy] = React.useState<"models" | "del" | null>(null);
   const refresh = async () => {
     setBusy("models");
@@ -164,17 +164,25 @@ function ProviderActions({ p }: { p: ProviderView }) {
       setBusy(null);
     }
   };
+  // A key something runs on stays: the row says what, and the control says where to change it.
+  const inUse = p.usedBy?.length > 0;
   return (
     <span className="inline-flex items-center gap-0.5">
       <Button size="xs" variant="ghost" onClick={() => void refresh()} disabled={busy !== null} loading={busy === "models"} aria-label={`Refresh models for ${p.label}`}>
         <RefreshCw className="size-3.5" />
       </Button>
-      <ArmButton size="icon-xs" variant="ghost" icon={<Trash2 />} label={`Remove ${p.label}`} armedLabel="Remove?" onConfirm={del} disabled={busy !== null} busy={busy === "del"} className="text-muted-foreground hover:text-destructive" />
+      {inUse ? (
+        <Button size="icon-xs" variant="ghost" disabled aria-label={`Remove ${p.label}`} title={`${p.usedBy.join(", ")} run on this key. Point them at another source first.`} className="text-muted-foreground">
+          <Trash2 />
+        </Button>
+      ) : (
+        <ArmButton size="icon-xs" variant="ghost" icon={<Trash2 />} label={`Remove ${p.label}`} armedLabel="Remove?" onConfirm={del} disabled={busy !== null} busy={busy === "del"} className="text-muted-foreground hover:text-destructive" />
+      )}
     </span>
   );
 }
 
-function ProviderForm({ kinds, onDone }: { kinds: ProvidersResponse["kinds"]; onDone: () => void }) {
+export function ProviderForm({ kinds, onDone }: { kinds: ProvidersResponse["kinds"]; onDone: () => void }) {
   const [kind, setKind] = React.useState<ProviderKind>("anthropic");
   const [label, setLabel] = React.useState("");
   const [baseUrl, setBaseUrl] = React.useState("");

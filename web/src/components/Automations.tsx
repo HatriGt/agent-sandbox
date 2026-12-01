@@ -26,6 +26,7 @@ import { DataTable, StatusDot, stopRow, type Column } from "@/components/ui/data
 import { fmtCountdown } from "@/components/autopilot/UpNext";
 import { useNow } from "@/hooks/useNow";
 import { RecipeGallery, type Recipe } from "@/components/autopilot/Recipes";
+import { RunsOnPick } from "@/components/BringYourOwnKey";
 
 /**
  * Automations: runs that start themselves — on a schedule, on a webhook, on a GitHub event, or after
@@ -476,6 +477,7 @@ function toDraft(a: Automation): AutomationDraft {
     quiet: !!a.quiet,
     ...(a.agent ? { agent: a.agent } : {}),
     ...(a.model ? { model: a.model } : {}),
+    ...(a.provider ? { provider: a.provider } : {}),
     ...(a.harnessId ? { harnessId: a.harnessId } : {}),
     ...(a.workflowId ? { workflowId: a.workflowId } : {}),
   };
@@ -1444,6 +1446,8 @@ function Editor({
           )}
         </div>
       </div>
+
+      <RunsOnPick provider={d.provider} model={d.model} onChange={(provider, model) => set({ provider, model })} />
 
       <WorkflowPick value={d.workflowId} onChange={(workflowId) => set({ workflowId })} />
 

@@ -1,5 +1,6 @@
 import type { Db } from "./db.js";
 import type { RunDigest } from "./digest.js";
+import { costUsd } from "./cost.js";
 import { outcomeOf, type RunOutcome } from "./outcome.js";
 
 /**
@@ -81,8 +82,9 @@ export function archiveRun(db: Db, rec: ArchiveRecord): number | null {
   const r = db
     .prepare(
       `INSERT INTO run_archive (box, owner, task, state, exit_code, started_at, ended_at, archived_at, headline, digest_json, diff_text,
-         started_by, trigger_id, agent, verified, input_tokens, output_tokens, cost_usd, workflow_id, plan_done, plan_total, outcome_json)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         started_by, trigger_id, agent, verified, input_tokens, output_tokens, cost_usd, workflow_id, plan_done, plan_total, outcome_json,
+         model, provider, route)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       rec.box, rec.owner, d.task, d.state, d.exitCode ?? null, d.startedAt ?? null, d.endedAt ?? null, now, d.headline, JSON.stringify(d), rec.diffText || null,
@@ -91,7 +93,10 @@ export function archiveRun(db: Db, rec: ArchiveRecord): number | null {
       // Plan counts only when the run carried a plan: a planless run is "no plan", not "0 of 0".
       d.plan.length ? d.plan.filter((s) => s.state === "done").length : null,
       d.plan.length ? d.plan.length : null,
-      JSON.stringify(outcomeOf(d, rec.diffText))
+      JSON.stringify(outcomeOf(d, rec.diffText)),
+      d.provenance?.model ?? null,
+      d.provenance?.provider ?? null,
+      d.provenance?.route ?? (d.provenance?.provider ? "key" : d.provenance?.model ? "included" : null)
     );
   return Number(r.lastInsertRowid);
 }
@@ -99,8 +104,11 @@ export function archiveRun(db: Db, rec: ArchiveRecord): number | null {
 /** The ledger facts of a digest, as stored columns. Unknowns stay NULL — never a guessed zero. */
 function ledgerColumns(d: RunDigest): Array<string | number | null> {
   const sb = d.provenance?.startedBy;
-  // Cost only when the run itself carried one (a priced model — workstream B/D); never derived here.
-  const cost = (d as { cost?: { usd?: unknown } }).cost?.usd;
+  // Dollars: the run's own figure when it carried one, else the usage columns at the model's list
+  // price (src/cost.ts). An unpriced model (an alias, an unlisted id) stays NULL — never a guess.
+  const own = (d as { cost?: { usd?: unknown } }).cost?.usd;
+  const cost =
+    typeof own === "number" && Number.isFinite(own) ? own : d.usage ? (costUsd({ inputTokens: d.usage.inputTokens, outputTokens: d.usage.outputTokens }, d.provenance?.model) ?? null) : null;
   return [
     sb?.kind ?? null,
     sb?.kind === "trigger" ? sb.triggerId : null,
@@ -108,7 +116,7 @@ function ledgerColumns(d: RunDigest): Array<string | number | null> {
     d.verified ? (d.verified.pass ? 1 : 0) : null,
     d.usage?.inputTokens ?? null,
     d.usage?.outputTokens ?? null,
-    typeof cost === "number" && Number.isFinite(cost) ? cost : null,
+    cost,
   ];
 }
 
@@ -213,6 +221,115 @@ export function ledgerTotals(db: Db, owner: string, f: LedgerFilter = {}): Ledge
   };
 }
 
+/* ───────────────────────────── usage report (Bring your own key) ───────────────────────────── */
+
+export interface UsageBucket {
+  key: string;
+  label: string;
+  runs: number;
+  inputTokens: number;
+  outputTokens: number;
+  /** Dollar sum over the bucket's priced runs; null when none carried a price. */
+  costUsd: number | null;
+  /** How many of the bucket's runs carried a price (so the chart can say "3 of 9 priced"). */
+  priced: number;
+  /** The bucket's share of each day in `days` (same order), so the chart can stack days by this dimension. */
+  series?: { runs: number[]; inputTokens: number[]; outputTokens: number[]; costUsd: number[] };
+}
+
+export interface UsageReport {
+  since: number;
+  until: number;
+  totals: Omit<UsageBucket, "key" | "label" | "series">;
+  /** The same sums over the window just before `since` (same length), for "vs the prior 30 days". */
+  previous: Omit<UsageBucket, "key" | "label" | "series">;
+  /** One bucket per UTC day in the window, zero-filled, oldest first. */
+  days: Array<UsageBucket & { day: string }>;
+  byModel: UsageBucket[];
+  /** "Included" or the key's label ("Anthropic"); rows archived before the route was recorded fall under "Not recorded". */
+  bySource: UsageBucket[];
+  byLane: UsageBucket[];
+  /** Only on an "everyone" report: one bucket per owner, keyed by owner id (the caller maps logins). */
+  byOwner?: UsageBucket[];
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function bucketOf(key: string, label: string, r: Record<string, number | null>): UsageBucket {
+  const n = (v: number | null | undefined) => Number(v ?? 0);
+  return { key, label, runs: n(r.runs), inputTokens: n(r.inTok), outputTokens: n(r.outTok), costUsd: n(r.priced) > 0 ? n(r.cost) : null, priced: n(r.priced) };
+}
+
+const USAGE_SUMS = `COUNT(*) AS runs, SUM(COALESCE(input_tokens, 0)) AS inTok, SUM(COALESCE(output_tokens, 0)) AS outTok, SUM(cost_usd) AS cost, SUM(cost_usd IS NOT NULL) AS priced`;
+
+/**
+ * Model usage and spend over the archive (the Usage page): totals, a zero-filled day series and
+ * breakdowns by model, source, lane and (for an admin's "everyone" view) owner. `owners` scopes the
+ * rows; `null` means every owner on the controller. Dollars are the stored cost_usd column only:
+ * a run on an unpriced model counts its tokens and no dollars, and each bucket says how many of its
+ * runs were priced so the page never presents a partial sum as the whole.
+ */
+export function usageReport(db: Db, opts: { owners: string[] | null; since: number; until?: number }): UsageReport {
+  const until = opts.until ?? Date.now();
+  const t = "COALESCE(ended_at, archived_at)";
+  const dayOf = `strftime('%Y-%m-%d', ${t} / 1000, 'unixepoch')`;
+  const scope = opts.owners === null ? "1 = 1" : opts.owners.length ? `owner IN (${opts.owners.map(() => "?").join(", ")})` : "0 = 1";
+  const owners = opts.owners ?? [];
+  const args: Array<string | number> = [...owners, opts.since, until];
+  const where = `${scope} AND ${t} >= ? AND ${t} < ?`;
+  const totals = db.prepare(`SELECT ${USAGE_SUMS} FROM run_archive WHERE ${where}`).get(...args) as Record<string, number | null>;
+  const previous = db.prepare(`SELECT ${USAGE_SUMS} FROM run_archive WHERE ${where}`).get(...owners, opts.since - (until - opts.since), opts.since) as Record<string, number | null>;
+  type Row = Record<string, number | null> & { k: string | null; day?: string };
+  const group = (expr: string, order = "cost DESC, inTok + outTok DESC, runs DESC") =>
+    db.prepare(`SELECT ${expr} AS k, ${USAGE_SUMS} FROM run_archive WHERE ${where} GROUP BY k ORDER BY ${order}`).all(...args) as Row[];
+  const dayRows = group(dayOf, "k");
+  const byDay = new Map(dayRows.map((r) => [String(r.k), r]));
+  const days: UsageReport["days"] = [];
+  const dayIndex = new Map<string, number>();
+  for (let d = Math.floor(opts.since / DAY_MS) * DAY_MS; d < until; d += DAY_MS) {
+    const day = new Date(d).toISOString().slice(0, 10);
+    dayIndex.set(day, days.length);
+    days.push({ ...bucketOf(day, day, byDay.get(day) ?? {}), day });
+  }
+  // One dimension: its buckets in order, each carrying its slice of every day (the stacked chart).
+  const dim = (expr: string, keyOf: (k: string | null) => string, labelOf: (k: string | null) => string): UsageBucket[] => {
+    const buckets = group(expr).map((r) => ({ ...bucketOf(keyOf(r.k), labelOf(r.k), r), series: { runs: zeros(days.length), inputTokens: zeros(days.length), outputTokens: zeros(days.length), costUsd: zeros(days.length) } }));
+    const at = new Map(buckets.map((b) => [b.key, b]));
+    const perDay = db.prepare(`SELECT ${expr} AS k, ${dayOf} AS day, ${USAGE_SUMS} FROM run_archive WHERE ${where} GROUP BY k, day`).all(...args) as Row[];
+    for (const r of perDay) {
+      const b = at.get(keyOf(r.k));
+      const i = dayIndex.get(String(r.day));
+      if (!b || i === undefined) continue;
+      b.series!.runs[i] = Number(r.runs ?? 0);
+      b.series!.inputTokens[i] = Number(r.inTok ?? 0);
+      b.series!.outputTokens[i] = Number(r.outTok ?? 0);
+      b.series!.costUsd[i] = Number(r.cost ?? 0);
+    }
+    return buckets;
+  };
+  const strip = (r: Record<string, number | null>) => {
+    const { key: _k, label: _l, ...rest } = bucketOf("all", "all", r);
+    return rest;
+  };
+  return {
+    since: opts.since,
+    until,
+    totals: strip(totals),
+    previous: strip(previous),
+    days,
+    byModel: dim("COALESCE(model, '')", (k) => k || "unknown", (k) => k || "Not recorded"),
+    bySource: dim(
+      "CASE WHEN provider IS NOT NULL THEN provider WHEN route = 'included' OR model IS NOT NULL THEN 'included' ELSE '' END",
+      (k) => k || "unknown",
+      (k) => (k === "included" ? "Included" : k || "Not recorded")
+    ),
+    byLane: dim("CASE WHEN started_by IN ('trigger', 'followup') THEN 'automations' ELSE 'chats' END", (k) => String(k), (k) => (k === "automations" ? "Automations" : "Chats")),
+    ...(opts.owners === null ? { byOwner: dim("owner", (k) => String(k), (k) => String(k)) } : {}),
+  };
+}
+
+const zeros = (n: number) => new Array<number>(n).fill(0);
+
 export interface LedgerRow extends ArchivedRunRow {
   /** The outcome card as archived (null only when the digest could not be read). */
   outcome: RunOutcome | null;
@@ -227,6 +344,10 @@ export interface LedgerRow extends ArchivedRunRow {
   /** Steps of the plan of record (done / total); null when the run had no plan. */
   planDone: number | null;
   planTotal: number | null;
+  /** What the run ran on (Bring your own key): the model id, the key's label, and which route. */
+  model: string | null;
+  provider: string | null;
+  route: "included" | "key" | null;
 }
 
 /** Filtered, reverse-chronological ledger rows (cap 50, `before` pages by id). */
@@ -236,7 +357,8 @@ export function listLedger(db: Db, owner: string, f: LedgerFilter & { limit?: nu
   const rows = db
     .prepare(
       `SELECT id, box, owner, task, state, exit_code, started_at, ended_at, archived_at, headline,
-         started_by, trigger_id, agent, verified, input_tokens, output_tokens, cost_usd, workflow_id, plan_done, plan_total, outcome_json
+         started_by, trigger_id, agent, verified, input_tokens, output_tokens, cost_usd, workflow_id, plan_done, plan_total, outcome_json,
+         model, provider, route
        FROM run_archive WHERE ${sql} ${f.before ? "AND id < ?" : ""} ORDER BY id DESC LIMIT ?`
     )
     .all(...args, ...(f.before ? [f.before] : []), limit) as Array<Record<string, unknown>>;
@@ -254,6 +376,9 @@ export function listLedger(db: Db, owner: string, f: LedgerFilter & { limit?: nu
     workflowId: (r.workflow_id as string | null) ?? null,
     planDone: num(r.plan_done),
     planTotal: num(r.plan_total),
+    model: (r.model as string | null) ?? null,
+    provider: (r.provider as string | null) ?? null,
+    route: r.route === "key" || r.route === "included" ? r.route : null,
   }));
 }
 

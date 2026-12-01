@@ -68,12 +68,53 @@ export interface ProviderView {
   modelsFetchedAt?: string;
   source: string;
   drivers: AgentId[];
+  /** What points at this key: lane names ("Chats", "Automations") and automation names. Removal is refused while non-empty. */
+  usedBy: string[];
 }
 
 export interface ProvidersResponse {
   providers: ProviderView[];
   kinds: { id: ProviderKind; label: string; drivers: AgentId[] }[];
   cliLoginPolicy: string;
+  /** The deployment's own route, the one source nobody had to bring. */
+  included: { label: string; model: string };
+}
+
+/** Bring your own key: one lane's row — the source ("included" or a saved key id) and its default model. */
+export interface LaneRoute {
+  source: string;
+  model?: string;
+}
+export type Lane = "chats" | "automations";
+export type ModelRoutes = Partial<Record<Lane, LaneRoute>>;
+
+/** One bucket of the Usage page: runs, tokens and the dollars of the priced ones. */
+export interface UsageBucket {
+  key: string;
+  label: string;
+  runs: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+  priced: number;
+  /** The bucket's slice of each day in `days` (same order): the stacked chart. */
+  series?: { runs: number[]; inputTokens: number[]; outputTokens: number[]; costUsd: number[] };
+}
+export interface UsageResponse {
+  since: number;
+  until: number;
+  windowDays: number;
+  scope: "me" | "all";
+  canSeeAll: boolean;
+  totals: Omit<UsageBucket, "key" | "label" | "series">;
+  /** The same sums over the window just before this one: "vs the prior 30 days". */
+  previous: Omit<UsageBucket, "key" | "label" | "series">;
+  /** One per UTC day, zero-filled, oldest first. */
+  days: Array<UsageBucket & { day: string }>;
+  byModel: UsageBucket[];
+  bySource: UsageBucket[];
+  byLane: UsageBucket[];
+  byOwner?: UsageBucket[];
 }
 
 /** Default coding agent for new threads (Claude Code vs oh-my-pi). */
@@ -99,11 +140,11 @@ export interface AgentChoice {
   supervised?: boolean;
 }
 
-/** Default coding agent (and, optionally, model) for new threads. */
+/** Default coding agent (and what Chats and Automations run on) for new threads. */
 export interface AgentPrefs {
   defaultAgent: AgentId;
-  /** The model the composer preselects for this owner; absent = the agent's own default. */
-  defaultModel?: string;
+  /** Bring your own key: the "What runs on what" rows; a lane absent = the deployment's route and model. */
+  routes?: ModelRoutes;
   /** When Claude Code compacts the conversation on its own; absent = "standard". */
   autoCompact?: "standard" | "early" | "off";
   /**
@@ -1180,10 +1221,10 @@ export const api = {
     fetch(url("/search.json", { box: session, q, regex: opts.regex ? "1" : "0", case: opts.caseSensitive ? "1" : "0" }), { headers: authHeaders, signal }).then(
       parse<{ matches: SearchMatch[]; truncated: boolean }>
     ),
-  /** The model catalog for the picker + this box's current sticky model. */
+  /** The model catalog for the picker + this box's current sticky model. `defaultProvider` says the Chats row is on a key (then `defaultModel` is the model on it). */
   models: (session?: string, signal?: AbortSignal) =>
     fetch(url("/models.json", session ? { box: session } : {}), { headers: authHeaders, signal }).then(
-      parse<{ default: string; current: string; models: { id: string; label: string; tier: "opus" | "sonnet" | "haiku" | "other" }[] }>
+      parse<{ default: string; current: string; defaultProvider?: string; defaultModel?: string; models: { id: string; label: string; tier: "opus" | "sonnet" | "haiku" | "other" }[] }>
     ),
   /** Which operator messages (1-based; task = 1) have a restore point. */
   revertPoints: (session: string, signal?: AbortSignal) =>
@@ -1415,9 +1456,12 @@ export const api = {
   /** Default coding agent for new threads (Claude Code vs oh-my-pi). */
   agentPrefs: (signal?: AbortSignal) =>
     fetch(url("/agent-prefs.json"), { headers: authHeaders, signal }).then(parse<AgentPrefs>),
-  /** `defaultModel: ""` clears the preference (the agent's own default applies). */
-  saveAgentPrefs: (body: { defaultAgent: AgentId; allowPartialSupervision?: boolean; defaultModel?: string; autoCompact?: "standard" | "early" | "off"; codeMode?: CodeModeSetting }) =>
+  /** A body without `routes` keeps the stored rows; `routes: {}` clears them. */
+  saveAgentPrefs: (body: { defaultAgent: AgentId; allowPartialSupervision?: boolean; routes?: ModelRoutes; autoCompact?: "standard" | "early" | "off"; codeMode?: CodeModeSetting }) =>
     post<AgentPrefs>("/agent-prefs.json", body),
+  /** Model usage and spend over the archive: mine, or everyone's for an admin. */
+  usage: (days: number, scope: "me" | "all", signal?: AbortSignal) =>
+    fetch(url("/usage.json", { days: String(days), scope }), { headers: authHeaders, signal }).then(parse<UsageResponse>),
 
   /** Model providers: the caller's own keys/endpoints. Keys come back masked only. */
   providers: (signal?: AbortSignal) => fetch(url("/providers.json"), { headers: authHeaders, signal }).then(parse<ProvidersResponse>),
@@ -1628,6 +1672,8 @@ export interface AutomationDraft {
   quiet?: boolean;
   agent?: string;
   model?: string;
+  /** Runs on: "included", a saved key id, or absent (the owner's Automations row). */
+  provider?: string;
   harnessId?: string;
   /** Saved workflow id: the rendered task fills {{task}} in its first step. */
   workflowId?: string;

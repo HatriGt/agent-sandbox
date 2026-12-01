@@ -42,6 +42,8 @@ export interface DigestInput {
   model?: string;
   /** The user model provider's label (src/providers.ts), when the thread named one. */
   provider?: string;
+  /** The source the model came from (src/model-access.ts): the included route or a key the owner brought. */
+  route?: "included" | "key";
   /** How the run was started, recorded at delegation time (src/started-by.ts). */
   startedBy?: StartedBy;
   /** Skills the controller pointed the run at (src/skill-match.ts), explicit or auto. */
@@ -58,6 +60,8 @@ export interface DigestProvenance {
   agentLabel?: string;
   model?: string;
   provider?: string;
+  /** Which source the model came from: the deployment's included route, or a key the owner brought. */
+  route?: "included" | "key";
   /** How the run was started: manual (dashboard), mcp, after: handoff, or a trigger. */
   startedBy?: StartedBy;
   /** Skills suggested (auto) or requested (explicit) for the run. */
@@ -262,6 +266,7 @@ export function buildDigest(input: DigestInput): RunDigest {
     ...(isAgentKind(input.agent) ? { agentLabel: AGENT_LABELS[input.agent] } : {}),
     ...(input.model ? { model: input.model } : {}),
     ...(input.provider ? { provider: input.provider } : {}),
+    ...(input.route ? { route: input.route } : {}),
     ...(input.startedBy ? { startedBy: input.startedBy } : {}),
     ...(input.skills?.length ? { skills: input.skills } : {}),
     ...(input.memory ? { memory: { core: input.memory.core, picked: input.memory.picked, areas: input.memory.areas, episodes: input.memory.episodes } } : {}),

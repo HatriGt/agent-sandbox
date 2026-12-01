@@ -65,7 +65,8 @@ import { buildPushMessages, deviceCount, listDeviceTokens, makeOwnerRateCap, pru
 import { fetchPinned } from "./net-guard.js";
 import { buildDigest, type RunDigest } from "./digest.js";
 import { buildOutcome, outcomeOf, resolveFollowedBy, type RunOutcome } from "./outcome.js";
-import { archiveRun, deleteRun, getDigest, getRun, listActivity, listRuns, pruneArchive, ledgerTotals, listLedger, type LedgerFilter } from "./run-archive.js";
+import { archiveRun, deleteRun, getDigest, getRun, listActivity, listRuns, pruneArchive, ledgerTotals, listLedger, usageReport, type LedgerFilter } from "./run-archive.js";
+import { boxRouteOf, forgetBoxRoute, INCLUDED, LANE_LABELS, lanesUsing, triggerRoute } from "./model-access.js";
 import { autoRetryOf, makeVerifyRetrier, verifyPlanOf, type VerifyPlan, type VerifyResult } from "./verify.js";
 import { parseTrace, resizeContinueMessage } from "./trace.js";
 import { loadNotifySettings, normalizeNotifySettings, saveNotifySettings } from "./notify-store.js";
@@ -610,6 +611,7 @@ const retriesOf = (box: string) => verifyRetrier?.retriesOf(box) ?? 0;
     watchHub.drop(session);
     inbox.clear(session);
     boxModels.delete(session);
+    forgetBoxRoute(session);
     boxVerify.delete(session);
     boxVerified.delete(session);
     verifyRetrier?.forget(session);
@@ -875,13 +877,18 @@ const runProvenance = (box: string, agent: string | undefined, mcpNotes?: string
   agent?: string;
   model?: string;
   provider?: string;
+  route?: "included" | "key";
   startedBy?: ReturnType<typeof startedByOf>;
   skills?: SkillPick[];
   memory?: MemoryReceipt;
   mcpMode?: McpModeNote;
 } => {
-  const model = boxModels.get(box);
-  const provider = boxProviders.get(box);
+  // The explicit per-box pick first; else what the launch recorded (src/model-access.ts): the
+  // lane row a run took, or the included route. A box from before a restart has neither.
+  const launched = boxRouteOf(box);
+  const model = boxModels.get(box) ?? launched?.model;
+  const provider = boxProviders.get(box) ?? launched?.provider;
+  const route = launched?.route ?? (provider ? ("key" as const) : undefined);
   let startedBy: ReturnType<typeof startedByOf>;
   try {
     startedBy = startedByOf(db, box);
@@ -895,6 +902,7 @@ const runProvenance = (box: string, agent: string | undefined, mcpNotes?: string
     ...(agent ? { agent } : {}),
     ...(model ? { model } : {}),
     ...(provider ? { provider } : {}),
+    ...(route ? { route } : {}),
     ...(startedBy ? { startedBy } : {}),
     ...(mcpMode ? { mcpMode } : {}),
     ...skillPicksView(box),
@@ -2590,9 +2598,16 @@ app.get("/models.json", async (req: Request, res: Response) => {
   try {
     const models = await fetchModels(cfg);
     const session = boxParam(req.query);
+    // Bring your own key: the Chats row names the default the composer preselects — a model on
+    // the included route, or a key (then `defaultProvider` says which, and the picker marks the
+    // model in that key's group). A box reports what it launched on, if nothing was picked since.
+    const chats = loadAgentPrefs(ownerKey(principalOf(res))).routes?.chats;
+    const onKey = chats && chats.source !== INCLUDED;
+    const dflt = !onKey && chats?.model && isAllowedModel(chats.model, models, cfg) ? chats.model : cfg.anthropicModel;
     res.json({
-      default: cfg.anthropicModel,
-      current: (session && boxModels.get(session)) || cfg.anthropicModel,
+      default: dflt,
+      ...(onKey ? { defaultProvider: chats.source, ...(chats.model ? { defaultModel: chats.model } : {}) } : {}),
+      current: (session && (boxModels.get(session) || boxRouteOf(session)?.model)) || dflt,
       models,
     });
   } catch (e) {
@@ -3260,7 +3275,7 @@ app.get("/agent-prefs.json", (req: Request, res: Response) => {
     codeModeDefault: cfg.codeModeDefault,
   });
 });
-app.post("/agent-prefs.json", (req: Request, res: Response) => {
+app.post("/agent-prefs.json", async (req: Request, res: Response) => {
   if (!dashAuthed(req, res)) return;
   const p = principalOf(res);
   try {
@@ -3268,10 +3283,20 @@ app.post("/agent-prefs.json", (req: Request, res: Response) => {
     // saved from different controls and neither may silently reset the other.
     const body = { ...((req.body ?? {}) as Record<string, unknown>) };
     // Same for `codeMode` (code mode for MCP, off unless "on"): no body that lacks it may turn it off.
-    const stored = loadAgentPrefs(p.kind === "user" ? p.userId : OPERATOR_OWNER);
+    const owner = p.kind === "user" ? p.userId : OPERATOR_OWNER;
+    const stored = loadAgentPrefs(owner);
     if (!("autoCompact" in body)) body.autoCompact = stored.autoCompact;
     if (!("codeMode" in body)) body.codeMode = stored.codeMode;
-    const prefs = normalizeAgentPrefs(body);
+    // And `routes` (Bring your own key): only its own page sends them; a body without keeps the rows.
+    if (!("routes" in body) && !("defaultModel" in body)) body.routes = stored.routes;
+    const prefs = normalizeAgentPrefs(body, loadProviders(owner));
+    // A row on the included route names a model of the catalog, same gate as a composer pick.
+    for (const lane of ["chats", "automations"] as const) {
+      const row = prefs.routes?.[lane];
+      if (row && row.source === INCLUDED && row.model && !isAllowedModel(row.model, await fetchModels(cfg).catch(() => []), cfg)) {
+        throw new Error(`${LANE_LABELS[lane]}: '${row.model}' is not in the included catalog.`);
+      }
+    }
     assertSelectable(prefs.defaultAgent, (req.body as { allowPartialSupervision?: unknown } | undefined)?.allowPartialSupervision === true);
     saveAgentPrefs(prefs, p.kind === "user" ? p.userId : OPERATOR_OWNER);
     forgetOwnerAgent(ownerKey(p));
@@ -3289,10 +3314,19 @@ const providerOwner = (res: Response): string => {
   const p = principalOf(res);
   return p.kind === "user" ? p.userId : OPERATOR_OWNER;
 };
+/** Which lanes and automations point at a key, so its row can say "Used by …" and removal can refuse. */
+const providerUses = (owner: string, id: string): string[] => [
+  ...lanesUsing(loadAgentPrefs(owner).routes, id).map((l) => LANE_LABELS[l]),
+  ...listTriggers(db, owner)
+    .filter((t) => t.provider === id)
+    .map((t) => t.name),
+];
 const providersPayload = (owner: string) => ({
-  providers: loadProviders(owner).map(viewOf),
+  providers: loadProviders(owner).map((p) => ({ ...viewOf(p), usedBy: providerUses(owner, p.id) })),
   kinds: PROVIDER_KINDS.map((k) => ({ id: k, label: PROVIDER_LABELS[k], drivers: driversFor(k) })),
   cliLoginPolicy: CLI_LOGIN_POLICY,
+  // The included route, as the page's first row: what the deployment provides without a key.
+  included: { label: "Included", model: cfg.anthropicModel },
 });
 app.get("/providers.json", (req: Request, res: Response) => {
   if (!dashAuthed(req, res)) return;
@@ -3314,11 +3348,40 @@ app.post("/providers/delete.json", (req: Request, res: Response) => {
   if (!dashAuthed(req, res)) return;
   const owner = providerOwner(res);
   const id = (req.body as { id?: unknown } | undefined)?.id;
-  if (typeof id !== "string" || !deleteProvider(id, owner)) {
+  if (typeof id !== "string" || !getProvider(id, owner)) {
     res.status(404).json({ error: "no such provider" });
     return;
   }
+  // Removal never moves work quietly: a key something runs on stays until that points elsewhere.
+  const uses = providerUses(owner, id);
+  if (uses.length) {
+    res.status(409).json({ error: `${uses.join(", ")} run${uses.length === 1 ? "s" : ""} on this key. Point ${uses.length === 1 ? "it" : "them"} at another source first.` });
+    return;
+  }
+  deleteProvider(id, owner);
   res.json(providersPayload(owner));
+});
+
+// Model usage and spend (the Usage page): this owner's runs, or every owner's for an admin or the
+// operator. Dollars come from the archive's cost column only (list price of a priced model);
+// tokens from every run that reported them. `days` bounds the window (1–365, default 30).
+app.get("/usage.json", (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const p = principalOf(res);
+  const q = req.query as Record<string, unknown>;
+  const days = Math.min(365, Math.max(1, Math.floor(Number(q.days)) || 30));
+  const everyone = q.scope === "all";
+  if (everyone && !isAdmin(p)) {
+    res.status(403).json({ error: "Only an admin sees everyone's usage." });
+    return;
+  }
+  try {
+    const r = usageReport(db, { owners: everyone ? null : [ownerKey(p)], since: Date.now() - days * 24 * 60 * 60 * 1000 });
+    const byOwner = r.byOwner?.map((b) => ({ ...b, label: b.key === OPERATOR_OWNER ? "Operator" : (getUser(db, b.key)?.login ?? b.key) }));
+    res.json({ ...r, ...(byOwner ? { byOwner } : {}), windowDays: days, scope: everyone ? "all" : "me", canSeeAll: isAdmin(p) });
+  } catch (e) {
+    failWith(res, e);
+  }
 });
 app.post("/providers/models.json", async (req: Request, res: Response) => {
   if (!dashAuthed(req, res)) return;
@@ -5042,6 +5105,7 @@ const destroyThread = async (session: string, opts: { force?: boolean; boxGone?:
   markThreadDeleted(db, session);
   void removeTranscript(cfg, session);
   boxModels.delete(session);
+  forgetBoxRoute(session);
   boxVerify.delete(session);
   boxVerified.delete(session);
   verifyRetrier?.forget(session);
@@ -5147,9 +5211,18 @@ const startTriggerRun = (input: StartRunInput): Promise<{ ok: true; box: string 
           if (!h.ok) return { ok: false as const, question: h.question };
           repos = h.repos;
         }
-        // A trigger's harness fills what the trigger leaves out (its own agent/model win), through
+        // A trigger's harness fills what the trigger leaves out (its own agent/model/key win), through
         // the same applyHarness the composer uses. A missing or unreviewed harness fails the fire.
-        let hb: Record<string, unknown> = { task: input.task, ...(t.agent ? { agent: t.agent } : {}), ...(t.model ? { model: t.model } : {}) };
+        // "Runs on" (Bring your own key): the automation's own key or the included route; absent, the
+        // owner's Automations row applies inside runDelegation (src/model-access.ts).
+        const tr = triggerRoute(t.provider, input.owner);
+        if (!tr.ok) return { ok: false as const, question: tr.error };
+        let hb: Record<string, unknown> = {
+          task: input.task,
+          ...(t.agent ? { agent: t.agent } : {}),
+          ...(t.model ? { model: t.model } : tr.included ? { model: cfg.anthropicModel } : {}),
+          ...(tr.provider ? { provider: tr.provider.id } : {}),
+        };
         const th = t.harnessId ? getHarness(t.harnessId, input.owner) : undefined;
         if (t.harnessId && !th) return { ok: false as const, question: "The trigger's harness no longer exists." };
         let hRules: string | undefined;
@@ -5758,11 +5831,16 @@ const delegateOnceInner = async (body0: Record<string, unknown>, principal: Prin
     // Model pick for message 1: same catalog gate as /resume.json, and it seeds the sticky value.
     let model: string | undefined;
     // A user provider (src/providers.ts) brings its own model list; the controller catalog does not apply.
-    const provider = typeof body.provider === "string" && body.provider ? getProvider(body.provider, hOwner) : undefined;
-    if (typeof body.provider === "string" && body.provider && !provider) {
+    // "included" is an explicit pick of the deployment's route (the picker's Included group), so the
+    // owner's Chats row does not apply to this thread.
+    const onIncluded = body.provider === INCLUDED;
+    const provider = typeof body.provider === "string" && body.provider && !onIncluded ? getProvider(body.provider, hOwner) : undefined;
+    if (typeof body.provider === "string" && body.provider && !onIncluded && !provider) {
       return { status: 400, json: { error: "Unknown provider." } };
     }
-    if (provider && typeof body.model === "string" && body.model.trim()) {
+    if (onIncluded && !(typeof body.model === "string" && body.model.trim())) {
+      model = cfg.anthropicModel;
+    } else if (provider && typeof body.model === "string" && body.model.trim()) {
       const m = body.model.trim();
       if (!/^[\w.:\/@-]{1,120}$/.test(m) || (provider.models?.length && !provider.models.includes(m))) {
         return { status: 400, json: { error: `Unknown model '${m}' for ${provider.label}.` } };
