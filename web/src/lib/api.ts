@@ -283,6 +283,18 @@ export interface McpServerView {
   excluded?: "host-bound" | "operator-token";
   /** The owner's per-server code mode override (the `codeMode` key in its JSON); absent = the auto rule decides. */
   codeMode?: "wrap" | "direct";
+  /** "oauth": the person signs in to it from the MCP page; each run gets their fresh token. */
+  auth?: "oauth";
+  /** For a sign-in server: whether the caller is signed in, and as whom. */
+  signIn?: McpSignIn;
+}
+
+export interface McpSignIn {
+  connected: boolean;
+  account?: string;
+  connectedAt?: string;
+  /** Why it is signed out although it was signed in once (revoked, expired). */
+  error?: string;
 }
 
 /** Outcome of `mcpTest`; `tools` only when the server answered `tools/list`. */
@@ -1363,6 +1375,9 @@ export const api = {
   mcpMutate: (body: Record<string, unknown>, org?: string) => post<McpServersResponse>("/mcp-servers.json", scoped(body, org)),
   /** One server's health: the same MCP initialize handshake the in-box claude does at startup, then `tools/list`. */
   mcpTest: (name: string, org?: string) => post<McpProbe>("/mcp-servers/test.json", scoped({ name }, org)),
+  /** Where to send the browser to sign in to an OAuth server; it comes back to `returnTo` with ?signin=ok|error. */
+  mcpSignIn: (name: string, returnTo: string) => post<{ url: string }>("/mcp-servers/sign-in.json", { name, returnTo }),
+  mcpSignOut: (name: string) => post<{ ok: true }>("/mcp-servers/sign-out.json", { name }),
   skills: (signal?: AbortSignal, org?: string) => fetch(url("/skills.json", q(org)), { headers: authHeaders, signal }).then(parse<SkillsResponse>),
   skillMutate: (body: Record<string, unknown>, org?: string) => post<SkillsResponse>("/skills.json", scoped(body, org)),
   /** Compare imported skills (all, or the named ones) against their repositories — one tree read per repository. */

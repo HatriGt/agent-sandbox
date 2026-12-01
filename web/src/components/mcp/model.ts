@@ -114,7 +114,7 @@ export function describe(s: McpServerView): string {
 
 /* ───────────────────────────── status ───────────────────────────── */
 
-export type Status = { kind: "off" | "on" | "connected" | "failed" | "expired" | "checking" | "excluded"; word: string };
+export type Status = { kind: "off" | "on" | "connected" | "failed" | "expired" | "checking" | "excluded" | "signin" | "signedin"; word: string };
 
 export function statusOf(s: McpServerView, h: Health | undefined, testing: boolean): Status {
   if (!s.enabled) return { kind: "off", word: "Off" };
@@ -122,9 +122,12 @@ export function statusOf(s: McpServerView, h: Health | undefined, testing: boole
   // Enabled, yet no sandbox will ever see it — "On" here would be a lie the operator discovers
   // only when a run lacks the tools.
   if (s.excluded) return { kind: "excluded", word: "Kept out" };
+  // A sign-in server nobody signed in to never reaches a sandbox: that is the next step, said as one.
+  if (s.auth === "oauth" && !s.signIn?.connected) return { kind: "signin", word: s.signIn?.error ? "Signed out" : "Sign in needed" };
   if (s.tokenExpired) return { kind: "expired", word: "Token expired" };
   if (h && !h.ok) return { kind: "failed", word: "Failed" };
   if (h && h.ok && s.type !== "stdio") return { kind: "connected", word: h.tools ? `Connected · ${h.tools.length} ${h.tools.length === 1 ? "tool" : "tools"}` : "Connected" };
+  if (s.auth === "oauth") return { kind: "signedin", word: "Signed in" };
   return { kind: "on", word: "On" };
 }
 

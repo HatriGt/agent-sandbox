@@ -2204,3 +2204,16 @@ with a total line), and the amicro Mono Charts sheet already in the system for t
   day's total), Sonnet isolated from the legend with the table row selected, Cumulative, stacked
   by Person, 7 days in Tokens, then ←/→ and Enter pinning Thu 26 Nov. Outputs
   `.shots/out/byok-usage-{,everyone,hover,only,cumulative,person,7d-tokens}-{light,dark}.png`.
+
+## Round: MCP servers you sign in to (2026-12-01)
+
+Some organisations turn API tokens off, so a header token for Atlassian's Rovo server answered every
+call with "You don't have permission to connect via API token". A remote server that answers with an
+OAuth challenge is now a **sign-in server** (`auth: "oauth"`, detected when it is added without an
+Authorization header): its row says *Sign in needed* in the attention ink with the one filled
+**Sign in** button, and after the provider's consent page it reads *Signed in* (ok) with "signed in as
+<email>" in the meta line and a ghost Sign out. A revoked or expired sign-in reads *Signed out* with the
+reason. **Sign in to an app** pills under Code mode add Atlassian, Linear, Notion or Sentry in one click
+and go straight to the provider; an app whose host is already in the list is not offered. The browser
+leaves for the provider and comes back to the same page with `?signin=ok|error`, which becomes a toast
+and is taken off the address. Proof: `node .shots/mcp-oauth/fixture.mjs [--dark] [--empty]`.

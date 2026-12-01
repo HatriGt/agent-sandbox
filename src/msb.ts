@@ -13,6 +13,7 @@ import { listClaims, listKept, listKeptStrict, listParked, markClaimed, removalV
 import { askParkTtlSec } from "./snapshot.js";
 import { guardNodeProgram } from "./guard.js";
 import { loadEffectiveMcpStore, toClaudeMcpConfig, boxSecretPolicy, boxExclusion, type McpStore } from "./mcp-store.js";
+import { withSignInTokens } from "./mcp-oauth.js";
 import { boxSkillSelection, buildSkillsTarBase64, loadEffectiveSkillStore, skillsForBox, type SkillDef } from "./skill-store.js";
 import { mergeMemoryStores } from "./orgs.js";
 import { SKILLS_DIR, SKILLS_INDEX, recordSkillPicks, skillTurnHint, skillsIndex } from "./skill-match.js";
@@ -1831,7 +1832,11 @@ export function codeModePayload(files: Array<{ name: string; contents: string }>
 export async function installMcpConfig(cfg: Config, box: string): Promise<string[]> {
   try {
     // The owner's servers plus their organisations' (src/orgs.ts): the merge is what the box gets.
-    const store = await loadEffectiveMcpStore(cfg);
+    // Sign-in servers (src/mcp-oauth.ts) get the owner's fresh access token as their Authorization
+    // header here, at every run and turn; one the owner never signed in to stays out of the box.
+    const signed = await withSignInTokens(await loadEffectiveMcpStore(cfg));
+    const store = signed.store;
+    if (signed.signedOut.length) console.error(`[mcp] ${box}: not signed in, left out: ${signed.signedOut.join(", ")}`);
     const policy = boxSecretPolicy(cfg);
     // Said once per install, in the controller log: which enabled server was kept out because it
     // carries the operator's own token. The MCP page says the same next to the server.

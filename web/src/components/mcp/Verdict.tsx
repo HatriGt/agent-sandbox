@@ -19,6 +19,8 @@ const PILL: Record<Status["kind"], { pill: string; dot: string }> = {
   failed: { pill: "bg-destructive/10 text-destructive ring-destructive/20", dot: "bg-destructive" },
   expired: { pill: "bg-destructive/10 text-destructive ring-destructive/20", dot: "bg-destructive" },
   excluded: { pill: "bg-attention/10 text-attention-text ring-attention/20", dot: "bg-attention" },
+  signin: { pill: "bg-attention/10 text-attention-text ring-attention/20", dot: "bg-attention" },
+  signedin: { pill: "bg-ok/10 text-ok ring-ok/20", dot: "bg-ok" },
 };
 
 export function StatusPill({ status, className }: { status: Status; className?: string }) {

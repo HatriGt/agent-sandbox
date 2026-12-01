@@ -123,7 +123,8 @@ import { loadSkillStore, saveSkillStore, normalizeSkill, viewSkills, editedSince
 import { listRepoSkills, fetchRepoFileWithSource, fetchRepoSkillDir, resolveSkillRepoToken, checkSkillSources, fetchSkillUpdate } from "./github-skills.js";
 import { listClaims, listKept, markKept, unmarkKept } from "./claims.js";
 import { makeRedactor, isPlumbingError } from "./redact.js";
-import { isSecretKey, probeMcpServer, boxSecretPolicy, boxExclusion } from "./mcp-store.js";
+import { isSecretKey, probeMcpServer, boxSecretPolicy, boxExclusion, loadEffectiveMcpStore } from "./mcp-store.js";
+import { allGrantSecrets, discoverOAuth, finishSignIn, pendingReturnTo, removeGrant, renameGrant, signInView, startSignIn, withSignInTokens } from "./mcp-oauth.js";
 import { parseDurationSec, type BoxView, type WatchSnapshot } from "./monitor.js";
 import { quietSinceSec, shouldNap } from "./nap.js";
 import { listChanges, readDiff, readFullDiff, discardChange, fetchPull, fetchPullDetail, forgetPull } from "./changes.js";
@@ -463,6 +464,7 @@ const redactor = makeRedactor(async () => {
     out.push(...allProviderSecrets());
     for (const raw of allBlobs("mcp"))
       for (const s of Object.values(parseMcpStore(raw).servers)) for (const m of [s.env, s.headers]) for (const [k, v] of Object.entries(m ?? {})) if (isSecretKey(k)) out.push(v);
+    out.push(...allGrantSecrets());
   } catch {
     /* same */
   }
@@ -3151,7 +3153,7 @@ app.get("/mcp-servers.json", async (req: Request, res: Response) => {
     const servers = viewServers(store).map((s) => {
       const spec = npxSpecOf(s);
       const excluded = boxExclusion(store.servers[s.name], policy);
-      return { ...s, ...(spec && known ? { provision: provisionOf(spec, baked, last) } : {}), ...(excluded ? { excluded } : {}) };
+      return { ...s, ...(spec && known ? { provision: provisionOf(spec, baked, last) } : {}), ...(excluded ? { excluded } : {}), ...signInOf(s) };
     });
     // A member also sees what each organisation shares with them, read-only, under the org's key.
     const shared = (await sharedViews(res, async () => viewServers(await loadMcpStore(cfg)))).map((s) => ({ org: s.org, servers: s.data }));
@@ -3160,6 +3162,18 @@ app.get("/mcp-servers.json", async (req: Request, res: Response) => {
     failWith(res, e);
   }
 });
+/** A sign-in server's state for the caller (src/mcp-oauth.ts): signed in as whom, or not. */
+const signInOf = (s: { name: string; url?: string; auth?: string }) => (s.auth === "oauth" ? { signIn: signInView(s) } : {});
+/**
+ * A remote server added without an Authorization header that answers with an OAuth challenge is a
+ * sign-in server: it gets `auth: "oauth"` and a Sign in button instead of a header to paste.
+ */
+async function detectSignIn(s: McpServerDef): Promise<boolean> {
+  if (s.type === "stdio" || !s.url || s.auth || Object.keys(s.headers ?? {}).some((k) => k.toLowerCase() === "authorization")) return false;
+  return !!(await discoverOAuth(s.url).catch(() => undefined));
+}
+/** Where the sign-in comes back to: this controller's public address, or the one the browser used. */
+const signInRedirectUri = (req: Request) => `${cfg.publicUrl ?? `${req.protocol}://${req.get("host")}`}/mcp-oauth/callback`;
 /** The npm package spec an `npx` stdio server runs, by the same rule msb.ts npxPackagesOf uses. */
 const npxSpecOf = (s: { type?: string; command?: string; args?: string[] }): string | undefined => {
   if (s.type !== "stdio" || s.command !== "npx") return undefined;
@@ -3175,6 +3189,13 @@ app.post("/mcp-servers.json", async (req: Request, res: Response) => {
     return;
   }
   try {
+    // Sign-in detection talks to the server, so it runs before the store lock, not inside it.
+    let detected = new Set<string>();
+    if (action === "upsert" || action === "import") {
+      const incoming = action === "upsert" ? [normalizeServer(body.server as Partial<McpServerDef> & { name: string })] : parseMcpImport(String(body.json ?? ""));
+      const hits = await Promise.all(incoming.map(async (s) => ((await detectSignIn(s)) ? s.name : "")));
+      detected = new Set(hits.filter(Boolean));
+    }
     // What changed, for the organisation copies that follow this server (followIntoOrgs).
     let change: { name: string; before?: McpServerDef; after?: McpServerDef } | undefined;
     const store = await withStoreLock("mcp", async () => {
@@ -3190,6 +3211,7 @@ app.post("/mcp-servers.json", async (req: Request, res: Response) => {
           s.env = mergeSecrets(s.env, old.env) ?? old.env;
           s.headers = mergeSecrets(s.headers, old.headers) ?? old.headers;
           delete store.servers[previous];
+          renameGrant(previous, s.name);
         }
         // Keep secret values the form left masked/blank: merge over the stored entry.
         const prev = store.servers[s.name];
@@ -3200,10 +3222,16 @@ app.post("/mcp-servers.json", async (req: Request, res: Response) => {
         }
         // An organisation's copy edited in place stays a copy: the form never sends the stamp.
         if (before?.from) s.from = before.from;
+        // The form does not carry `auth`: a sign-in server edited in place (same URL, still no
+        // header of its own) stays one.
+        if (detected.has(s.name) || (before?.auth && !s.auth && s.url === before.url && !s.headers?.Authorization)) s.auth = "oauth";
         store.servers[s.name] = s;
         change = { name: previous || s.name, before, after: s };
       } else if (action === "import") {
-        for (const s of parseMcpImport(String(body.json ?? ""))) store.servers[s.name] = s;
+        for (const s of parseMcpImport(String(body.json ?? ""))) {
+          if (detected.has(s.name)) s.auth = "oauth";
+          store.servers[s.name] = s;
+        }
       } else if (action === "replace") {
         // The JSON editor saved the whole config.
         const next = replaceFromJson(store, String(body.json ?? ""));
@@ -3212,6 +3240,7 @@ app.post("/mcp-servers.json", async (req: Request, res: Response) => {
         const name = String(body.name ?? "");
         change = { name, before: store.servers[name] };
         delete store.servers[name];
+        removeGrant(name);
       } else if (action === "toggle") {
         const s = store.servers[String(body.name ?? "")];
         if (s) s.enabled = body.enabled !== false;
@@ -3228,7 +3257,7 @@ app.post("/mcp-servers.json", async (req: Request, res: Response) => {
           return true;
         })
       : [];
-    res.json({ servers: viewServers(store), config: toEditableConfig(store), ...(followed.length ? { followed } : {}) });
+    res.json({ servers: viewServers(store).map((s) => ({ ...s, ...signInOf(s) })), config: toEditableConfig(store), ...(followed.length ? { followed } : {}) });
   } catch (e) {
     res.status(400).json({ error: clientError(e) });
   }
@@ -3247,10 +3276,65 @@ app.post("/mcp-servers/test.json", async (req: Request, res: Response) => {
       res.status(404).json({ error: "no such server" });
       return;
     }
+    if (server.auth === "oauth") {
+      const signed = (await withSignInTokens({ servers: { [name]: { ...server, enabled: true } } })).store.servers[name];
+      if (!signed.enabled) {
+        res.json({ ok: false, detail: "Not signed in. Click Sign in to connect your account." });
+        return;
+      }
+      res.json(await probeMcpServer(signed));
+      return;
+    }
     res.json(await probeMcpServer(server));
   } catch (e) {
     failWith(res, e);
   }
+});
+
+// Sign-in for OAuth MCP servers (src/mcp-oauth.ts). The dashboard asks for the provider's URL and
+// sends the browser there; the provider sends it back to /mcp-oauth/callback, which stores the grant
+// under the person who started and returns to the MCP page. The server may be the caller's own or one
+// an organisation shares with them: every member signs in with their own account.
+const RETURN_TO_RE = /^\/dashboard(\/[\w./-]*)?$/;
+app.post("/mcp-servers/sign-in.json", async (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const name = String(body.name ?? "");
+  const returnTo = typeof body.returnTo === "string" && RETURN_TO_RE.test(body.returnTo) ? body.returnTo : "/dashboard/integrations";
+  try {
+    const server = (await loadEffectiveMcpStore(cfg)).servers[name];
+    if (!server) {
+      res.status(404).json({ error: "no such server" });
+      return;
+    }
+    res.json({ url: await startSignIn(server, signInRedirectUri(req), returnTo) });
+  } catch (e) {
+    res.status(400).json({ error: clientError(e) });
+  }
+});
+app.get("/mcp-oauth/callback", async (req: Request, res: Response) => {
+  const state = typeof req.query.state === "string" ? req.query.state : "";
+  const code = typeof req.query.code === "string" ? req.query.code : "";
+  const back = (returnTo: string, q: Record<string, string>) => res.redirect(`${returnTo}?${new URLSearchParams(q).toString()}`);
+  const fallback = pendingReturnTo(state) ?? "/dashboard/integrations";
+  if (!code) {
+    // The person pressed Cancel (error=access_denied) or the provider refused.
+    const why = typeof req.query.error_description === "string" ? req.query.error_description : typeof req.query.error === "string" ? req.query.error : "no code came back";
+    back(fallback, { signin: "error", reason: why.slice(0, 200) });
+    return;
+  }
+  try {
+    const done = await finishSignIn(state, code);
+    console.error(`[mcp-oauth] ${done.owner} signed in to ${done.name}${done.account ? ` as ${done.account}` : ""}`);
+    back(done.returnTo, { signin: "ok", server: done.name });
+  } catch (e) {
+    back(fallback, { signin: "error", reason: clientError(e).slice(0, 200) });
+  }
+});
+app.post("/mcp-servers/sign-out.json", async (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  removeGrant(String((req.body as Record<string, unknown> | undefined)?.name ?? ""));
+  res.json({ ok: true });
 });
 
 // Skills: the owner's reusable playbooks, synced into every box before each run/resume. Same shape

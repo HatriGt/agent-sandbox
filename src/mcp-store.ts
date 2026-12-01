@@ -52,6 +52,12 @@ export interface McpServer {
    */
   approve?: string[];
   allow?: string[];
+  /**
+   * "oauth": a remote server the person signs in to from the MCP page (src/mcp-oauth.ts). Each run
+   * gets the signing-in owner's fresh access token as its Authorization header; set when the server
+   * is added and answers with an OAuth challenge, or by `"auth": "oauth"` in the JSON.
+   */
+  auth?: "oauth";
 }
 
 export interface McpStore {
@@ -91,6 +97,7 @@ export function normalizeServer(input: Partial<McpServer> & { name: string }, no
     if (!/^https?:\/\//i.test(url)) throw new Error(`Server "${name}" needs an http(s) url.`);
     server.url = url;
     if (input.headers && Object.keys(input.headers).length) server.headers = cleanMap(input.headers);
+    if (input.auth === "oauth") server.auth = "oauth";
   }
   if (input.env && Object.keys(input.env).length) server.env = cleanMap(input.env);
   if (input.codeMode === "wrap" || input.codeMode === "direct") server.codeMode = input.codeMode;
@@ -145,6 +152,7 @@ export function parseMcpImport(json: string, now = Date.now()): McpServer[] {
           codeMode: def.codeMode === "wrap" || def.codeMode === "direct" ? def.codeMode : undefined,
           approve: Array.isArray(def.approve) ? (def.approve as string[]) : undefined,
           allow: Array.isArray(def.allow) ? (def.allow as string[]) : undefined,
+          auth: def.auth === "oauth" ? "oauth" : undefined,
         },
         now
       )
@@ -296,6 +304,7 @@ export function toEditableConfig(store: McpStore): { mcpServers: Record<string, 
       ...(s.codeMode ? { codeMode: s.codeMode } : {}),
       ...(s.approve?.length ? { approve: s.approve } : {}),
       ...(s.allow?.length ? { allow: s.allow } : {}),
+      ...(s.auth ? { auth: s.auth } : {}),
     };
   }
   return { mcpServers };

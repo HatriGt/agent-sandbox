@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Braces, Check, ClipboardPaste, Copy, List, Pencil, Plug, Plus, RotateCcw, Trash2, UserRound, WandSparkles, X, Zap } from "lucide-react";
+import { Braces, Check, ClipboardPaste, Copy, List, LogIn, LogOut, Pencil, Plug, Plus, RotateCcw, Trash2, UserRound, WandSparkles, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api, followedLine, type McpServersResponse, type McpServerView, type OrgRef } from "@/lib/api";
 import { SharedBy } from "@/components/org/SharedBy";
@@ -101,6 +101,38 @@ export function McpServers({ scope }: { scope?: { org: OrgRef } } = {}) {
   }, [org]);
   const dismiss = React.useCallback((name: string) => setHealth((h) => Object.fromEntries(Object.entries(h).filter(([k]) => k !== name))), []);
 
+  // Back from a provider's sign-in page (/mcp-oauth/callback redirects here with ?signin=ok|error):
+  // say how it went once, refresh the list, and take the query off the address.
+  React.useEffect(() => {
+    if (scope) return;
+    const q = new URLSearchParams(window.location.search);
+    const outcome = q.get("signin");
+    if (!outcome) return;
+    if (outcome === "ok") toast.success(`Signed in to ${q.get("server") ?? "the server"}`, { description: "Every sandbox gets it from its next run or turn." });
+    else toast.error("Sign-in did not finish", { description: q.get("reason") ?? undefined });
+    for (const k of ["signin", "server", "reason"]) q.delete(k);
+    const rest = q.toString();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}${window.location.hash}`);
+    cached.refresh();
+    // Once per arrival: re-running on a new cached object would toast twice.
+  }, [scope]);
+
+  // Add one of the known sign-in apps and go straight to its sign-in page.
+  const connectApp = React.useCallback(
+    async (app: App) => {
+      const taken = new Set((servers ?? []).map((s) => s.name));
+      let name = app.name;
+      for (let i = 2; taken.has(name); i++) name = `${app.name}-${i}`;
+      const r = (await mutate({ action: "upsert", server: { name, type: "http", url: app.url, enabled: true } })) as McpServersResponse;
+      if (r.servers.find((s) => s.name === name)?.auth !== "oauth") {
+        toast.success(`Added ${name}`, { description: "It did not ask for a sign-in; test it from the list." });
+        return;
+      }
+      await startSignIn(name);
+    },
+    [mutate, servers]
+  );
+
   const all = servers ?? [];
   const counts = {
     all: all.length,
@@ -186,13 +218,17 @@ export function McpServers({ scope }: { scope?: { org: OrgRef } } = {}) {
           <ListSkeleton />
         ) : servers.length === 0 ? (
           canEdit ? (
-            <EmptyState onAdd={() => setEditing({})} onPaste={() => setPasting(true)} onMine={scope ? () => setPicking(true) : undefined} />
+            <div className="flex flex-col gap-3">
+              <EmptyState onAdd={() => setEditing({})} onPaste={() => setPasting(true)} onMine={scope ? () => setPicking(true) : undefined} />
+              {!scope && <AppStrip servers={[]} onConnect={connectApp} />}
+            </div>
           ) : (
             <p className="text-muted-foreground px-1 text-meta">Nothing shared yet.</p>
           )
         ) : (
           <div className="flex flex-col gap-3">
             {!scope && <CodeModeSetting data={cached.data ?? null} enabledServers={counts.on} />}
+            {canEdit && !scope && <AppStrip servers={all} onConnect={connectApp} />}
             <DataTable
               aria-label="MCP servers"
               rows={visible}
@@ -214,7 +250,7 @@ export function McpServers({ scope }: { scope?: { org: OrgRef } } = {}) {
                   <FilterChip group="mcp" active={filter === "remote"} onClick={() => setFilter("remote")} label="Remote" count={counts.remote} className="hidden sm:flex" />
                 </div>
               }
-              actions={canEdit ? (s) => <ServerActions server={s} health={health[s.name]} testing={!!testing[s.name]} onTest={() => void test(s.name)} onEdit={() => setEditing({ server: s })} onMutate={mutate} /> : undefined}
+              actions={canEdit ? (s) => <ServerActions server={s} health={health[s.name]} testing={!!testing[s.name]} onTest={() => void test(s.name)} onEdit={() => setEditing({ server: s })} onMutate={mutate} onSignedOut={() => cached.refresh()} signInHere={!scope} /> : undefined}
               empty={
                 <span className="flex flex-col items-center gap-1">
                   <span className="text-foreground text-body font-medium">Nothing here</span>
@@ -263,6 +299,8 @@ const TONE: Record<Status["kind"], React.ComponentProps<typeof StatusDot>["tone"
   failed: "destructive",
   expired: "destructive",
   excluded: "attention",
+  signin: "attention",
+  signedin: "ok",
 };
 
 /**
@@ -299,7 +337,15 @@ function serverColumns(health: Record<string, Health>, testing: Record<string, b
                   <span title={s.url ?? [s.command, ...(s.args ?? [])].filter(Boolean).join(" ")}>{describe(s)}</span>,
                   // The secrets count yields to the exclusion verdict: the line has room for one
                   // qualifier, and "why no sandbox gets this" matters more than "how many values".
-                  secrets > 0 && !s.excluded && `${secrets} ${secrets === 1 ? "secret" : "secrets"}`,
+                  s.auth === "oauth" ? (
+                    s.signIn?.connected ? (
+                      <span title={s.signIn.connectedAt ? `Signed in ${new Date(s.signIn.connectedAt).toLocaleString()}` : undefined}>{s.signIn.account ? `signed in as ${s.signIn.account}` : "signed in"}</span>
+                    ) : (
+                      <span className="text-attention-text">{s.signIn?.error ?? "sign in to give it to your sandboxes"}</span>
+                    )
+                  ) : (
+                    secrets > 0 && !s.excluded && `${secrets} ${secrets === 1 ? "secret" : "secrets"}`
+                  ),
                   // Kept out of every sandbox (controller `excluded`): the stronger reason first, in
                   // the attention colour because an enabled server that never runs surprises people.
                   s.excluded === "operator-token" ? (
@@ -370,8 +416,29 @@ function serverColumns(health: Record<string, Health>, testing: Record<string, b
 }
 
 /** Trailing actions of a server row: test (remote only), edit, remove, on/off. */
-function ServerActions({ server: s, health, testing, onTest, onEdit, onMutate }: { server: McpServerView; health?: Health; testing: boolean; onTest: () => void; onEdit: () => void; onMutate: Mutate }) {
+function ServerActions({
+  server: s,
+  health,
+  testing,
+  onTest,
+  onEdit,
+  onMutate,
+  onSignedOut,
+  signInHere,
+}: {
+  server: McpServerView;
+  health?: Health;
+  testing: boolean;
+  onTest: () => void;
+  onEdit: () => void;
+  onMutate: Mutate;
+  onSignedOut: () => void;
+  /** Sign-in is personal: on an organisation's page each member signs in from their own list. */
+  signInHere: boolean;
+}) {
   const [busy, setBusy] = React.useState(false);
+  const [signing, setSigning] = React.useState(false);
+  const signedIn = !!s.signIn?.connected;
   const toggle = () => {
     setBusy(true);
     onMutate({ action: "toggle", name: s.name, enabled: !s.enabled }, s.enabled ? `${s.name} is off` : `${s.name} is on — every sandbox gets it on its next run`)
@@ -381,9 +448,32 @@ function ServerActions({ server: s, health, testing, onTest, onEdit, onMutate }:
   const remove = async () => {
     await onMutate({ action: "remove", name: s.name }, `Removed ${s.name}`).catch((e: unknown) => toast.error("Could not remove", { description: errMsg(e) }));
   };
+  const signIn = () => {
+    setSigning(true);
+    // Leaves the page on success; only a refusal comes back here.
+    startSignIn(s.name).catch(() => setSigning(false));
+  };
+  const signOut = async () => {
+    await api
+      .mcpSignOut(s.name)
+      .then(() => {
+        toast.success(`Signed out of ${s.name}`, { description: "Sandboxes stop getting it from their next run or turn." });
+        onSignedOut();
+      })
+      .catch((e: unknown) => toast.error("Could not sign out", { description: errMsg(e) }));
+  };
   return (
     <span className="inline-flex items-center gap-1">
-      {s.type !== "stdio" && (
+      {s.auth === "oauth" && signInHere && !signedIn && (
+        <Button size="xs" onClick={signIn} loading={signing} disabled={!s.enabled}>
+          <LogIn className="size-3.5" />
+          Sign in
+        </Button>
+      )}
+      {s.auth === "oauth" && signInHere && signedIn && (
+        <ArmButton size="icon-xs" variant="ghost" icon={<LogOut />} label={`Sign out of ${s.name}`} armedLabel="Sign out?" onConfirm={signOut} />
+      )}
+      {s.type !== "stdio" && (s.auth !== "oauth" || signedIn) && (
         <Tooltip>
           <TooltipTrigger asChild>
             <Button size="xs" variant="ghost" onClick={onTest} loading={testing} disabled={!s.enabled && !health} className="text-muted-foreground">
@@ -413,6 +503,78 @@ function ServerActions({ server: s, health, testing, onTest, onEdit, onMutate }:
         <TooltipContent>{s.enabled ? "On — given to every new run and turn" : "Off — kept, not given to the agent"}</TooltipContent>
       </Tooltip>
     </span>
+  );
+}
+
+/** Ask the controller where to sign in, then leave for the provider's page; it comes back here. */
+async function startSignIn(name: string): Promise<void> {
+  try {
+    const { url } = await api.mcpSignIn(name, window.location.pathname);
+    window.location.assign(url);
+  } catch (e) {
+    toast.error(`Could not start the sign-in to ${name}`, { description: errMsg(e) });
+    throw e;
+  }
+}
+
+/* ───────────────────────────── apps you sign in to ───────────────────────────── */
+
+type App = { name: string; label: string; does: string; url: string };
+
+/**
+ * Hosted MCP servers that sign in with OAuth and register this app themselves (checked 2026-12-01:
+ * each answers a 401 with resource metadata and offers dynamic client registration). One click adds
+ * the server and opens its sign-in; an app already in the list (same host) is not offered again.
+ */
+const APPS: App[] = [
+  { name: "atlassian", label: "Atlassian", does: "Jira and Confluence", url: "https://mcp.atlassian.com/v2/mcp" },
+  { name: "linear", label: "Linear", does: "issues and projects", url: "https://mcp.linear.app/mcp" },
+  { name: "notion", label: "Notion", does: "pages and databases", url: "https://mcp.notion.com/mcp" },
+  { name: "sentry", label: "Sentry", does: "errors and issues", url: "https://mcp.sentry.dev/mcp" },
+];
+
+const hostOf = (u?: string) => {
+  try {
+    return u ? new URL(u).host : "";
+  } catch {
+    return "";
+  }
+};
+
+function AppStrip({ servers, onConnect }: { servers: McpServerView[]; onConnect: (app: App) => Promise<void> }) {
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const have = new Set(servers.map((s) => hostOf(s.url)));
+  const offer = APPS.filter((a) => !have.has(hostOf(a.url)));
+  if (!offer.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 px-1">
+      <span className="text-muted-foreground mr-1 text-micro font-medium">Sign in to an app</span>
+      {offer.map((a) => (
+        <Tooltip key={a.name}>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={() => {
+                setBusy(a.name);
+                onConnect(a).catch((e: unknown) => {
+                  toast.error(`Could not add ${a.label}`, { description: errMsg(e) });
+                  setBusy(null);
+                });
+              }}
+              className="bg-foreground/5 hover:bg-foreground/9 text-foreground focus-visible:ring-ring/40 flex h-8 cursor-pointer items-center gap-2 rounded-full pr-3 pl-2.5 text-meta font-medium outline-none transition-[background-color,opacity] duration-150 focus-visible:ring-2 disabled:cursor-default disabled:opacity-55"
+            >
+              <BrandGlyph hint={a.name} transport="http" className="size-3.5" />
+              {a.label}
+              {busy === a.name && <span className="text-muted-foreground text-micro">opening…</span>}
+            </button>
+          </TooltipTrigger>
+          <TooltipContent>
+            {a.does}: adds the server and opens {a.label}'s sign-in
+          </TooltipContent>
+        </Tooltip>
+      ))}
+    </div>
   );
 }
 
