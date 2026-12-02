@@ -903,7 +903,8 @@ export const api = {
   delegate: (input: {
     task: string;
     repos?: { repo: string; ref?: string }[];
-    attachments?: { name: string; dataUrl: string }[];
+    /** Pictures, PDFs, documents and pasted passages; the controller stages them under /workspace/.attachments and ends the task with their paths. */
+    attachments?: { name: string; dataUrl: string; kind?: "image" | "pdf" | "text" | "file"; note?: string }[];
     model?: string;
     /** Exactly one key: a sandbox command (exit 0 = verified) or a plain-language criterion. */
     verify?: { command: string } | { criterion: string };
@@ -961,11 +962,11 @@ export const api = {
   files: (session: string, q: string) =>
     get<{ files: string[]; total: number; truncated: boolean }>("/files.json", { box: session, q }),
   tree: (session: string) => get<{ files: string[]; total: number; truncated: boolean }>("/tree.json", { box: session }),
-  /** Write a workspace file (UTF-8 text). */
-  writeFile: (session: string, path: string, content: string) =>
+  /** Write a workspace file: UTF-8 text, or bytes as a data URL / base64 with `encoding: "base64"` (an upload). */
+  writeFile: (session: string, path: string, content: string, encoding?: "base64") =>
     fetchWithTimeout(
       url("/file.json"),
-      { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ box: session, path, content }) },
+      { method: "PUT", headers: { ...authHeaders(), "content-type": "application/json" }, body: JSON.stringify({ box: session, path, content, ...(encoding ? { encoding } : {}) }) },
       WRITE_TIMEOUT_MS,
     ).then((r) => parse<{ ok: true; path: string; bytes: number }>(r)),
   /** The whole run's diff as one unified patch (review-all). */

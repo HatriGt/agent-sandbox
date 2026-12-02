@@ -1,5 +1,7 @@
 import React, { memo, useMemo, useState } from "react";
-import { View } from "react-native";
+import { Image, View } from "react-native";
+import { api, authHeaders } from "@/lib/api";
+import { attachmentDisplayName, isImagePath, parseYouMessage } from "@/lib/attachments";
 import { useTheme } from "@/theme/ThemeContext";
 import { radius } from "@/theme/tokens";
 import type { PlanItem, ProducedFile, TraceEvent } from "@/lib/trace";
@@ -12,6 +14,7 @@ import { McpItem, parseMcpName } from "./McpItem";
 import { ProducedFiles } from "./ProducedFiles";
 import { TestResultsCard } from "./TestResultsCard";
 import { T } from "./ui/AppText";
+import { FileIcon } from "./ui/FileIcon";
 import { Icon, toolIcon } from "./ui/Icon";
 import { animateLayout, CrossFade, FadeInUp, PressScale, ProgressFill } from "@/components/motion";
 
@@ -132,7 +135,7 @@ export const ThreadRow = memo(function ThreadRow({
   const body = (() => {
     switch (item.kind) {
       case "you":
-        return <YouBubble text={item.text} onRevert={onRevert} onActions={onActions} />;
+        return <YouBubble text={item.text} session={session} onRevert={onRevert} onActions={onActions} />;
       case "say":
         return (
           <PressScale
@@ -169,40 +172,96 @@ export const ThreadRow = memo(function ThreadRow({
   return enter ? <FadeInUp>{body}</FadeInUp> : <>{body}</>;
 });
 
-function YouBubble({ text, onRevert, onActions }: { text: string; onRevert?: (messageText: string) => void; onActions?: (text: string, revert?: () => void) => void }) {
+function YouBubble({ text, session, onRevert, onActions }: { text: string; session?: string; onRevert?: (messageText: string) => void; onActions?: (text: string, revert?: () => void) => void }) {
   const { palette } = useTheme();
-  // A leading /skill token renders as a tinted tag, like the web.
-  const m = text.match(/^\/([a-z0-9][a-z0-9-]*)\s*([\s\S]*)$/);
-  const skillTag = m?.[1];
-  const body = m ? m[2] : text;
+  // The delivered message carries machinery (a leading /skill, a `Files:` line, the uploaded
+  // attachments' paths); the bubble shows the face the message had in the composer: the words,
+  // a tinted skill tag, and the files and attachments as chips above it (web: TraceItems YouTurn).
+  const msg = parseYouMessage(text);
+  const skillTag = msg.skill;
+  const body = msg.body;
+  const pictures = msg.attachments.filter(isImagePath);
+  const docs = msg.attachments.filter((p) => !isImagePath(p));
+  const chips = [...docs.map((p) => ({ key: p, name: attachmentDisplayName(p), path: p })), ...msg.files.map((f) => ({ key: `@${f}`, name: f.slice(f.lastIndexOf("/") + 1), path: f }))];
+  const revert = onRevert ? () => onRevert(text) : undefined;
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "flex-end", gap: 8, marginVertical: 8 }}>
-      {onRevert ? <RevertButton onConfirm={() => onRevert(text)} /> : null}
-      <PressScale
-        disabled={!onActions}
-        onLongPress={onActions ? () => onActions(text, onRevert ? () => onRevert(text) : undefined) : undefined}
-        accessibilityHint={onActions ? "Long press for actions" : undefined}
-        style={{
-          backgroundColor: palette.primary,
-          borderRadius: radius["2xl"],
-          borderBottomRightRadius: radius.sm,
-          paddingVertical: 10,
-          paddingHorizontal: 14,
-          maxWidth: "82%",
-        }}
-      >
-        {skillTag ? (
-          <T variant="micro" mono weight="semibold" style={{ color: palette.live, marginBottom: body ? 2 : 0 }}>
-            /{skillTag}
-          </T>
-        ) : null}
-        {body ? (
-          <T variant="body" selectable={!onActions} style={{ color: palette.primaryForeground }}>
-            {body}
-          </T>
-        ) : null}
-      </PressScale>
+    <View style={{ alignItems: "flex-end", gap: 6, marginVertical: 8 }}>
+      {pictures.length > 0 ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 6, maxWidth: "82%" }} accessibilityLabel="Attached images">
+          {pictures.map((p) => (
+            <AttachedPicture key={p} path={p} session={session} />
+          ))}
+        </View>
+      ) : null}
+      {chips.length > 0 ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "flex-end", gap: 6, maxWidth: "82%" }} accessibilityLabel="Attached files">
+          {chips.map((c) => (
+            <View key={c.key} style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 28, paddingHorizontal: 8, borderRadius: radius.md, backgroundColor: palette.muted, maxWidth: 220 }} accessibilityLabel={c.path}>
+              <FileIcon name={c.name} size={13} />
+              <T variant="micro" mono weight="medium" numberOfLines={1} style={{ flexShrink: 1 }}>
+                {c.name}
+              </T>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {skillTag || body ? (
+        <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "flex-end", gap: 8 }}>
+          {revert ? <RevertButton onConfirm={revert} /> : null}
+          <PressScale
+            disabled={!onActions}
+            onLongPress={onActions ? () => onActions(text, revert) : undefined}
+            accessibilityHint={onActions ? "Long press for actions" : undefined}
+            style={{
+              backgroundColor: palette.primary,
+              borderRadius: radius["2xl"],
+              borderBottomRightRadius: radius.sm,
+              paddingVertical: 10,
+              paddingHorizontal: 14,
+              maxWidth: "82%",
+            }}
+          >
+            {skillTag ? (
+              <T variant="micro" mono weight="semibold" style={{ color: palette.live, marginBottom: body ? 2 : 0 }}>
+                /{skillTag}
+              </T>
+            ) : null}
+            {body ? (
+              <T variant="body" selectable={!onActions} style={{ color: palette.primaryForeground }}>
+                {body}
+              </T>
+            ) : null}
+          </PressScale>
+        </View>
+      ) : revert ? (
+        <RevertButton onConfirm={revert} />
+      ) : null}
     </View>
+  );
+}
+
+/** An uploaded picture in your turn, fetched from the box through /artifact with the bearer. */
+function AttachedPicture({ path, session }: { path: string; session?: string }) {
+  const { palette } = useTheme();
+  const name = attachmentDisplayName(path);
+  const rel = path.replace(/^\/workspace\//, "");
+  if (!session) {
+    return (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, height: 28, paddingHorizontal: 8, borderRadius: radius.md, backgroundColor: palette.muted }}>
+        <Icon name="image" size={12} color={palette.mutedForeground} />
+        <T variant="micro" mono weight="medium" numberOfLines={1}>
+          {name}
+        </T>
+      </View>
+    );
+  }
+  return (
+    <Image
+      source={{ uri: api.artifactUrl(session, rel), headers: authHeaders(false) }}
+      accessibilityLabel={name}
+      accessibilityIgnoresInvertColors
+      style={{ width: 72, height: 72, borderRadius: radius.lg, backgroundColor: palette.muted }}
+    />
   );
 }
 

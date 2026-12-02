@@ -50,7 +50,7 @@ All auth is header-only (`Authorization: Bearer …`); nothing is ever put in a 
 | Welcome / sign-in / sign-up / connect | `app/welcome.tsx`, `app/sign-in.tsx`, `app/sign-up.tsx`, `app/connect-server.tsx` |
 | Hub (serif greeting, waiting-on-you first) | `app/(tabs)/home.tsx` |
 | Fleet (triage order, capacity meter, long-press actions) | `app/(tabs)/fleet.tsx` |
-| Delegate (repos, skills, camera/photo attachments) | `app/new.tsx` |
+| Delegate (repos, skills, attachments: files, photos, camera, long pastes) | `src/components/composer/HomeComposer.tsx` |
 | Thread (SSE stream, trace, question card, reply/ask lanes, dock chips) | `app/box/[name].tsx` |
 | Changes + diff + commit/push | `src/components/sheets/ChangesSheet.tsx` |
 | PR status + merge (method / auto / admin-arm) | `src/components/sheets/PrSheet.tsx` |

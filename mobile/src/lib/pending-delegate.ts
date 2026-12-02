@@ -13,11 +13,12 @@
 // restores the WHOLE submission — repos, photos, model, verify — not just the
 // text. Without this, a refusal cost the user every photo they had attached.
 import type { DelegateResult } from "./api";
+import type { Attachment } from "./attachments";
 
 export type SubmitDraft = {
   task: string;
   picked: { repo: string; ref?: string }[];
-  attachments: { name: string; dataUrl: string }[];
+  attachments: Attachment[];
   model: string | null;
   verify?: { mode: "command" | "criterion"; text: string };
   /** Run settings (agent / harness / playbook / attempts) as picked at submit time. */

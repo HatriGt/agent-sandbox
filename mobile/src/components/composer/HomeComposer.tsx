@@ -1,11 +1,11 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Image, ScrollView, TextInput, View } from "react-native";
+import { ScrollView, TextInput, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import * as ImagePicker from "expo-image-picker";
 import { api, intakeApi, isUnfurlable, type AgentId, type FleetLifecycle, type RepoInfo, type SkillView, type Unfurled } from "@/lib/api";
 import { fmtDuration } from "@/lib/lifecycle";
 import { setPendingDelegate, takeFailedSubmit } from "@/lib/pending-delegate";
+import { attachmentNote, pastedBlock } from "@/lib/attachments";
 import { clearDraft, DRAFT_NEW, loadDraft, saveDraft, takePrefill } from "@/lib/draft";
 import { mergeStarterText, STARTERS, type StarterDef } from "@/lib/starters";
 import { slashAt, stripSlashToken, typedSkillToken, type SlashState } from "@/lib/slash";
@@ -21,11 +21,10 @@ import { VoiceOverlay } from "@/components/voice/VoiceOverlay";
 import { animateLayout, FadeInUp, haptic, PressScale, ScalePresence, stagger } from "@/components/motion";
 import { currentAgent, RunOptionChips, RunSettingsSheet, useRunOptions, type RunSection, type VerifySpec } from "@/components/sheets/RunSettingsSheet";
 import { AddSheet, type PickedRepo } from "./AddSheet";
+import { AttachmentChips, AttachmentPreview } from "./AttachmentChips";
+import { useAttachments } from "./useAttachments";
 import { ModelSheet } from "./ModelSheet";
 import { ToolButton } from "./ToolButton";
-
-type Attachment = { name: string; dataUrl: string };
-const MAX_ATTACHMENTS = 8;
 
 export interface HomeComposerHandle {
   focus: () => void;
@@ -33,7 +32,7 @@ export interface HomeComposerHandle {
 
 /**
  * The Hub's inline composer (web Hub.tsx PromptInput + composer/Toolbar.tsx): one card holding the
- * brief, picked repos with a branch field, image thumbnails, and the toolbar - Plus / Harness /
+ * brief, picked repos with a branch field, attachment chips, and the toolbar - Plus / Harness /
  * Playbook / Model / More - each a Sheet on a phone. Skills are picked by typing `/` (inline menu
  * under the text). Submit fires the delegate and pushes
  * /booting, which attaches to the box the moment it surfaces.
@@ -58,11 +57,23 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
   const draftReady = useRef(false);
   const inputRef = useRef<TextInput>(null);
   const [picked, setPicked] = useState<PickedRepo[]>(() => stash?.picked ?? []);
-  const [attachments, setAttachments] = useState<Attachment[]>(() => stash?.attachments ?? []);
   const [skills, setSkills] = useState<SkillView[] | null>(null);
   const [skill, setSkill] = useState<string | null>(null);
   const [slash, setSlash] = useState<SlashState | null>(null);
   const [error, setError] = useState<string | null>(() => stash?.error ?? null);
+  // Attachments picked, photographed or pasted: pictures, PDFs, documents, a long passage pasted
+  // as text. They ride the delegate as data URLs; the controller stages them in the box and ends
+  // the task with their paths (composer/useAttachments.ts).
+  const att = useAttachments({
+    onError: setError,
+    initial: stash?.attachments,
+    onInsertText: (text) => {
+      const prev = taskRef.current;
+      const next = prev ? `${prev.replace(/\s+$/, "")}\n\n${text}` : text;
+      setTask(next);
+      setCaret(next.length);
+    },
+  });
   const [clarify, setClarify] = useState<string | null>(() => stash?.clarify ?? null);
   const [models, setModels] = useState<{ id: string; label: string }[]>([]);
   const [model, setModel] = useState<string | null>(() => stash?.model ?? null);
@@ -181,6 +192,13 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
   // `/name ` typed by hand becomes the skill chip (web updateSlash); `/` at a word start opens the
   // inline menu below the box.
   const updateText = (next: string, c: number) => {
+    // A long passage pasted in one go becomes a "Pasted text" chip instead of filling the box.
+    const paste = pastedBlock(taskRef.current, next);
+    if (paste) {
+      att.addPasted(paste.block);
+      next = paste.rest;
+      c = Math.min(c, next.length);
+    }
     taskRef.current = next;
     setTask(next);
     setCaret(c);
@@ -217,30 +235,6 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
         : [...prev, { repo: r.fullName, defaultBranch: r.defaultBranch, private: r.private }],
     );
 
-  const pickImage = async (camera: boolean) => {
-    setSheet(null);
-    const fn = camera ? ImagePicker.launchCameraAsync : ImagePicker.launchImageLibraryAsync;
-    // The camera needs a runtime grant; without asking first the launch rejected and the tap
-    // silently did nothing.
-    let res: ImagePicker.ImagePickerResult;
-    try {
-      if (camera && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
-        setError("Camera access is off for this app — allow it in system Settings to take a photo.");
-        return;
-      }
-      res = await fn({ mediaTypes: ["images"], quality: 0.7, base64: true });
-    } catch (e) {
-      setError(`Couldn't open the ${camera ? "camera" : "photo library"} — ${e instanceof Error ? e.message : String(e)}`);
-      return;
-    }
-    const asset = res.assets?.[0];
-    if (!asset?.base64) return;
-    if (attachments.length >= MAX_ATTACHMENTS) return;
-    const mime = asset.mimeType ?? "image/jpeg";
-    animateLayout();
-    setAttachments((a) => [...a, { name: asset.fileName ?? `photo-${a.length + 1}.jpg`, dataUrl: `data:${mime};base64,${asset.base64}` }]);
-  };
-
   const applyStarter = (s: StarterDef) => {
     haptic("selection");
     // Never destroy a typed brief: append the template under it instead (lib/starters.ts).
@@ -256,22 +250,28 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
   };
 
   const typed = task.trim();
-  const canSend = !!(typed || attachments.length || skill) && !trialExpired;
+  const canSend = !!(typed || att.items.length || skill) && !trialExpired;
 
   // Fire-and-navigate, like the web swapping to BootingThread the moment you submit: the delegate
   // promise rides to /booting, which replaces itself with the thread as soon as the box name is back.
   const submit = () => {
     if (!canSend) return;
+    if (att.pendingRef.current > 0) {
+      // A picked file is still being read; sending now would drop it. Retry once the read lands.
+      setTimeout(submit, 60);
+      return;
+    }
     setError(null);
     setClarify(null);
     // A picked skill goes as the leading `/name` token: the controller is instructed to invoke it.
     const text = skill ? `/${skill}${typed ? ` ${typed}` : ""}` : typed;
     const agent = currentAgent(run.value, run.sources.prefs);
     const repos = picked.map((p) => ({ repo: p.repo, ...(p.ref ? { ref: p.ref } : {}) }));
+    const attached = att.items;
     const promise = api.delegate({
       task: text,
       repos: repos.length ? repos : undefined,
-      attachments: attachments.length ? attachments : undefined,
+      attachments: attached.length ? attached.map((a) => ({ name: a.name, dataUrl: a.dataUrl, kind: a.kind, note: attachmentNote(a) })) : undefined,
       ...(run.value.provider
         ? { provider: run.value.provider, ...(run.value.providerModel ? { model: run.value.providerModel } : {}) }
         : model
@@ -304,7 +304,7 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
       draft: {
         task: text,
         picked: repos,
-        attachments,
+        attachments: attached,
         model,
         ...(verify?.text.trim() ? { verify: { mode: verify.mode, text: verify.text.trim() } } : {}),
         run: { ...run.value },
@@ -315,7 +315,7 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
     setCaret(0);
     setSkill(null);
     setPicked([]);
-    setAttachments([]);
+    att.reset();
     setUnfurled(null);
     inputRef.current?.blur();
     router.push("/booting");
@@ -457,8 +457,8 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
           </View>
         ) : null}
 
-        {/* Repo chips with a branch field, image thumbnails, and run-option chips. */}
-        {picked.length > 0 || attachments.length > 0 ? (
+        {/* Repo chips with a branch field, attachment chips, and run-option chips. */}
+        {picked.length > 0 || att.items.length > 0 || att.pending > 0 ? (
           <View style={{ paddingHorizontal: 12, paddingBottom: 8, gap: 6 }}>
             {picked.map((p) => (
               <View
@@ -492,25 +492,7 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
                 </PressScale>
               </View>
             ))}
-            {attachments.length > 0 ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                {attachments.map((a, i) => (
-                  <PressScale
-                    key={i}
-                    accessibilityLabel={`Remove ${a.name}`}
-                    onPress={() => {
-                      animateLayout();
-                      setAttachments((as) => as.filter((_, j) => j !== i));
-                    }}
-                  >
-                    <Image source={{ uri: a.dataUrl }} style={{ width: 52, height: 52, borderRadius: radius.lg, borderWidth: 1, borderColor: palette.border }} />
-                    <View style={{ position: "absolute", top: -4, right: -4, width: 16, height: 16, borderRadius: 8, backgroundColor: palette.foreground, alignItems: "center", justifyContent: "center" }}>
-                      <Icon name="x" size={10} color={palette.background} />
-                    </View>
-                  </PressScale>
-                ))}
-              </ScrollView>
-            ) : null}
+            <AttachmentChips list={att} />
           </View>
         ) : null}
 
@@ -519,8 +501,8 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
           <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="always" contentContainerStyle={{ alignItems: "center", gap: 2 }} style={{ flex: 1 }}>
             <ToolButton
               icon="plus"
-              accessibilityLabel="Add a repository or image"
-              dot={picked.length > 0 || attachments.length > 0}
+              accessibilityLabel="Add a repository, a file or an image"
+              dot={picked.length > 0 || att.items.length > 0}
               onPress={() => {
                 setAddOnRepos(false);
                 setSheet("add");
@@ -613,7 +595,8 @@ export const HomeComposer = forwardRef<HomeComposerHandle, { lifecycle?: FleetLi
         ))}
       </View>
 
-      <AddSheet visible={sheet === "add"} onClose={() => setSheet(null)} picked={picked} onToggleRepo={toggleRepo} onPickImage={(c) => void pickImage(c)} startOnRepos={addOnRepos} />
+      <AddSheet visible={sheet === "add"} onClose={() => setSheet(null)} picked={picked} onToggleRepo={toggleRepo} attachments={att} startOnRepos={addOnRepos} />
+      <AttachmentPreview list={att} />
       <ModelSheet
         visible={sheet === "model"}
         onClose={() => setSheet(null)}

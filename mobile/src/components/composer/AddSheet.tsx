@@ -5,9 +5,11 @@ import { useTheme } from "@/theme/ThemeContext";
 import { radius } from "@/theme/tokens";
 import { T } from "@/components/ui/AppText";
 import { Field } from "@/components/ui/Field";
-import { Icon, type IconName } from "@/components/ui/Icon";
+import { Icon } from "@/components/ui/Icon";
 import { Sheet } from "@/components/ui/Sheet";
 import { animateLayout, FadeInUp, haptic, PressScale, stagger } from "@/components/motion";
+import { AttachRows, MenuRow } from "./AttachRows";
+import type { AttachmentList } from "./useAttachments";
 
 export interface PickedRepo {
   repo: string;
@@ -16,59 +18,23 @@ export interface PickedRepo {
   private?: boolean;
 }
 
-function MenuRow({ icon, label, hint, onPress }: { icon: IconName; label: string; hint: string; onPress: () => void }) {
-  const { palette } = useTheme();
-  return (
-    <PressScale
-      onPress={() => {
-        haptic("selection");
-        onPress();
-      }}
-      accessibilityRole="menuitem"
-      accessibilityLabel={label}
-      style={({ pressed }) => ({
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 12,
-        paddingHorizontal: 10,
-        paddingVertical: 12,
-        borderRadius: radius.lg,
-        backgroundColor: pressed ? palette.accent : "transparent",
-      })}
-    >
-      <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: palette.muted, alignItems: "center", justifyContent: "center" }}>
-        <Icon name={icon} size={14} color={palette.mutedForeground} />
-      </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <T variant="body" weight="medium">
-          {label}
-        </T>
-        <T variant="micro" tone="muted">
-          {hint}
-        </T>
-      </View>
-      <Icon name="chevron-right" size={14} color={palette.faint} />
-    </PressScale>
-  );
-}
-
 /**
- * The composer's "+" menu (web Toolbar.tsx PlusMenu): attach a repository, or add an image. The
- * repository row turns the sheet into the web's RepoPicker — search, then tap to toggle.
+ * The composer's "+" menu (web Toolbar.tsx PlusMenu): attach a repository, a file, an image or a
+ * photo. The repository row turns the sheet into the web's RepoPicker — search, then tap to toggle.
  */
 export function AddSheet({
   visible,
   onClose,
   picked,
   onToggleRepo,
-  onPickImage,
+  attachments,
   startOnRepos = false,
 }: {
   visible: boolean;
   onClose: () => void;
   picked: PickedRepo[];
   onToggleRepo: (r: RepoInfo) => void;
-  onPickImage: (camera: boolean) => void;
+  attachments: AttachmentList;
   /** Open straight on the repository search (a starter that needs a repo). */
   startOnRepos?: boolean;
 }) {
@@ -110,8 +76,7 @@ export function AddSheet({
               setMode("repos");
             }}
           />
-          <MenuRow icon="image" label="Add an image" hint="A screenshot, a whiteboard, a bug" onPress={() => onPickImage(false)} />
-          <MenuRow icon="camera" label="Take a photo" hint="Photograph it and delegate it" onPress={() => onPickImage(true)} />
+          <AttachRows list={attachments} onClose={onClose} />
         </View>
       ) : (
         <View style={{ gap: 10, paddingBottom: 8 }}>

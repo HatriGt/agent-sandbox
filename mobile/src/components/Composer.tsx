@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Keyboard, ScrollView, TextInput, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { api, type SkillView } from "@/lib/api";
+import { attachmentNote, attachmentsTail, ATTACHMENTS_DIR, pastedBlock, sendStamp } from "@/lib/attachments";
 import { clearDraft, flushDraft, loadDraft, saveDraft, takePrefill } from "@/lib/draft";
 import { expandMentions, mentionAt, type MentionState } from "@/lib/mention";
 import { slashAt, stripSlashToken, typedSkillToken, type SlashState } from "@/lib/slash";
@@ -13,11 +14,15 @@ import { Icon } from "./ui/Icon";
 import { VoiceButton } from "./VoiceButton";
 import { VoiceOverlay } from "./voice/VoiceOverlay";
 import { PressScale, ScalePresence, SPRING } from "@/components/motion";
+import { AttachmentChips, AttachmentPreview } from "./composer/AttachmentChips";
+import { AttachSheet } from "./composer/AttachRows";
+import { useAttachments } from "./composer/useAttachments";
 
 /**
  * The SendBar, at web parity: `@` file mentions backed by /files.json, `/` skill menu
- * backed by /skills.json — both insert chips, not text — a circular icon send button, and a
- * hint line. One input, one destination; the side chat has its own input in its sheet.
+ * backed by /skills.json — both insert chips, not text — attachments (a picked file, a photo, a
+ * long paste) uploaded into the box on send and listed at the end of the message, a circular icon
+ * send button, and a hint line. One input, one destination; the side chat has its own input in its sheet.
  */
 export function Composer({
   session,
@@ -66,6 +71,29 @@ export function Composer({
   const draftReady = useRef(false);
   const textRef = useRef(text);
   textRef.current = text;
+  // Attachments: pictures, PDFs, documents, a long passage pasted as text. Kept as data URLs for
+  // the chips, uploaded under /workspace/.attachments on send, and listed at the end of the message
+  // so the agent opens them with Read (composer/useAttachments.ts). A mistake (too big, unreadable)
+  // shows on the hint line until the next edit.
+  const [attachNote, setAttachNote] = useState<string | null>(null);
+  const [attachOpen, setAttachOpen] = useState(false);
+  const att = useAttachments({
+    onError: setAttachNote,
+    onInsertText: (pasted) => {
+      const prev = textRef.current;
+      const next = prev ? `${prev.replace(/\s+$/, "")}\n\n${pasted}` : pasted;
+      textRef.current = next;
+      setText(next);
+      setCaret(next.length);
+      syncSendButton(next, files, skill);
+    },
+  });
+  const attCount = useRef(0);
+  attCount.current = att.items.length;
+  useEffect(() => {
+    syncSendButton(textRef.current, files, skill);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [att.items.length]);
 
   // Mount: a one-shot prefill (handed off by another screen) wins; otherwise the saved draft, if
   // the box is still empty by the time it loads.
@@ -156,7 +184,7 @@ export function Composer({
   }, [mention?.query, mention, session]);
 
   const syncSendButton = (t: string, f: string[], s: string | null) => {
-    const has = !!t.trim() || f.length > 0 || !!s;
+    const has = !!t.trim() || f.length > 0 || !!s || attCount.current > 0;
     if (has !== hasContent.current) {
       hasContent.current = has;
       Animated.spring(sendScale, { toValue: has ? 1 : 0, useNativeDriver: true, ...SPRING.release }).start();
@@ -164,6 +192,16 @@ export function Composer({
   };
 
   const updateText = (t: string, c = caret) => {
+    if (attachNote) setAttachNote(null);
+    // A long passage pasted in one go becomes a "Pasted text" chip instead of filling the box.
+    if (session) {
+      const paste = pastedBlock(textRef.current, t);
+      if (paste) {
+        att.addPasted(paste.block);
+        t = paste.rest;
+        c = Math.min(c, t.length);
+      }
+    }
     // Hand-typing a complete `/name ` converts to a chip, like the web.
     if (!skill) {
       const tok = typedSkillToken(t);
@@ -212,7 +250,17 @@ export function Composer({
   const sendingRef = useRef(false);
   const send = async () => {
     let t = text.trim();
-    if ((!t && !files.length && !skill) || busy || sendingRef.current) return;
+    const attached = att.items;
+    if ((!t && !files.length && !skill && !attached.length) || busy || sendingRef.current) return;
+    if (att.pendingRef.current > 0) {
+      // A picked file is still being read; sending now would drop it. Retry once the read lands.
+      setTimeout(() => void send(), 60);
+      return;
+    }
+    if (attached.length && /^\/compact\b/.test(t)) {
+      setAttachNote("Send /compact on its own — attachments go with a normal message.");
+      return;
+    }
     sendingRef.current = true;
     Keyboard.dismiss();
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -225,18 +273,35 @@ export function Composer({
     setSkill(null);
     setMention(null);
     setSlash(null);
+    att.reset();
+    attCount.current = 0;
     syncSendButton("", [], null);
     setBusy(true);
     try {
       if (files.length) t = `${t}\n\nFiles: ${files.map((f) => `@${f}`).join(" ")}`;
       t = expandMentions(t);
       if (skill) t = `/${skill}${t ? ` ${t}` : ""}`;
+      // Upload the attachments first so the message can name their in-box paths; the tail's
+      // wording is the web's, byte for byte, so the thread folds it back into chips.
+      if (attached.length && session) {
+        const stamp = sendStamp();
+        const listed: { path: string; kind: (typeof attached)[number]["kind"]; note?: string }[] = [];
+        for (const [i, a] of attached.entries()) {
+          const rel = `${ATTACHMENTS_DIR}/${stamp}-${i + 1}-${a.name}`;
+          await api.writeFile(session, rel, a.dataUrl, "base64");
+          listed.push({ path: `/workspace/${rel}`, kind: a.kind, note: attachmentNote(a) });
+        }
+        t = `${t}${t ? "\n\n" : ""}${attachmentsTail(listed)}`;
+      }
       await onSend(t);
       if (draftKey) clearDraft(draftKey);
-    } catch {
+    } catch (e) {
       setText(draft.text);
       setFiles(draft.files);
       setSkill(draft.skill);
+      att.reset(attached);
+      attCount.current = attached.length;
+      if (attached.length) setAttachNote(`Could not send — ${e instanceof Error ? e.message : String(e)}`);
       syncSendButton(draft.text, draft.files, draft.skill);
     } finally {
       sendingRef.current = false;
@@ -247,7 +312,9 @@ export function Composer({
   const slashHits = slash ? skills.filter((s) => s.name.includes(slash.query)).slice(0, 6) : [];
   const menuOpen = (mention && fileHits.length > 0) || slashHits.length > 0;
 
-  const hint = sleeping
+  const hint = attachNote
+    ? attachNote
+    : sleeping
     ? "Waking the sandbox. Type ahead — it is sent the moment the machine is back."
     : running
       ? "The agent is mid-turn. Your message is queued and delivered when this turn finishes."
@@ -258,6 +325,8 @@ export function Composer({
   return (
     <View style={{ gap: 6 }}>
       <VoiceOverlay open={voiceOpen} onDone={insertSpoken} onCancel={() => setVoiceOpen(false)} />
+      <AttachSheet visible={attachOpen} onClose={() => setAttachOpen(false)} list={att} />
+      <AttachmentPreview list={att} />
       {/* @ / menus float above the composer */}
       {menuOpen && (
         <View
@@ -319,6 +388,9 @@ export function Composer({
           </ScrollView>
         </View>
       )}
+
+      {/* Attachments: a row of tiles and cards, scrolling sideways past the fourth. */}
+      <AttachmentChips list={att} />
 
       {/* Chips: picked skill + mentioned files */}
       {(skill || files.length > 0) && (
@@ -417,6 +489,20 @@ export function Composer({
             style={{ paddingBottom: 10 }}
           >
             <Icon name="at-sign" size={17} color={palette.faint} />
+          </PressScale>
+        ) : null}
+        {session ? (
+          <PressScale
+            onPress={() => {
+              Keyboard.dismiss();
+              setAttachOpen(true);
+            }}
+            hitSlop={12}
+            disabled={disabled}
+            accessibilityLabel="Attach a file, image or photo"
+            style={{ paddingBottom: 10 }}
+          >
+            <Icon name="paperclip" size={17} color={att.items.length ? palette.foreground : palette.faint} />
           </PressScale>
         ) : null}
         <TextInput
@@ -531,7 +617,7 @@ export function Composer({
         </Animated.View>
       </View>
       {hint ? (
-        <T variant="micro" tone="faint" style={{ paddingHorizontal: 4 }}>
+        <T variant="micro" tone={attachNote ? "destructive" : "faint"} style={{ paddingHorizontal: 4 }} accessibilityLiveRegion={attachNote ? "polite" : "none"}>
           {hint}
         </T>
       ) : null}
