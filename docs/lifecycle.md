@@ -39,7 +39,7 @@ Think about the machine from the operator's side. After a task is delegated ther
    later — it simply pays a few seconds to restart. The one loss on sleep is the co-pilot (it needs a
    running box), which the UI says plainly.
 4. **Abandoned.** A sleeping box that nobody ever wakes is destroyed after `MSB_SLEEP_TTL` (default
-   `1h`, i.e. the run cap; pin a sandbox with **Keep** to hold it) by the pool maintainer. This covers
+   `1h`, i.e. the run cap; pin a sandbox with **Pin** to hold it) by the pool maintainer. This covers
    every box kind: a delegate box is launched without a claim marker, so its first nap writes one
    (the sweep that sees it go Running → Stopped), and a delegate box found asleep with no clock (it
    fell asleep while the controller was down or its host paused) has its clock started on sight and is
@@ -63,11 +63,11 @@ Think about the machine from the operator's side. After a task is delegated ther
    lists without it, and that word holds while the host sleeps (before, every such thread came back
    as "asleep" each time its host paused). The Fleet page lists a temporary sleeper as
    "temporary · wakes on reply" with a live "37m 12s to destroy" countdown in its Time left column
-   (it can be revived until then; a kept one reads "kept · wakes on reply" and "kept" in place of a
-   countdown), and does not list an unkept Away thread at all: that lives in Threads and History
+   (it can be revived until then; a pinned one reads "pinned" in its Lifetime column and a dash in place of a
+   countdown), and does not list an unpinned Away thread at all: that lives in Threads and History
    (decided 2026-11-19). The table is one flat, pageable list (10/25/50 rows, triage order, any
    column sorts the whole set) under a header that stays put while the rows scroll; a row's Destroy
-   takes a kept machine too, after an armed "Kept · destroy anyway?" that sends `force`. **Implemented** — and it fixed a real bug: the maintainer used to
+   takes a pinned machine too, after an armed "Pinned · destroy anyway?" that sends `force`. **Implemented** — and it fixed a real bug: the maintainer used to
    treat *any* stopped `pool-*` box as dead and force-remove it, which destroyed sleeping claimed runs
    (the "a reply wakes it" promise was broken). Claims are now recorded on the host
    (`~/.agent-sandbox/claims/<box>`, see `src/claims.ts`), so a stopped box's status as a run is
@@ -141,16 +141,16 @@ saved the thread that time. Four rules now hold:
 What a restore does not bring back: installed dependencies (excluded from the checkpoint; the agent
 reinstalls), and anything written after the last turn ended.
 
-### Keep means never lost (2026-11-18, fourth pass)
+### Pinned means never lost (2026-11-18, fourth pass; the word was "kept" until 2026-12-02 — the API field, the `keep/` markers and `/keep.json` still say so)
 
-A box the user kept (pinned) cannot be lost by anything the system does on its own:
+A box the user pinned cannot be lost by anything the system does on its own:
 
 - **One removal rule at the choke points.** `removalVerdict` (src/claims.ts) runs inside
   `forceRemoveBox` and `teardown` (src/msb.ts), so every reaper, pool trim, warm-up failure,
   automation box policy, attempt loser and guard passes it: a kept box is refused, and keep
   markers that could not be read refuse too (nobody can prove the box is unkept). Only a
   teardown that says `force` proceeds; the API answers 409 `kept` otherwise.
-- **Only the thread's own Destroy sends `force`**, and its dialog names the keep ("You kept this
+- **Only the thread's own Destroy sends `force`**, and its dialog names the pin ("You pinned this
   machine…"). The bulk "destroy sleeping" never sends it, so it can never take a kept one.
 - **The copy off the box is kept too.** Keeping a thread stamps its row and its rescue copy as
   kept and takes the copy now if none exists (between turns; mid-turn the turn end does it). A

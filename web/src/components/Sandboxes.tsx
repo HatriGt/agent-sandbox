@@ -180,7 +180,7 @@ export function Sandboxes({
           <p className="text-muted-foreground mt-1 text-meta">
             Runs up to {lifecycle.maxDurationSec ? fmtDuration(lifecycle.maxDurationSec) : "the cap"} · sleeps after{" "}
             {lifecycle.idleTimeoutSec ? fmtDuration(lifecycle.idleTimeoutSec) : "the idle limit"} quiet · a reply wakes it
-            {lifecycle.sleepTtlSec ? <> · a temporary machine is destroyed after {fmtDuration(lifecycle.sleepTtlSec)} asleep, a kept one never.</> : "."}
+            {lifecycle.sleepTtlSec ? <> · a machine is destroyed after {fmtDuration(lifecycle.sleepTtlSec)} asleep unless it is pinned.</> : "."}
           </p>
           <ServiceHealth />
         </header>
@@ -315,7 +315,7 @@ export function Sandboxes({
 /**
  * One line per machine, one fact per column (the Autopilot grid's rule, 2026-11-26): Task is the
  * pinned name column and the flexible one; everything that used to stack under it or beside it is
- * a column of its own — the kept/temporary word, the host, the repo and its branch, the harness and
+ * a column of its own — the lifetime rule, the host, the repo and its branch, the harness and
  * skills the run was pointed at, the two meters, the CPU figure. Past the window's width the card
  * scrolls sideways while Task stays put. Every cell truncates with the whole text in its title.
  */
@@ -326,7 +326,7 @@ function fleetColumns({ lifecycle, multiHost, snapshotAt, onDestroyed }: { lifec
   const cols: Column<StableBox>[] = [
     { id: "task", header: "Task", primary: true, minFlex: 260, sort: (b) => threadTitle(b), cell: (b) => <TaskCell box={b} /> },
     { id: "state", header: "State", width: "w-32", fitMax: 136, hideBelow: "sm", sort: stateRank, cell: (b) => stateDot(b) },
-    { id: "keep", header: "Keep", width: "w-24", fitMax: 104, hideBelow: "md", sort: keepWord, cell: (b) => <KeepCell box={b} /> },
+    { id: "lifetime", header: "Lifetime", width: "w-28", fitMax: 136, hideBelow: "md", sort: (b) => lifetimeWord(b, lifecycle), cell: (b) => <LifetimeCell box={b} lifecycle={lifecycle} /> },
     { id: "machine", header: "Machine", width: "w-32", fitMax: 176, hideBelow: "md", sort: (b) => friendlyName(b.name), cell: (b) => <Fact value={friendlyName(b.name)} title={shortName(b.name)} mono bright /> },
   ];
   if (multiHost) cols.push({ id: "host", header: "Host", width: "w-24", fitMax: 104, hideBelow: "lg", sort: (b) => b.host, cell: (b) => <HostChip host={b.host} /> });
@@ -348,11 +348,11 @@ function fleetColumns({ lifecycle, multiHost, snapshotAt, onDestroyed }: { lifec
   return cols;
 }
 
-/** The one word of a machine's keeping: `kept` (never destroyed on its own; an Away thread is one) or `temporary` (destroyed after the sleep TTL once asleep). */
-function keepWord(b: StableBox): string {
+/** The rule a machine lives by: `pinned` (never destroyed on its own; an Away thread is a pinned one whose machine is gone) or the time it is destroyed after it falls asleep. */
+function lifetimeWord(b: StableBox, lifecycle: FleetLifecycle): string {
   if (b.leaving) return "shutting down";
-  // An Away thread is a kept one whose machine is gone (an unkept one is not listed here).
-  return b.kept || b.absent ? "kept" : "temporary";
+  if (b.kept || b.absent) return "pinned";
+  return lifecycle.sleepTtlSec ? `${fmtDuration(lifecycle.sleepTtlSec)} after sleep` : "temporary";
 }
 
 function MachineTable({
@@ -512,16 +512,16 @@ function TaskCell({ box }: { box: StableBox }) {
   );
 }
 
-const KEEP_TITLE: Record<string, string> = {
-  kept: "Kept: never destroyed on its own; only Destroy removes it",
-  temporary: "Temporary: destroyed after the sleep limit once asleep; a reply before then wakes it",
-  "shutting down": "Shutting down",
-};
-
-function KeepCell({ box }: { box: StableBox }) {
-  const word = keepWord(box);
+function LifetimeCell({ box, lifecycle }: { box: StableBox; lifecycle: FleetLifecycle }) {
+  const word = lifetimeWord(box, lifecycle);
+  const pinned = word === "pinned";
+  const title = pinned
+    ? "Pinned: never destroyed on its own; only Destroy removes it. Unpin it from the thread's menu."
+    : word === "shutting down"
+      ? "Shutting down"
+      : `Destroyed ${word} once it falls asleep; a reply before then wakes it. Pin it from the thread's menu to keep it.`;
   return (
-    <span className={cn("block truncate text-meta", word === "kept" ? "text-foreground" : "text-muted-foreground")} title={KEEP_TITLE[word] ?? word}>
+    <span className={cn("block truncate text-meta", pinned ? "text-foreground" : "text-muted-foreground")} title={title}>
       {word}
     </span>
   );
@@ -603,7 +603,7 @@ function TimeLeft({ box, lifecycle, snapshotAt }: { box: StableBox; lifecycle: F
 function RowActions({ box, onDestroyed }: { box: StableBox; onDestroyed: (name: string) => void }) {
   const destroy = async () => {
     try {
-      // A kept machine goes only when the click says so in words ("Kept · destroy anyway?"): that is
+      // A kept machine goes only when the click says so in words ("Pinned · destroy anyway?"): that is
       // the one lane that sends `force`; the bulk clean-up never does.
       await api.teardown(box.name, box.kept ? { force: true } : {});
       toast.success(`${friendlyName(box.name)} destroyed`);
@@ -619,7 +619,7 @@ function RowActions({ box, onDestroyed }: { box: StableBox; onDestroyed: (name: 
         variant="ghost"
         icon={<Trash2 />}
         label={`Destroy ${friendlyName(box.name)}`}
-        armedLabel={box.kept ? "Kept · destroy anyway?" : "Destroy?"}
+        armedLabel={box.kept ? "Pinned · destroy anyway?" : "Destroy?"}
         autoDisarmMs={box.kept ? 5000 : 3000}
         onConfirm={destroy}
         disabled={box.leaving}

@@ -124,7 +124,7 @@ export function deadlineLabel(d: Deadline): string | null {
   if (d.kind === "none" || d.remainingSec == null) return null;
   if (d.remainingSec <= 0) return d.kind === "sleep" ? "being destroyed now" : d.kind === "max-duration" ? "at the run cap — stopping" : "going to sleep now";
   if (d.kind === "max-duration") return `${fmtDuration(d.remainingSec)} left of the run cap`;
-  if (d.kind === "sleep") return `destroyed in ${fmtDuration(d.remainingSec)} unless kept or woken`;
+  if (d.kind === "sleep") return `destroyed in ${fmtDuration(d.remainingSec)} unless pinned or woken`;
   return `stops in ~${fmtDuration(d.remainingSec)} if it stays quiet`;
 }
 

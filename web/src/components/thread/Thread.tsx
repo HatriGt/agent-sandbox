@@ -1180,7 +1180,7 @@ export function Thread({
     api
       .keep(box.name, next)
       .then(() =>
-        toast.success(next ? `${friendlyName(box.name)} is kept` : `${friendlyName(box.name)} released`, {
+        toast.success(next ? `${friendlyName(box.name)} is pinned` : `${friendlyName(box.name)} unpinned`, {
           description: next
             ? "It will still sleep when quiet, but it stays until you destroy it. Wake it any day with a follow-up."
             : `Back to the normal lifecycle: destroyed after ${lifecycle.sleepTtlSec ? fmtDuration(lifecycle.sleepTtlSec) : "the sleep limit"} asleep.`,

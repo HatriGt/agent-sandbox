@@ -730,8 +730,8 @@ export class KeptBoxError extends Error {
   ) {
     super(
       why === "kept"
-        ? `${box} is kept: it is never removed on its own. Unkeep it first, or destroy it from its thread, which says so.`
-        : `${box}: the host's keep markers could not be read, so the box cannot be proven unkept; nothing was removed`
+        ? `${box} is pinned: it is never removed on its own. Unpin it first, or destroy it from its thread, which says so.`
+        : `${box}: the host's pin markers could not be read, so the box cannot be proven unpinned; nothing was removed`
     );
   }
 }
@@ -753,7 +753,7 @@ async function removalRefusal(cfg: Config, box: string, force = false): Promise<
   const v = removalVerdict(kept, box, force);
   if (v === "proceed") return null;
   const err = new KeptBoxError(box, v === "refuse-kept" ? "kept" : "unknown");
-  console.error(`[keep] refusing to remove ${box}: ${err.why === "kept" ? "it is kept (pinned)" : `the keep markers could not be read (${why})`}`);
+  console.error(`[keep] refusing to remove ${box}: ${err.why === "kept" ? "it is pinned" : `the pin markers could not be read (${why})`}`);
   return err;
 }
 

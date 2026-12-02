@@ -42,7 +42,7 @@ function tooltipOf(v: StableBox, state: DisplayState, sleepTtlSec?: number): str
   if (v.stalled) lines.push("No output for a while");
   if (v.leaving) lines.push("Shutting down");
   else if (v.absent) lines.push("Machine gone, thread kept: opening brings it back");
-  else if (v.kept) lines.push("Kept");
+  else if (v.kept) lines.push("Pinned");
   else if (state === "sleeping") lines.push(sleepTtlSec && v.asleepSec != null ? `Gone in ${fmtDuration(Math.max(0, sleepTtlSec - v.asleepSec))}` : "Wakes on reply");
   if (v.role === "pool-free") lines.push(roleLabel(v.role));
   if (v.uptime) lines.push(`${state === "sleeping" ? "Ran for" : "Uptime"} ${v.uptime}`);

@@ -1157,6 +1157,14 @@ if (stream) {
   const paneCount = await page.locator("[aria-label='Side chat']").count();
   console.log(`after close: side rows in transcript=${sideRows}, side chat surfaces mounted=${paneCount}`);
   await shot("-side-closed");
+} else if (interact === "menu") {
+  // The masthead's ⋯ menu: the Pin / Unpin row (its hint says the rule) among the others.
+  await page.locator("button[aria-label='More actions']").first().click();
+  await page.waitForTimeout(400);
+  const items = await page.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].map((m) => m.innerText.replace(/\s+/g, " ").trim()));
+  console.log("menu items:", JSON.stringify(items));
+  console.log("header pin:", await page.locator("header [aria-label='Pinned']").count());
+  await shot("-menu");
 } else if (interact === "details") {
   // The masthead's Details popover, and the chrome height above the conversation.
   const chrome = await page.evaluate(() => {

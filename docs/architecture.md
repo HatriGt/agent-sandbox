@@ -177,7 +177,7 @@ stateDiagram-v2
   Destroyed --> [*]
 ```
 
-- **Keep** (`~/.agent-sandbox/keep/<box>`) removes the `Sleeping → Destroyed (TTL)` edge only.
+- **Pin** (`~/.agent-sandbox/keep/<box>`; "kept" in the API and the markers, "pinned" on screen) removes the `Sleeping → Destroyed (TTL)` edge only.
 - The claim marker's mtime is the sleep clock; it is re-stamped when the fleet sweep sees
   Running → Stopped, so "asleep 40m" and the TTL count from the nap.
 

@@ -510,11 +510,16 @@ dialog (`ui/dialog.tsx`) whose field-level hints sit under the fields. No explan
 more — the stream is fetch-based SSE, downloads are fetch + blob. A 401 anywhere signs out. One token
 is one operator. Old `?token=` links are consumed once and stripped.
 
-## Keep (pin)
+## Pin (was "keep")
 
-A pin in the thread header holds a sandbox: it still sleeps when quiet, but the maintainer never reaps
-it — only Destroy does. Shown as a `kept` pill in the header, "kept" in the machine list and "kept ·
-until destroyed" in the Fleet time-left column. Off by default; per sandbox.
+A pin in the thread header holds a sandbox: it still sleeps when quiet, but nothing destroys it on
+its own — only Destroy does, after an armed "Pinned · destroy anyway?". On screen the word is
+**pinned** everywhere a person reads it (the header pin with its tooltip, Pin / Unpin in the ⋯ menu
+and the palette, "is pinned" / "unpinned" toasts, "Pinned" in the machine list, the Fleet
+**Lifetime** column, the Destroy dialog, the refusal an agent reads when it tries to remove one).
+The code keeps its names: the `kept` field, `/keep.json`, the host's `keep/<box>` markers. Off by
+default; per sandbox. Renamed 2026-12-02: "kept" collided with kept memory notes, the kept thread
+copy, "Keep this change" and "keep branch", and the icon was already a pin.
 
 ## File marks and the icon set
 
@@ -2155,6 +2160,28 @@ for the Autopilot rule here too: one line, more columns, the flexible column wid
   near the disk limit, kept sleeper, temporary sleeper with its destroy countdown, Away): page,
   grid, hovered row, scrolled sideways with the pin measured, the Sleeping chip, a search, a
   phone; it prints the header, one line per row and each row's height (49 px, every row).
+
+## Round: pinned, not kept (2026-12-02)
+
+The held-sandbox switch read "kept": a past participle that sounded like something that had
+happened, under a pin icon, beside four other "kept" meanings in the product (memory notes, the
+thread copy, "Keep this change", "keep branch"). Candidates weighed: pinned, protected,
+persistent/ephemeral, permanent/temporary, held, saved. **Pinned** won: it matches the icon the
+header already draws and is the idiom every tool uses (tabs, messages); protected was the fallback.
+
+- **The verb is Pin / Unpin** (⋯ menu with the hints "pinned · stays until destroyed" /
+  "destroyed after it sleeps"; the palette's "Pin this machine" / "Unpin this machine"). The
+  toasts say "<name> is pinned" / "<name> unpinned". The header pin's tooltip says what it does:
+  "sleeps when quiet, never destroyed on its own" (it used to claim the box never sleeps).
+- **The Fleet column is Lifetime and states the rule, not the flag:** `pinned` in foreground ink,
+  else `7d after sleep` (the deployment's sleep TTL); an Away thread reads `pinned`, since only a
+  pinned thread survives its machine on this page. The title explains and points at the thread's
+  menu. The page sentence reads "a machine is destroyed after 7d asleep unless it is pinned".
+- **Destroy names it:** "Destroy the pinned machine <name>?", "You pinned this machine…", the row's
+  armed "Pinned · destroy anyway?". The controller's refusal reads "<box> is pinned … Unpin it
+  first".
+- Code names stay (`kept`, `/keep.json`, `keep/` markers, `KeptBoxError`): plumbing that threads,
+  rescue copies and the monitor all read, and nothing a person sees.
 
 ## Round: Bring your own key, and Usage (2026-12-01)
 

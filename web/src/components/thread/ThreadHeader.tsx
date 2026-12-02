@@ -301,9 +301,9 @@ export function ThreadHeader({
         {kept && (
           <Tooltip>
             <TooltipTrigger asChild>
-              <Pin className="text-live size-3.5 fill-current" aria-label="Kept" />
+              <Pin className="text-live size-3.5 fill-current" aria-label="Pinned" />
             </TooltipTrigger>
-            <TooltipContent side="bottom">Kept — never sleeps or auto-destroys</TooltipContent>
+            <TooltipContent side="bottom">Pinned — sleeps when quiet, never destroyed on its own</TooltipContent>
           </Tooltip>
         )}
         <span className="text-foreground min-w-0 truncate text-body font-medium">{friendlyName(box.name)}</span>
@@ -637,8 +637,8 @@ export function ThreadHeader({
             {box.role !== "pool-free" && (
               <DropdownMenuItem onSelect={onToggleKeep} disabled={keeping}>
                 {kept ? <PinOff /> : <Pin />}
-                {kept ? "Release" : "Keep"}
-                <MenuHint>{kept ? "kept" : "sleeps · auto-destroyed"}</MenuHint>
+                {kept ? "Unpin" : "Pin"}
+                <MenuHint>{kept ? "pinned · stays until destroyed" : "destroyed after it sleeps"}</MenuHint>
               </DropdownMenuItem>
             )}
             <DropdownMenuItem onSelect={startRename} disabled={!box.task}>
@@ -757,10 +757,10 @@ export function ThreadHeader({
       <Dialog open={confirm} onOpenChange={setConfirm}>
         <DialogContent
           onOpenAutoFocus={(e) => (e.preventDefault(), cancelRef.current?.focus())}
-          title={box.kept ? `Destroy the kept machine ${friendlyName(box.name)}?` : `Destroy ${friendlyName(box.name)}?`}
+          title={box.kept ? `Destroy the pinned machine ${friendlyName(box.name)}?` : `Destroy ${friendlyName(box.name)}?`}
           description={
             box.kept
-              ? "You kept this machine. Destroying it removes the keep and discards its workspace, its copy and the conversation — nothing is recoverable afterwards."
+              ? "You pinned this machine. Destroying it removes the pin and discards its workspace, its copy and the conversation — nothing is recoverable afterwards."
               : "Stops the sandbox and discards its workspace — files, checkouts and uncommitted work. The conversation is not recoverable afterwards."
           }
         >

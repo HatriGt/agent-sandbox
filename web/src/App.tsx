@@ -388,8 +388,8 @@ export default function App() {
         ? { id: "t-wake", label: "Wake machine", icon: <SunMedium />, group, keywords: "resume start", run: () => void api.wake(name).catch(fail("Could not wake the machine")) }
         : { id: "t-sleep", label: "Put machine to sleep", icon: <MoonStar />, group, keywords: "stop pause idle", run: () => void api.sleep(name).catch(fail("Could not put the machine to sleep")) },
       selectedBox.kept
-        ? { id: "t-unkeep", label: "Stop keeping this machine", icon: <PinOff />, group, keywords: "unpin reap", run: () => void api.keep(name, false).catch(fail("Could not change keep")) }
-        : { id: "t-keep", label: "Keep this machine", icon: <Pin />, group, keywords: "pin never reap", run: () => void api.keep(name, true).catch(fail("Could not keep the machine")) },
+        ? { id: "t-unkeep", label: "Unpin this machine", icon: <PinOff />, group, keywords: "unpin release keep reap", run: () => void api.keep(name, false).catch(fail("Could not unpin the machine")) }
+        : { id: "t-keep", label: "Pin this machine", icon: <Pin />, group, keywords: "pin keep never reap", run: () => void api.keep(name, true).catch(fail("Could not pin the machine")) },
       { id: "t-review", label: "Review all changes", icon: <GitCompare />, group, keywords: "diff review changes files", run: () => dispatch("asb:review-changes") },
       { id: "t-inspector", label: "Toggle inspector", hint: "ctrl i", icon: <PanelRight />, group, keywords: "run fleet tokens context side pane", run: () => dispatch("asb:toggle-inspector") },
       { id: "t-sidechat", label: "Side chat", icon: <MessageCircleQuestion />, group, keywords: "ask question sandbox helper observer", run: () => dispatch("asb:toggle-sidechat") },
