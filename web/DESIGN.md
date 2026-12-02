@@ -2124,6 +2124,38 @@ controller now reads those out, and the grid shows them as columns.
   imports `briefOf` from `dist/` so the mocked rows carry the same `brief` the controller sends.
   `test/trigger-facts.test.ts` pins the six rows that were live on 2026-11-27.
 
+## Round: Fleet, one line per machine (2026-12-01)
+
+The Fleet table kept its two-line rows after Autopilot and Repo setup went to single-line grids:
+the Task cell stacked the title, the repo chips with their branches and up to three meta lines
+for folded columns, Machine stacked the name, "kept · wakes on reply" and two meters, State
+stacked a kept chip under the word, Time left stacked the countdown over its bar. The user asked
+for the Autopilot rule here too: one line, more columns, the flexible column wider.
+
+- **Seventeen columns, one fact each.** Task (the name column: bright, medium weight, the
+  question and the whole task in its title, the flexible column with `minFlex` 260, **pinned**
+  with `stickyFirst` while the card scrolls sideways) · State (dot + word) · Keep (`kept` in
+  foreground ink, else `temporary`; an Away thread is a kept one whose machine is gone, so it reads
+  `kept` beside the `away` state; the title says what each means) · Machine (mono, bright) · Host
+  (the wash chip, only with more than one host) · Agent · Harness (name, its one-line summary in
+  the title) · Repo (mono, first `+n`, every repo in the title) · Branch (first `+n`, `repo ·
+  branch` per line in the title) · Skills (`/name +n`, explicit or matched in the title) · Memory
+  and Disk (the UsageMeter on one line with its icon hidden, the head names it; a dash while
+  asleep) · CPU · Up · Quiet · Time left (hourglass, countdown, word and the bar side by side) ·
+  actions. Every cell truncates with the whole text in its title; nothing stacks and no meta line
+  remains.
+- **Widths.** State 136 · Keep 104 · Machine 176 · Host 104 · Agent 72 · Harness 136 · Repo 176 ·
+  Branch 176 · Skills 136 · Memory 168 · Disk 168 · CPU 64 · Up 72 · Quiet 72 · Time left 220
+  (fitted caps); ~2150 px in a 1399 px card, so the card scrolls with Task pinned. Harness,
+  Skills, Memory, Disk and CPU fold below `xl`; Host, Agent, Repo, Branch, Up and Quiet below
+  `lg`; Keep and Machine below `md`; State and Time left below `sm`, where the state's dot rides
+  before the task and a waiting row says `asking`.
+- Proof: `node .shots/fleet-page.mjs [--dark] [--w=1760]` over `test/ui-mock-server.mjs` with
+  seven boxes across three hosts (waiting with a question, working on two repos, stalled, done
+  near the disk limit, kept sleeper, temporary sleeper with its destroy countdown, Away): page,
+  grid, hovered row, scrolled sideways with the pin measured, the Sleeping chip, a search, a
+  phone; it prints the header, one line per row and each row's height (49 px, every row).
+
 ## Round: Bring your own key, and Usage (2026-12-01)
 
 Runs went through the deployment's ccproxy and nothing in the product let a person say "use my

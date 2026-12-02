@@ -1,10 +1,10 @@
 import * as React from "react";
-import { ArrowLeft, ChevronLeft, ChevronRight, GitBranch, Hourglass, Pause, Plus, Search, Server, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronLeft, ChevronRight, Hourglass, Pause, Plus, Search, Server, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
 import { api, type FleetLifecycle } from "@/lib/api";
 import { useGo } from "@/lib/route";
-import { doneLabel, friendlyName, isFailedExit, shortName, roleLabel, threadSort, threadTitle } from "@/lib/format";
+import { doneLabel, friendlyName, isFailedExit, shortName, threadSort, threadTitle } from "@/lib/format";
 import { deadlineLabel, deadlineOf, displayState, fmtCountdown, fmtDuration, parseUptimeSec } from "@/lib/lifecycle";
 import { questionHeadline } from "@/lib/question";
 import type { StableBox } from "@/hooks/useStableBoxes";
@@ -18,7 +18,7 @@ import { FilterChip } from "@/components/ui/filter-chip";
 import { Segmented } from "@/components/ui/segmented";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { UsageMeter } from "@/components/ui/usage-meter";
-import { compareBy, DataTable, MetaLine, StatusDot, stopRow, type Column, type Sort } from "@/components/ui/data-table";
+import { compareBy, DataTable, StatusDot, stopRow, type Column, type Sort } from "@/components/ui/data-table";
 import { Capacity } from "@/components/Capacity";
 import { ServiceHealth } from "@/components/ServiceHealth";
 import { HostsPanel } from "@/components/Hosts";
@@ -312,24 +312,47 @@ export function Sandboxes({
 
 /* ───────────────────────────── the table ───────────────────────────── */
 
+/**
+ * One line per machine, one fact per column (the Autopilot grid's rule, 2026-11-26): Task is the
+ * pinned name column and the flexible one; everything that used to stack under it or beside it is
+ * a column of its own — the kept/temporary word, the host, the repo and its branch, the harness and
+ * skills the run was pointed at, the two meters, the CPU figure. Past the window's width the card
+ * scrolls sideways while Task stays put. Every cell truncates with the whole text in its title.
+ */
 function fleetColumns({ lifecycle, multiHost, snapshotAt, onDestroyed }: { lifecycle: FleetLifecycle; multiHost: boolean; snapshotAt?: number | null; onDestroyed: (name: string) => void }): Column<StableBox>[] {
   const quietOf = (b: StableBox) => (displayState(b) === "sleeping" ? undefined : deadlineOf(b, lifecycle).quietForSec);
   const leftOf = (b: StableBox) => deadlineOf(b, lifecycle, Date.now(), snapshotAt ?? undefined).remainingSec;
+  const firstRepo = (b: StableBox) => b.repos?.[0];
   const cols: Column<StableBox>[] = [
-    { id: "state", header: "State", width: "w-[7.5rem]", sort: stateRank, cell: (b) => <StateCell box={b} /> },
-    { id: "task", header: "Task", primary: true, sort: (b) => threadTitle(b), cell: (b) => <TaskCell box={b} lifecycle={lifecycle} multiHost={multiHost} /> },
-    { id: "machine", header: "Machine", width: "w-44", fitMax: 320, hideBelow: "md", sort: (b) => friendlyName(b.name), cell: (b) => <MachineCell box={b} /> },
+    { id: "task", header: "Task", primary: true, minFlex: 260, sort: (b) => threadTitle(b), cell: (b) => <TaskCell box={b} /> },
+    { id: "state", header: "State", width: "w-32", fitMax: 136, hideBelow: "sm", sort: stateRank, cell: (b) => stateDot(b) },
+    { id: "keep", header: "Keep", width: "w-24", fitMax: 104, hideBelow: "md", sort: keepWord, cell: (b) => <KeepCell box={b} /> },
+    { id: "machine", header: "Machine", width: "w-32", fitMax: 176, hideBelow: "md", sort: (b) => friendlyName(b.name), cell: (b) => <Fact value={friendlyName(b.name)} title={shortName(b.name)} mono bright /> },
   ];
-  if (multiHost) cols.push({ id: "host", header: "Host", width: "w-24", hideBelow: "lg", sort: (b) => b.host, cell: (b) => <HostChip host={b.host} /> });
+  if (multiHost) cols.push({ id: "host", header: "Host", width: "w-24", fitMax: 104, hideBelow: "lg", sort: (b) => b.host, cell: (b) => <HostChip host={b.host} /> });
   cols.push(
-    { id: "agent", header: "Agent", width: "w-16", hideBelow: "lg", sort: (b) => b.agent, cell: (b) => <span className="stamp">{b.agent ?? "—"}</span> },
-    { id: "up", header: "Up", width: "w-16", hideBelow: "lg", sort: (b) => parseUptimeSec(b.uptime), cell: (b) => <UpCell box={b} /> },
-    { id: "quiet", header: "Quiet", width: "w-16", hideBelow: "lg", sort: quietOf, cell: (b) => <QuietCell box={b} lifecycle={lifecycle} /> },
-    { id: "left", header: "Time left", width: "w-[9.5rem]", hideBelow: "md", sort: leftOf, cell: (b) => <TimeLeft box={b} lifecycle={lifecycle} snapshotAt={snapshotAt} /> },
+    { id: "agent", header: "Agent", width: "w-16", fitMax: 72, hideBelow: "lg", sort: (b) => b.agent, cell: (b) => <Fact value={b.agent} mono /> },
+    { id: "harness", header: "Harness", width: "w-28", fitMax: 136, hideBelow: "xl", sort: (b) => b.harness?.name, cell: (b) => <Fact value={b.harness?.name} title={b.harness ? `${b.harness.name} · ${b.harness.line}` : undefined} /> },
+    { id: "repo", header: "Repo", width: "w-36", fitMax: 176, hideBelow: "lg", sort: (b) => firstRepo(b)?.name, cell: (b) => <ListFact items={(b.repos ?? []).map((r) => r.name)} /> },
+    { id: "branch", header: "Branch", width: "w-36", fitMax: 176, hideBelow: "lg", sort: (b) => firstRepo(b)?.branch, cell: (b) => <ListFact items={(b.repos ?? []).map((r) => r.branch ?? "")} labels={(b.repos ?? []).map((r) => `${r.name} · ${r.branch ?? "default branch"}`)} /> },
+    { id: "skills", header: "Skills", width: "w-28", fitMax: 136, hideBelow: "xl", sort: (b) => b.skills?.[0]?.name, cell: (b) => <ListFact items={(b.skills ?? []).map((s) => `/${s.name}`)} labels={(b.skills ?? []).map((s) => `/${s.name} (${s.how === "auto" ? "matched by the controller" : "asked for"})`)} /> },
+    { id: "memory", header: "Memory", width: "w-40", fitMax: 168, hideBelow: "xl", sort: (b) => (b.memUsage ? b.memUsage.usedMib / b.memUsage.totalMib : undefined), cell: (b) => <MeterCell kind="memory" usage={b.memUsage} /> },
+    { id: "disk", header: "Disk", width: "w-40", fitMax: 168, hideBelow: "xl", sort: (b) => (b.disk ? b.disk.usedMib / b.disk.totalMib : undefined), cell: (b) => <MeterCell kind="disk" usage={b.disk} /> },
+    { id: "cpu", header: "CPU", width: "w-14", fitMax: 64, hideBelow: "xl", sort: (b) => parseFloat(b.cpu ?? "") || undefined, cell: (b) => <Fact value={b.cpu} mono /> },
+    { id: "up", header: "Up", width: "w-16", fitMax: 72, hideBelow: "lg", sort: (b) => parseUptimeSec(b.uptime), cell: (b) => <UpCell box={b} /> },
+    { id: "quiet", header: "Quiet", width: "w-16", fitMax: 72, hideBelow: "lg", sort: quietOf, cell: (b) => <QuietCell box={b} lifecycle={lifecycle} /> },
+    { id: "left", header: "Time left", width: "w-[12.5rem]", fitMax: 220, hideBelow: "sm", sort: leftOf, cell: (b) => <TimeLeft box={b} lifecycle={lifecycle} snapshotAt={snapshotAt} /> },
     // The row is the action (click opens the thread); this cell holds destroy + the click cue.
     { id: "actions", header: <span className="sr-only">Actions</span>, width: "w-[5.5rem]", align: "end", cell: (b) => <RowActions box={b} onDestroyed={onDestroyed} /> }
   );
   return cols;
+}
+
+/** The one word of a machine's keeping: `kept` (never destroyed on its own; an Away thread is one) or `temporary` (destroyed after the sleep TTL once asleep). */
+function keepWord(b: StableBox): string {
+  if (b.leaving) return "shutting down";
+  // An Away thread is a kept one whose machine is gone (an unkept one is not listed here).
+  return b.kept || b.absent ? "kept" : "temporary";
 }
 
 function MachineTable({
@@ -358,6 +381,8 @@ function MachineTable({
       onSortChange={onSortChange}
       // The header stays put while the rows scroll under it; the page keeps the toolbar and the pager in view.
       stickyHeader
+      // Seventeen columns need more than a window; the Task column stays put while the card scrolls sideways.
+      stickyFirst
       containerClassName="max-h-[min(62vh,48rem)]"
       onRowClick={(b) => !b.leaving && onOpen(b.name)}
       rowLabel={(b) => `Open ${friendlyName(b.name)} — ${b.task ? threadTitle(b) : "no task yet"}`}
@@ -415,6 +440,24 @@ const stateDot = (box: StableBox) => {
   }
 };
 
+/** The state as a bare dot colour (the phone's Task cell, where the State column is folded away). */
+const stateTone = (box: StableBox): string => {
+  const state = displayState(box);
+  if (box.stalled && state === "running") return "bg-destructive";
+  switch (state) {
+    case "running":
+      return "bg-live";
+    case "waiting":
+      return "bg-attention";
+    case "done":
+      return isFailedExit(box.exitCode) ? "bg-destructive" : "bg-ok";
+    case "sleeping":
+      return "bg-sleep";
+    default:
+      return "bg-faint";
+  }
+};
+
 /** A wash chip (never outlined) for a fact beside the state: kept, the host. */
 function Chip({ children, title }: { children: React.ReactNode; title?: string }) {
   return (
@@ -428,67 +471,66 @@ function HostChip({ host }: { host?: string }) {
   return host ? <Chip title={`Runs on the ${host} host`}>{host}</Chip> : <span className="text-faint">—</span>;
 }
 
-function StateCell({ box }: { box: StableBox }) {
+/** One value, one line, the whole text in the title; a dash where there is none. */
+function Fact({ value, title, mono, bright }: { value?: string; title?: string; mono?: boolean; bright?: boolean }) {
+  if (!value) return <span className="text-faint text-meta">—</span>;
   return (
-    <span className="flex flex-col items-start gap-1">
-      {stateDot(box)}
-      {box.kept && <Chip title="Kept: never destroyed on its own; only Destroy removes it">kept</Chip>}
+    <span className={cn("block truncate", mono ? "font-mono text-micro" : "text-meta", bright ? "text-foreground" : "text-muted-foreground")} title={title ?? value}>
+      {value}
     </span>
   );
 }
 
-function TaskCell({ box, lifecycle, multiHost }: { box: StableBox; lifecycle: FleetLifecycle; multiHost: boolean }) {
-  const deadline = deadlineOf(box, lifecycle);
-  const repos = box.repos ?? [];
-  const left = deadline.remainingSec != null && `${deadline.remainingSec <= 0 ? "0s" : fmtDuration(deadline.remainingSec)} left`;
+/** The first of a list in mono with `+n` for the rest; every entry in the title. */
+function ListFact({ items, labels }: { items: string[]; labels?: string[] }) {
+  const present = items.map((v, i) => ({ v, label: labels?.[i] ?? v })).filter((x) => x.v);
+  if (!present.length) return <span className="text-faint text-meta">—</span>;
   return (
-    <div className="min-w-0">
-      <p className="text-foreground truncate text-meta">
-        {box.task ? threadTitle(box) : <span className="text-faint italic">No task yet — claim it with a new task</span>}
-      </p>
-      {box.question && <p className="text-attention-text truncate text-micro">Asking: {questionHeadline(box.question)}</p>}
-      {repos.length > 0 && (
-        <span className="mt-1 flex flex-wrap items-center gap-1">
-          {repos.slice(0, 3).map((r) => (
-            <span key={r.name} className="bg-muted text-muted-foreground stamp inline-flex items-center gap-1 rounded px-1.5 py-px text-[10px]" title={r.branch ? `${r.name} · ${r.branch}` : r.name}>
-              <GitBranch className="size-2.5 shrink-0" aria-hidden />
-              {r.name}
-              {r.branch && <span className="text-faint hidden sm:inline">· {r.branch}</span>}
-            </span>
-          ))}
-          {repos.length > 3 && <span className="text-faint text-[10px]">+{repos.length - 3}</span>}
-        </span>
-      )}
-      {/* Meta lines for the columns hidden at this width: a phone's column has room for two parts. */}
-      <MetaLine className="stamp mt-0.5 sm:hidden" parts={[<span title={shortName(box.name)}>{friendlyName(box.name)}</span>, left]} />
-      <MetaLine
-        className="stamp mt-0.5 hidden sm:flex md:hidden"
-        parts={[<span title={shortName(box.name)}>{friendlyName(box.name)}</span>, multiHost && box.host, box.leaving ? "shutting down" : box.kept ? "kept" : roleLabel(box.role), box.uptime && `up ${box.uptime}`, left]}
-      />
-      <MetaLine className="stamp mt-0.5 hidden md:flex lg:hidden" parts={[multiHost && box.host, box.agent, box.uptime && `up ${box.uptime}`]} />
-    </div>
+    <span className="text-muted-foreground block truncate font-mono text-micro" title={present.map((x) => x.label).join("\n")}>
+      {present[0].v}
+      {present.length > 1 && <span className="text-faint"> +{present.length - 1}</span>}
+    </span>
   );
 }
 
-function MachineCell({ box }: { box: StableBox }) {
-  const state = displayState(box);
-  const words = box.leaving ? "shutting down" : box.absent ? "away · machine gone, thread kept" : box.kept ? "kept · wakes on reply" : state === "sleeping" ? "temporary · wakes on reply" : box.role === "session" ? "" : roleLabel(box.role);
+function TaskCell({ box }: { box: StableBox }) {
+  const title = box.task ? threadTitle(box) : "";
+  const full = [box.question ? `Asking: ${questionHeadline(box.question)}` : "", box.task ?? ""].filter(Boolean).join("\n\n");
   return (
-    <div className="stamp text-muted-foreground flex min-w-0 flex-col gap-0.5">
-      <span className="text-foreground truncate" title={shortName(box.name)}>
-        {friendlyName(box.name)}
-      </span>
-      {/* Words in the sans face; only data is mono. */}
-      {words && <span className="font-sans text-micro">{words}</span>}
-      {/* Memory and disk as meters: the ratio is the point, "nearly full" visible at a glance. */}
-      {(box.memUsage || box.disk) && (
-        <span className="flex items-center gap-2">
-          <UsageMeter kind="memory" usage={box.memUsage} width="w-10" />
-          <UsageMeter kind="disk" usage={box.disk} width="w-10" />
+    <span className="flex min-w-0 items-center gap-2">
+      {/* On a phone the State column is gone: its dot rides before the task. */}
+      <span className={cn("size-1.5 shrink-0 rounded-full sm:hidden", stateTone(box))} title={filterOf(box)} aria-hidden />
+      {title ? (
+        <span className="text-foreground min-w-0 truncate font-medium" title={full || title}>
+          {title}
         </span>
+      ) : (
+        <span className="text-faint truncate italic">No task yet — claim it with a new task</span>
       )}
-    </div>
+      {box.question && <span className="text-attention-text shrink-0 text-micro sm:hidden">asking</span>}
+    </span>
   );
+}
+
+const KEEP_TITLE: Record<string, string> = {
+  kept: "Kept: never destroyed on its own; only Destroy removes it",
+  temporary: "Temporary: destroyed after the sleep limit once asleep; a reply before then wakes it",
+  "shutting down": "Shutting down",
+};
+
+function KeepCell({ box }: { box: StableBox }) {
+  const word = keepWord(box);
+  return (
+    <span className={cn("block truncate text-meta", word === "kept" ? "text-foreground" : "text-muted-foreground")} title={KEEP_TITLE[word] ?? word}>
+      {word}
+    </span>
+  );
+}
+
+/** A meter on its one line (the column head names it, so no icon); a dash while the box is asleep and the reading is gone. */
+function MeterCell({ kind, usage }: { kind: "memory" | "disk"; usage: StableBox["memUsage"] }) {
+  if (!usage) return <span className="text-faint text-meta">—</span>;
+  return <UsageMeter kind={kind} usage={usage} width="w-10" className="max-w-full [&>svg]:hidden" />;
 }
 
 function UpCell({ box }: { box: StableBox }) {
@@ -524,7 +566,7 @@ function TimeLeft({ box, lifecycle, snapshotAt }: { box: StableBox; lifecycle: F
   const now = useNow(has, 1000);
   const deadline = deadlineOf(box, lifecycle, now, snapshotAt ?? undefined);
   if (deadline.remainingSec == null) {
-    return <span className="stamp text-faint whitespace-nowrap">{box.kept ? "kept" : displayState(box) === "sleeping" ? "temporary" : "—"}</span>;
+    return <span className="text-faint text-meta">—</span>;
   }
   const over = deadline.remainingSec <= 0;
   const word = deadline.kind === "idle" ? "to sleep" : deadline.kind === "sleep" ? "to destroy" : "of cap";
@@ -532,9 +574,9 @@ function TimeLeft({ box, lifecycle, snapshotAt }: { box: StableBox; lifecycle: F
   return (
     <Tooltip>
       <TooltipTrigger asChild>
-        <div className="flex flex-col gap-1.5">
+        <span className="flex min-w-0 items-center gap-2">
           {/* Amber is reserved for "action needed"; the last five minutes step up to the foreground colour. */}
-          <span className={cn("inline-flex items-center gap-1.5 text-micro whitespace-nowrap", deadline.remainingSec < 300 ? "text-foreground" : "text-muted-foreground")}>
+          <span className={cn("inline-flex shrink-0 items-center gap-1.5 text-micro whitespace-nowrap", deadline.remainingSec < 300 ? "text-foreground" : "text-muted-foreground")}>
             <Hourglass className="size-3 shrink-0" aria-hidden />
             {over ? (
               <span>{nowWord}</span>
@@ -545,13 +587,13 @@ function TimeLeft({ box, lifecycle, snapshotAt }: { box: StableBox; lifecycle: F
               </>
             )}
           </span>
-          <span className="bg-border block h-1 w-28 max-w-full overflow-hidden rounded-full">
+          <span className="bg-border block h-1 w-12 min-w-6 shrink overflow-hidden rounded-full">
             <span
               className={cn("block h-full w-full origin-left rounded-full transition-transform duration-1000 ease-linear", deadline.kind === "idle" || deadline.kind === "sleep" ? "bg-sleep" : "bg-live")}
               style={{ transform: `scaleX(${over ? 1 : Math.min(1, Math.max(0, deadline.fraction ?? 0))})` }}
             />
           </span>
-        </div>
+        </span>
       </TooltipTrigger>
       <TooltipContent>{deadlineLabel(deadline)}</TooltipContent>
     </Tooltip>
