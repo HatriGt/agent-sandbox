@@ -298,14 +298,6 @@ export function ThreadHeader({
   const detailsBody = (
     <>
       <div className="flex items-center gap-2">
-        {kept && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <Pin className="text-live size-3.5 fill-current" aria-label="Pinned" />
-            </TooltipTrigger>
-            <TooltipContent side="bottom">Pinned — sleeps when quiet, never destroyed on its own</TooltipContent>
-          </Tooltip>
-        )}
         <span className="text-foreground min-w-0 truncate text-body font-medium">{friendlyName(box.name)}</span>
         <button type="button" onClick={copyId} title="Copy the machine id" className="bg-muted text-muted-foreground hover:text-foreground stamp inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded px-1.5 transition-colors">
           {box.name.slice(-6)}
@@ -486,6 +478,28 @@ export function ThreadHeader({
               <span className="text-attention-text px-1 text-micro font-medium whitespace-nowrap">{urgent}</span>
             </TooltipTrigger>
             <TooltipContent side="bottom">{long}</TooltipContent>
+          </Tooltip>
+        )}
+
+        {/* Pin: the one lifecycle switch, as a pressed toggle in the row (the ⋯ menu repeats it with
+            its hint). Pinned shows at every width, since it is a fact about the machine; the
+            unpinned affordance folds away on a phone like Details does. */}
+        {box.role !== "pool-free" && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={onToggleKeep}
+                disabled={keeping}
+                aria-pressed={kept}
+                aria-label={kept ? "Unpin" : "Pin"}
+                className={cn("text-muted-foreground", kept ? "text-live inline-flex" : "hidden sm:inline-flex")}
+              >
+                <Pin className={cn(kept && "fill-current")} />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">{kept ? "Pinned — sleeps when quiet, never destroyed on its own · click to unpin" : "Pin — stays until you destroy it, instead of being destroyed after it sleeps"}</TooltipContent>
           </Tooltip>
         )}
 

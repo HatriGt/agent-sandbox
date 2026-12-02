@@ -2180,6 +2180,7 @@ header already draws and is the idiom every tool uses (tabs, messages); protecte
 - **Destroy names it:** "Destroy the pinned machine <name>?", "You pinned this machine…", the row's
   armed "Pinned · destroy anyway?". The controller's refusal reads "<box> is pinned … Unpin it
   first".
+- **The pin is in the masthead too** (asked the same day: the ⋯ menu alone hid it). A ghost icon toggle first in the control cluster, before Details: `aria-pressed`, the pin drawn filled in the live ink when pinned, muted outline when not; the tooltip says the rule and, when pinned, "click to unpin". Pinned shows at every width (it is a fact about the machine); the unpinned affordance folds away below `sm` like Details. The Details popover lost its own pin glyph: one place. Proof: `thread-fixture.mjs --interact=menu` prints the button's label, pressed state and visibility and shoots it hovered (away at 1440 and 390, sleeping dark).
 - Code names stay (`kept`, `/keep.json`, `keep/` markers, `KeptBoxError`): plumbing that threads,
   rescue copies and the monitor all read, and nothing a person sees.
 

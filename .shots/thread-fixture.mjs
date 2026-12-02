@@ -1163,8 +1163,14 @@ if (stream) {
   await page.waitForTimeout(400);
   const items = await page.evaluate(() => [...document.querySelectorAll("[role=menuitem]")].map((m) => m.innerText.replace(/\s+/g, " ").trim()));
   console.log("menu items:", JSON.stringify(items));
-  console.log("header pin:", await page.locator("header [aria-label='Pinned']").count());
+  const pinBtn = page.locator("header button[aria-label='Pin'], header button[aria-label='Unpin']").first();
+  console.log("header pin:", JSON.stringify({ label: await pinBtn.getAttribute("aria-label"), pressed: await pinBtn.getAttribute("aria-pressed"), visible: await pinBtn.isVisible() }));
   await shot("-menu");
+  await page.keyboard.press("Escape");
+  await page.waitForTimeout(300);
+  await pinBtn.hover();
+  await page.waitForTimeout(700);
+  await shot("-pin-hover");
 } else if (interact === "details") {
   // The masthead's Details popover, and the chrome height above the conversation.
   const chrome = await page.evaluate(() => {
