@@ -189,9 +189,27 @@ away — the beautifier is presentation, never authority.
   `lib/markdown-normalize.ts`): the heading folds into the fence, the facts land on the ticket
   (a labelled fact nobody lists, "Development: 1 open PR", is a row of its own), prose around the
   fence stays prose. A kv fence that is not an issue is left alone.
+  **The ticket the operator named is read by the controller, not left to the reply**
+  (`src/jira-context.ts`): a task or follow-up that names an issue key (`SPC-2474`; a few at
+  most, never SHA-256 or RFC-2616) is read through the owner's signed-in Atlassian MCP row —
+  the same Streamable HTTP JSON-RPC the box speaks, with the owner's OAuth token or the row's
+  headers: getAccessibleAtlassianResources once per row, then getJiraIssue (full view) and the
+  newest comments merged into one payload. The copy lives on the thread
+  (`threads/<box>/jira.json`); the watch snapshot carries `jira: [{ key, at }]` and the thread
+  fetches `/jira-context.json` once per change, drawing the full ticket
+  (`thread/JiraContextCards.tsx`) under the message that named it, before the agent's first
+  word. A key mentioned again after a minute is read again and the card updates in place.
+  The run gets the same JSON at `/workspace/.attachments/jira/<KEY>.json` and a one-turn hint
+  (`/workspace/.agent.context`, folded into the prompt by the wrapper and deleted) saying the
+  ticket is already on screen, so it answers the ask instead of re-reading and restating it.
+  A reply's own one-issue ```jira fence for a key on screen, and a getJiraIssue result for it in
+  the panel, fold to one quiet line with a jump (`JiraShownRow`): the ticket is on the page once.
+  No signed-in row with getJiraIssue (the operator's v1 row has only the Teamwork Graph tools)
+  means nothing happens and the thread reads as before.
   Parser `web/src/lib/viz-jira.ts`, renderers `web/src/components/viz/JiraBlock.tsx` and
-  `JiraTicket.tsx`; fixture `node .shots/viz-jira.mjs [--dark] [--hover] [--menu] [--detail]
-  [--filter] [--live] [--ticket]`.
+  `JiraTicket.tsx`; fixtures `node .shots/viz-jira.mjs [--dark] [--hover] [--menu] [--detail]
+  [--filter] [--live] [--ticket]` and `node .shots/jira-context.mjs [--dark]` (the controller's
+  read under the task and a follow-up, the reply's and the panel's copies folded).
 
 #### Activity cards (something happening right now)
 

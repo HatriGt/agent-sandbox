@@ -627,6 +627,17 @@ export interface WatchSnapshot extends Omit<BoxView, "role"> {
   memoryNew?: MemoryNew[];
   /** MCP servers the install left out of this box (`mcp-skip:` / `mcp-fail:` / `mcp-drop:` lines). */
   mcpNotes?: string[];
+  /** Jira issues the operator named, read by the controller: key and read time; payloads via api.jiraContext. */
+  jira?: Array<{ key: string; at: number }>;
+}
+
+/** One ticket the controller read for a thread (src/jira-context.ts); `payload` is what getJiraIssue returned. */
+export interface JiraContextIssue {
+  key: string;
+  at: number;
+  server: string;
+  url?: string;
+  payload: unknown;
 }
 
 /** One provider the controller knows (src/host-providers.ts listProviders): what the add-host form asks for. */
@@ -1291,6 +1302,9 @@ export const api = {
       ...(opts.secrets ? { secrets: opts.secrets } : {}),
     }),
 
+  /** The tickets the controller read for a thread, payloads included (drawn under the message that named them). */
+  jiraContext: (session: string) =>
+    fetch(url("/jira-context.json", { box: session }), { headers: authHeaders }).then(parse<{ issues: JiraContextIssue[] }>),
   /** Queued follow-ups for a box. */
   inbox: (session: string) =>
     fetch(url("/inbox.json", { box: session }), { headers: authHeaders }).then(parse<{ queued: QueuedMessage[] }>),

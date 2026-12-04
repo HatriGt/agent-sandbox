@@ -289,6 +289,11 @@ export interface WatchSnapshot {
    * src/msb.ts preinstallSh), so the thread can say which servers the agent is running without.
    */
   mcpNotes?: string[];
+  /**
+   * The Jira issues the operator named in this thread, read by the controller (src/jira-context.ts):
+   * the key and when it was read. The payloads come from /jira-context.json, once per change.
+   */
+  jira?: Array<{ key: string; at: number }>;
   /** True when `log` is only the tail of a longer .agent.log (set by gatherWatch). */
   logTruncated?: boolean;
   /** The log tail (already limited to N lines by the caller). */

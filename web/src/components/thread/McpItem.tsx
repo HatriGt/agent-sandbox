@@ -5,6 +5,7 @@ import type { TraceEvent } from "@/lib/trace";
 import { isTicket, jiraFromPayload, type JiraSet } from "@/lib/viz-jira";
 import { JiraList } from "@/components/viz/JiraBlock";
 import { JiraTicket } from "@/components/viz/JiraTicket";
+import { JiraShownContext } from "./JiraContextCards";
 import { PanelFold, TraceOutput } from "./TraceOutput";
 import { cn } from "@/lib/utils";
 
@@ -81,6 +82,10 @@ export function McpItem({ event, call, live, asText }: { event: ToolEvent; call:
     return p && "value" in p ? jiraFromPayload(p.value) : null;
   }, [event.result, asText, call.server, call.tool]);
   const summary = asText ? toolListSummary(event.result) : jira ? `${jira.issues.length} ${jira.issues.length === 1 ? "issue" : "issues"}` : mcpSummary(view);
+  // The thread already draws this ticket from the controller's own read (thread/JiraContextCards):
+  // the panel says so in a line instead of drawing it a second time.
+  const shown = React.useContext(JiraShownContext);
+  const shownKey = jira && jira.issues.length === 1 && shown.has(jira.issues[0].key) ? jira.issues[0].key : null;
   const { output, isJson } = React.useMemo(() => renderable(view, event.result ?? ""), [view, event.result]);
 
   return (
@@ -118,7 +123,15 @@ export function McpItem({ event, call, live, asText }: { event: ToolEvent; call:
         {jira && hasOutput && (
           // `dark` re-scopes the ink tokens: the panel's ground is the dark terminal in both schemes.
           <div className={cn("dark text-foreground", event.arg && "border-t border-white/8")} data-mcp-jira={jira.issues.length}>
-            {isTicket(jira) ? <JiraTicket set={jira} /> : <JiraList set={jira} />}
+            {shownKey ? (
+              <p className="text-muted-foreground px-3 py-2 text-micro" data-mcp-jira-shown={shownKey}>
+                <span className="text-foreground/80 font-mono font-medium">{shownKey}</span> · the ticket is above, read before this turn
+              </p>
+            ) : isTicket(jira) ? (
+              <JiraTicket set={jira} />
+            ) : (
+              <JiraList set={jira} />
+            )}
           </div>
         )}
         {hasOutput && open && (

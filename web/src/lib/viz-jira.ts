@@ -917,3 +917,26 @@ function liftKv(body: string[], out: string[]): string[] | null {
   head.push([key, summary || key, ...fields].join(" | "));
   return [...head, ...tail];
 }
+
+/* ───────────────────────── the controller's own read ───────────────────────── */
+
+const MENTION_RE = /\b([A-Z][A-Z0-9]{1,9}-\d{1,7})\b/g;
+
+/**
+ * Which operator message each ticket the controller read (src/jira-context.ts) belongs under: the
+ * first message (the task, then each follow-up in order) that names its key. A key no message
+ * names in so many words (the server spelled it differently, a numeric id) sits under the first.
+ */
+export function placeJiraIssues<T extends { key: string }>(issues: T[], messages: Array<{ id: string; text: string }>): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  if (!issues.length) return out;
+  const mentions = messages.map((m) => ({ id: m.id, keys: new Set(Array.from(m.text.matchAll(MENTION_RE), (x) => x[1])) }));
+  for (const issue of issues) {
+    const home = mentions.find((m) => m.keys.has(issue.key))?.id ?? messages[0]?.id;
+    if (!home) continue;
+    const list = out.get(home) ?? [];
+    list.push(issue);
+    out.set(home, list);
+  }
+  return out;
+}

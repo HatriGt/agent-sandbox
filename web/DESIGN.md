@@ -2426,3 +2426,28 @@ list hid everything that mattered. The card is now the ticket (`viz/JiraTicket.t
 - Proof: `node .shots/viz-jira.mjs --ticket [--dark]` (the panel ticket from getJiraIssue and the
   fence ticket in one thread); `test/viz-jira.test.ts` (the ticket lines, the result fields, the
   one-issue rule: a bare row stays a row, a search with one hit stays a list).
+
+## Round: the ticket comes from the data (2026-12-04, Jira round six)
+
+"Why not make it deterministic for our product? When the user talks about a Jira task, use this
+Jira task component and display all data first." Five rounds had taught the agent and the console
+what to do with whatever the reply said; the ticket on screen still depended on the reply. Now it
+does not: the controller reads the issue the operator named (src/jira-context.ts) and the thread
+draws the full ticket under that message before the agent's first word.
+
+- **Where it sits.** Directly under the operator message that named the key: the task bubble for
+  the first turn, the follow-up bubble later, ahead of "Session started" and the work. A faint
+  one-line caption under the card says where it came from and when ("Read from Jira 3 min ago"),
+  in the same voice as the live-slot ages. Nothing else is added: no banner, no "context" eyebrow,
+  no icon; the card is the same `JiraTicketBlock` the reply would draw.
+- **Once on the page.** A reply that still writes a one-issue ```jira fence for that key, or a
+  panel that still shows a getJiraIssue result for it, folds to one quiet line in the copy-row
+  voice (`JiraShownRow`: mono key, summary, "· the ticket is above", an ↑ view jump), so the
+  thread never carries the same ticket twice. A list fence that names the key among others is
+  left as the list.
+- **Nothing when there is nothing.** No signed-in Atlassian row, a key the site does not know, a
+  slow server: the thread reads exactly as before. The read is bounded (8 s) so a reply never
+  waits on Jira.
+
+Proof: `node .shots/jira-context.mjs [--dark]` → `.shots/out/jira-context[-dark]-1100.png`,
+`jira-context-card[-dark]-1100.png`.

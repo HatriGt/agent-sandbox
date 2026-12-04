@@ -55,6 +55,8 @@ import type { TraceEvent } from "@/lib/trace";
 import { LiveRegistryContext, SayKeyContext } from "@/components/viz/live-blocks";
 import { VizFullscreenGate } from "@/components/viz/viz-fullscreen";
 import { buildLiveRegistry, type SayInput } from "@/lib/viz-identity";
+import { JiraContextCards, JiraShownContext, placeJiraIssues, useJiraContext } from "./JiraContextCards";
+import type { JiraContextIssue } from "@/lib/api";
 import { type CompactView, AnsweredQuestionItem, CompactItem, Density, ExpandAll, LifecycleItem, MemoryItem, RepeatedPolls, SayItem, ToolGroup, WorkingIndicator, YouItem, repeatedPolls, type ThreadDensity } from "./TraceItems";
 import { deriveWatch } from "@/lib/watch";
 import { isOperatorStop } from "@/lib/format";
@@ -227,6 +229,9 @@ export function Thread({
   const snap = liveSnap ?? (sleeping ? peekWatchCache(box.name) ?? asleepSnap : null);
   // Memory proposals (lesson/playbook) and auto-saved preferences this box just produced → toasts.
   useMemoryToasts(snap?.memoryNew);
+  // The tickets the controller read for this thread (src/jira-context.ts): drawn in full under the
+  // message that named them, before any reply; a reply's own fence for one of them folds.
+  const jiraIssues = useJiraContext(box.name, snap?.jira);
 
   // Re-parsed on every streamed chunk; unchanged events and groups keep their previous objects
   // (lib/stable-trace.ts) so only the row that grew re-renders.
@@ -1206,6 +1211,16 @@ export function Thread({
   // pill morphs between stages, in priority order.
   const lastKind = groups[groups.length - 1]?.kind ?? "";
   const liveContext = React.useMemo(() => ({ registry: liveRegistry, working: runState === "running" }), [liveRegistry, runState]);
+  const jiraByTurn = React.useMemo(() => {
+    if (!jiraIssues.length) return new Map<string, JiraContextIssue[]>();
+    const messages: Array<{ id: string; text: string }> = [];
+    if (box.task) messages.push({ id: "task", text: box.task });
+    groups.forEach((g, i) => {
+      if (g.kind === "you") messages.push({ id: keys[i], text: g.text });
+    });
+    return placeJiraIssues(jiraIssues, messages);
+  }, [jiraIssues, box.task, groups, keys]);
+  const jiraShown = React.useMemo(() => new Set(jiraIssues.map((i) => i.key)), [jiraIssues]);
   // The trace speaks for itself only while a step is in flight: a reasoning trail's header names
   // the step, a tool group says "Working n/m steps" while a call runs, thought streams. Between
   // steps — a command just returned, a paragraph just ended, the model deciding what comes next —
@@ -1321,6 +1336,7 @@ export function Thread({
             {box.task && (
               <div data-turn="task">
                 <YouItem text={box.task} label="Task" noEnter onEdit={editMessage} />
+                {jiraByTurn.has("task") && <JiraContextCards issues={jiraByTurn.get("task")!} className="mt-5" />}
               </div>
             )}
             {inferredRepos && inferredRepos.length > 0 && <AttachedFromTask repos={inferredRepos} />}
@@ -1329,6 +1345,7 @@ export function Thread({
             {/* Launch bubble (this tab's launch) or skeleton → transcript is a crossfade, not a cut:
                 the placeholder is shaped like the content, so the swap reads as the bones filling in. */}
             <ExpandAll.Provider value={expandAll}>
+            <JiraShownContext.Provider value={jiraShown}>
             <LiveRegistryContext.Provider value={liveContext}>
             <VizFullscreenGate.Provider value={onVizFullscreen}>
             <RepeatedPolls.Provider value={repeats}>
@@ -1359,6 +1376,7 @@ export function Thread({
                   revertIndex={g.kind === "you" && canRevertNow && revertable.has(msgIndex) ? msgIndex : 0}
                   onRevert={askRevert}
                   onEdit={editMessage}
+                  jira={jiraByTurn.get(key)}
                 />
               );
             })}
@@ -1367,6 +1385,7 @@ export function Thread({
             </RepeatedPolls.Provider>
             </VizFullscreenGate.Provider>
             </LiveRegistryContext.Provider>
+            </JiraShownContext.Provider>
             </ExpandAll.Provider>
 
             {/* What this chat scheduled, right under the message that scheduled it. */}
@@ -1729,6 +1748,7 @@ const GroupRow = React.memo(function GroupRow({
   revertIndex,
   onRevert,
   onEdit,
+  jira,
 }: {
   g: TraceGroup;
   rowKey: string;
@@ -1738,6 +1758,8 @@ const GroupRow = React.memo(function GroupRow({
   revertIndex: number;
   onRevert: (message: number) => void;
   onEdit: (text: string) => void;
+  /** Tickets the controller read for THIS message (thread/JiraContextCards), drawn under it. */
+  jira?: JiraContextIssue[];
 }) {
   switch (g.kind) {
     case "lifecycle":
@@ -1754,6 +1776,7 @@ const GroupRow = React.memo(function GroupRow({
       return (
         <div data-turn={rowKey} className="mt-5">
           <YouItem text={g.text} at={g.at} noEnter={noEnter} onEdit={onEdit} onRevert={revertIndex ? () => onRevert(revertIndex) : undefined} />
+          {!!jira?.length && <JiraContextCards issues={jira} className="mt-5" />}
         </div>
       );
     case "asked":

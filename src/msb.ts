@@ -1529,6 +1529,13 @@ const TASK_MARK = "/workspace/.agent.task"; // the current task/follow-up text, 
 // $AGENT_RULES by the FIRST turn and appended to $AGENT_SYS_PROMPT by EVERY turn, so a follow-up from
 // any resume lane keeps the harness. Lives beside the other marks, never in the task text.
 export const RULES_MARK = "/workspace/.agent.rules";
+/**
+ * One turn's context from the controller (src/jira-context.ts: "the ticket is on the operator's
+ * screen, its data is in this file"). Written before the turn, read by the wrapper into the prompt
+ * (first turn: the system prompt; a resume: ahead of the task, after the ⟦you⟧ echo, like the skill
+ * hint) and removed, so it never leaks into a later turn.
+ */
+export const CONTEXT_MARK = "/workspace/.agent.context";
 
 /**
  * Shell fragment that reports the run state — with a liveness check. RUN_MARK alone is not proof of
@@ -2289,6 +2296,13 @@ export function agentSh(workdir: string, resume: boolean, agent: AgentKind = "cl
     (resume
       ? `{ if [ -n "$AGENT_SKILL_HINT" ]; then AGENT_TASK="$(printf '%s\\n\\n%s' "$AGENT_SKILL_HINT" "$AGENT_TASK")"; export AGENT_TASK; fi; } && `
       : ``) +
+    // The controller's context for THIS turn (CONTEXT_MARK): consumed the same way as the skill
+    // hint and deleted, so a later turn never carries a stale "already on screen".
+    `{ if [ -s ${CONTEXT_MARK} ]; then AGENT_CONTEXT="$(cat ${CONTEXT_MARK})"; rm -f ${CONTEXT_MARK}; ` +
+    (resume
+      ? `AGENT_TASK="$(printf '%s\\n\\n%s' "$AGENT_CONTEXT" "$AGENT_TASK")"; export AGENT_TASK; `
+      : `AGENT_SYS_PROMPT="$AGENT_SYS_PROMPT $AGENT_CONTEXT"; export AGENT_SYS_PROMPT; `) +
+    `fi; } && ` +
     // $$ is this wrapper's pid — the process that writes DONE_MARK at the end — recorded so status
     // reads can tell a live run from a stale marker left by a mid-run VM stop (see RUN_STATE_SH).
     //

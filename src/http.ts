@@ -47,7 +47,8 @@ import { createBox, claudeRootSource, teardown as msbTeardown } from "./msb.js";
 import { harvestCodeModeKnowledge, mcpModeFromNotes, type McpModeNote } from "./msb.js";
 import { markClaimed } from "./claims.js";
 import { RESCUE_MAX_MB, capturedTurn, listRescues, moveSeam, pullRescue, pushRescue, readRescue, rescueBoxes, stampRescueKept, summarize, sweepRescues } from "./rescue.js";
-import { KeptBoxError } from "./msb.js";
+import { KeptBoxError, CONTEXT_MARK } from "./msb.js";
+import { JiraContext, jiraFilePath, jiraTurnHint, type JiraContextIssue } from "./jira-context.js";
 import { getThread, listThreads, markThreadDeleted, readTranscript, removeTranscript, syncTranscript, threadFromBox, threadRunMetas, threadViews, upsertThread, noteAbsentThreads, noteDormantThreads } from "./threads.js";
 import { closeSshMasters } from "./ssh.js";
 import { PRIMARY_HOST_ID, boxHostOf, slugify as hostSlug } from "./hosts.js";
@@ -507,6 +508,32 @@ const withMemoryNew = (snap: WatchSnapshot, box: string): WatchSnapshot => {
   const memoryNew = memoryHarvester.memoryNew(box);
   return memoryNew ? { ...snap, memoryNew } : snap;
 };
+// The Jira issues the operator named in this thread, read by the controller (src/jira-context.ts):
+// the snapshot carries their keys and read times, the thread fetches the payloads once per change.
+const jiraContext = new JiraContext(cfg);
+const withJira = async (snap: WatchSnapshot, box: string): Promise<WatchSnapshot> => {
+  const jira = await jiraContext.heads(box).catch(() => undefined);
+  return jira ? { ...snap, jira } : snap;
+};
+/**
+ * What a turn gets about the tickets its message named: the JSON in the box (one file per key,
+ * under .attachments/jira) and the one-turn hint (CONTEXT_MARK) saying the ticket is already on
+ * the operator's screen. Best effort and bounded: a slow Jira never holds a reply.
+ */
+const JIRA_TURN_WAIT_MS = 8000;
+const withTimeout = <T,>(p: Promise<T>, ms: number, fallback: T): Promise<T> =>
+  Promise.race([p, new Promise<T>((r) => setTimeout(() => r(fallback), ms).unref?.())]);
+const jiraFilesSh = (issues: JiraContextIssue[], hint: boolean): string =>
+  [
+    "mkdir -p /workspace/.attachments/jira",
+    ...issues.map((i) => `printf '%s' ${shellQuote(Buffer.from(JSON.stringify(i.payload, null, 2)).toString("base64"))} | base64 -d > ${shellQuote(`/workspace/${jiraFilePath(i.key)}`)}`),
+    ...(hint ? [`printf '%s\\n' ${shellQuote(jiraTurnHint(issues))} > ${CONTEXT_MARK}`] : []),
+  ].join(" && ");
+const jiraContextForTurn = async (box: string, owner: string | null | undefined, message: string): Promise<void> => {
+  const issues = await withTimeout(jiraContext.note(box, owner, message), JIRA_TURN_WAIT_MS, [] as JiraContextIssue[]).catch(() => [] as JiraContextIssue[]);
+  if (!issues.length) return;
+  await execInBox(hcfg(box), box, jiraFilesSh(issues, true));
+};
 // What each dashboard launch is doing, from the POST to the agent's first words (src/launch-progress.ts).
 const launches = new LaunchRegistry();
 
@@ -535,7 +562,7 @@ const watchHub = new WatchHub({
   read: async (s) => {
     const dormant = hostPool.dormant(hostPool.hostOfBox(s) ?? PRIMARY_HOST_ID);
     const snap: WatchSnapshot = dormant ? { name: s, boxStatus: "stopped", runState: "idle", log: "" } : redactSnap(await gatherWatch(hcfg(s), s, undefined, { metrics: false }));
-    return withMemoryNew(await withStoredTranscript(s, snap), s);
+    return withJira(withMemoryNew(await withStoredTranscript(s, snap), s), s);
   },
   // A thread open on a box whose host is asleep or paused is served its last snapshot: an SSH would
   // hang on the proxy, and on a Freestyle VM it would start a resume nobody asked for.
@@ -695,6 +722,8 @@ const resumeQuietly = (session: string, message: string, extraSecrets?: Record<s
     // done EDGE, so the sweep never checkpointed the turn. Capture here, right before the new
     // message changes anything — heavy dirs are excluded, so this is ~1 s on the send path at worst.
     await captureBeforeMessage(session).catch(() => {});
+    // The tickets this message names, on the operator's screen and in the box before the turn starts.
+    if (!isCompactCommand(message)) await jiraContextForTurn(session, ownerOf(db, session), message).catch((e) => console.error(`[jira] context for ${session}: ${(e as Error).message}`));
     try {
       const secrets = await grantedSecretsOf(session, extraSecrets);
       const out = await withOwner(ownerOf(db, session) ?? null, () =>
@@ -2339,7 +2368,7 @@ app.get("/watch.json", async (req: Request, res: Response) => {
   try {
     res.json(
       Number.isInteger(lines) && lines > 0 && lines <= 5000 && !hostPool.dormant(hostPool.hostOfBox(session) ?? PRIMARY_HOST_ID)
-        ? redactSnap(await gatherWatch(hcfg(session), session, lines))
+        ? await withJira(redactSnap(await gatherWatch(hcfg(session), session, lines)), session)
         : await watchHub.read(session)
     );
   } catch (e) {
@@ -2578,6 +2607,7 @@ app.post("/resume.json", async (req: Request, res: Response) => {
         // Anything typed after a queued /compact waits behind it, so it is not mirrored either.
         const behindCompact = compact || inbox.list(session).some((m) => isCompactCommand(m.text));
         const q = inbox.enqueue(session, message);
+        void jiraContext.note(session, ownerOf(db, session), message).then((issues) => (issues.length ? execInBox(hcfg(session), session, jiraFilesSh(issues, false)) : undefined)).catch(() => {});
         // Mirror it into the box: the gate delivers it at the agent's next tool call, inside the
         // turn (src/drivers/inbox-gate.ts). Best-effort — turn-end delivery is the fallback. Never a
         // /compact: compacting is its own turn, after this one ends.
@@ -4394,6 +4424,22 @@ app.post("/keep.json", async (req: Request, res: Response) => {
 });
 
 // Queued follow-ups for a box: list, or remove one (`?id=`) / all.
+// The tickets the controller read for a thread (src/jira-context.ts), payloads included: the
+// thread asks once per change of the snapshot's `jira` heads and draws the full ticket under the
+// message that named it.
+app.get("/jira-context.json", async (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const session = boxParam(req.query);
+  if (!session) {
+    res.status(400).json({ error: "session query param required" });
+    return;
+  }
+  try {
+    res.json({ issues: await jiraContext.read(session) });
+  } catch (e) {
+    failWith(res, e);
+  }
+});
 app.get("/inbox.json", (req: Request, res: Response) => {
   if (!dashAuthed(req, res)) return;
   const session = boxParam(req.query);
@@ -5914,6 +5960,8 @@ const delegateOnceInner = async (body0: Record<string, unknown>, principal: Prin
         note: typeof a.note === "string" ? a.note.replace(/\s+/g, " ").trim().slice(0, 200) : "",
       }));
     const baseTask = typeof body.task === "string" ? body.task : rawTask;
+    // The Jira issues the task names, read now so the first turn (and the thread) start with them.
+    const jiraLookup = withTimeout(jiraContext.lookup(hOwner, baseTask), JIRA_TURN_WAIT_MS, [] as JiraContextIssue[]).catch(() => [] as JiraContextIssue[]);
     const allImages = attachments.every((a) => a.kind === "image");
     const noun = allImages ? (attachments.length === 1 ? "image" : "images") : attachments.length === 1 ? "file" : "files";
     const task = attachments.length
@@ -5976,11 +6024,19 @@ const delegateOnceInner = async (body0: Record<string, unknown>, principal: Prin
     // Vault secrets (src/secrets-store.ts) granted by name: the harness's list plus every repo
     // profile's envVars, resolved to the values this owner holds. Missing ones are simply not set.
     const grantedSecrets = resolveSecrets(db, secretBox, hOwner, [...(harness?.secrets ?? []), ...Object.values(setup).flatMap((p) => p.envVars)]);
+    const jiraIssues = await jiraLookup;
+    // The ticket JSON and the one-turn hint ride the attachment lane (written before the first exec).
+    const jiraFiles = jiraIssues.length
+      ? [
+          ...jiraIssues.map((i) => ({ path: jiraFilePath(i.key), base64: Buffer.from(JSON.stringify(i.payload, null, 2)).toString("base64"), kind: "file", note: "" })),
+          { path: ".agent.context", base64: Buffer.from(`${jiraTurnHint(jiraIssues)}\n`).toString("base64"), kind: "file", note: "" },
+        ]
+      : [];
     const result = await withStartedBy({ kind: "manual" }, () => runDelegateFlow(cfg, deps, {
       ...(setupSlugs.length ? { setup } : {}),
       ...(Object.keys(grantedSecrets).length ? { secrets: grantedSecrets } : {}),
       agent,
-      attachments: attachments.length ? attachments : undefined,
+      attachments: attachments.length || jiraFiles.length ? [...attachments, ...jiraFiles] : undefined,
       // A browser has no local tree to ship: git only. (`source:"local"` would rsync a controller-host path.)
       source: "git",
       repo: typeof body.repo === "string" ? body.repo : undefined,
@@ -6003,6 +6059,7 @@ const delegateOnceInner = async (body0: Record<string, unknown>, principal: Prin
       onPhase: launch,
     }));
     if (result.ok) {
+      if (jiraIssues.length) void jiraContext.attach(result.box, jiraIssues).catch(() => {});
       if (model) boxModels.set(result.box, model);
       if (provider) boxProviders.set(result.box, provider.label);
       if (verifyPlan) boxVerify.set(result.box, verifyPlan);

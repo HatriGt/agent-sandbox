@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adfText, agoLabel, dueLabel, initials, isTicket, jiraCategory, jiraFromPayload, jiraTally, liftJiraKv, parseJira } from "../web/src/lib/viz-jira.ts";
+import { adfText, agoLabel, dueLabel, initials, isTicket, jiraCategory, jiraFromPayload, jiraTally, liftJiraKv, parseJira, placeJiraIssues } from "../web/src/lib/viz-jira.ts";
 import { normalizeBlocks } from "../web/src/lib/markdown-normalize.ts";
 import { fenceIdentity } from "../web/src/lib/viz-identity.ts";
 import { parseLinks } from "../web/src/lib/viz-auto.ts";
@@ -419,4 +419,19 @@ test("jira lift: a live-tagged kv fence (kv__live1, the fence under a heading) l
   // Still open while streaming (no closing fence): left alone until it closes.
   const open = "**SPC-2480: Tile shows Space**\n\n```kv__live1__open\nStatus: Blocked\nPriority: Highest";
   assert.equal(liftJiraKv(open), open);
+});
+
+test("placeJiraIssues: each ticket the controller read sits under the first message that names its key", () => {
+  const issues = [{ key: "SPC-2474" }, { key: "MDM-118" }, { key: "APE-9" }];
+  const messages = [
+    { id: "task", text: "get the details of the jira ticket SPC-2474 and tell me what is holding it" },
+    { id: "m1", text: "is MDM-118 still blocking it? and SPC-2474?" },
+    { id: "m2", text: "MDM-118 again" },
+  ];
+  const placed = placeJiraIssues(issues, messages);
+  assert.deepEqual([...placed.keys()], ["task", "m1"]);
+  assert.deepEqual(placed.get("task")!.map((i) => i.key), ["SPC-2474", "APE-9"], "a key no message names sits under the first message");
+  assert.deepEqual(placed.get("m1")!.map((i) => i.key), ["MDM-118"]);
+  assert.equal(placeJiraIssues([], messages).size, 0);
+  assert.equal(placeJiraIssues(issues, []).size, 0);
 });

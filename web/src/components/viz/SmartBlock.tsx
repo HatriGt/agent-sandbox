@@ -52,6 +52,7 @@ import { ActivityBlock } from "./ActivityBlocks";
 import { isTicket, parseJira } from "@/lib/viz-jira";
 import { JiraBlock } from "./JiraBlock";
 import { JiraTicketBlock } from "./JiraTicket";
+import { JiraShownContext, JiraShownRow } from "@/components/thread/JiraContextCards";
 
 /**
  * The output-visualizer router (docs/output-visualizers.md). Given a fenced block's language and
@@ -139,7 +140,7 @@ export function smartBlock(language: string, code: string, { open = false }: { o
     }
     case "jira": {
       const set = parseJira(src);
-      el = set && (isTicket(set) ? <JiraTicketBlock set={set} source={src} /> : <JiraBlock set={set} source={src} />);
+      el = set && <JiraFence set={set} source={src} />;
       break;
     }
     case "score": {
@@ -398,6 +399,16 @@ function renderAuto(auto: AutoBlock | null, src: string): React.ReactElement | n
  * rendered nodes, mirror them as text, and hand both to DataTable. Any unexpected shape → null,
  * caller renders the stock table.
  */
+/**
+ * A ```jira fence. One issue whose ticket the thread already draws from the controller's own read
+ * (thread/JiraContextCards) is not drawn twice: it folds to a quiet row with a jump to the card.
+ */
+function JiraFence({ set, source }: { set: ReturnType<typeof parseJira> & object; source: string }) {
+  const shown = React.useContext(JiraShownContext);
+  if (set.issues.length === 1 && shown.has(set.issues[0].key)) return <JiraShownRow keyName={set.issues[0].key} summary={set.issues[0].summary} />;
+  return isTicket(set) ? <JiraTicketBlock set={set} source={source} /> : <JiraBlock set={set} source={source} />;
+}
+
 export function tableFromMarkdown(children: React.ReactNode): React.ReactElement | null {
   const rows: React.ReactNode[][] = [];
   const texts: string[][] = [];
