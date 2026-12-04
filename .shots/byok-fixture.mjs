@@ -240,9 +240,37 @@ console.log("keys:", await page.evaluate(() => {
   const rows = [...t.querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((td) => td.innerText.replace(/\s+/g, " ").trim().slice(0, 50)).join(" | "));
   return JSON.stringify({ head, rows });
 }));
-console.log("routes:", await page.evaluate(() => [...document.querySelectorAll("select[aria-label$='source'], select[aria-label$='default model']")].map((s) => `${s.getAttribute("aria-label")}=${s.options[s.selectedIndex]?.text} (${[...s.options].map((o) => o.text).join(" / ")})`).join("\n")));
-const routesSec = page.locator("#routes");
+console.log("routes:", await page.evaluate(() => [...document.querySelectorAll("[role=combobox][aria-label$='source'], [role=combobox][aria-label$='default model']")].map((b) => `${b.getAttribute("aria-label")}=${b.innerText.replace(/\s+/g, " ").trim()}`).join(" | ")));
+const routesSec = page.locator("section[aria-labelledby='routes-h']");
 if (await routesSec.count()) await routesSec.screenshot({ path: out("routes") });
+// The key editor: a sheet with the kind as pills, labelled fields, the key with a reveal.
+await page.getByRole("button", { name: "Add key" }).click();
+await page.waitForTimeout(600);
+console.log("editor:", await page.evaluate(() => {
+  const f = document.querySelector("form[aria-label='New key']");
+  return f ? [...f.querySelectorAll("label, [role=radio][aria-checked=true], button[type=submit]")].map((e) => e.innerText.replace(/\s+/g, " ").trim()).join(" · ") : "no form";
+}));
+await page.getByRole("radio", { name: "OpenAI-compatible" }).click();
+await page.waitForTimeout(300);
+console.log("editor compatible:", await page.evaluate(() => document.querySelector("form[aria-label='New key'] p")?.innerText.replace(/\s+/g, " ").trim()));
+await page.getByRole("radio", { name: "Anthropic" }).click();
+await page.getByLabel("API key").fill("sk-ant-api03-example-not-a-real-key");
+await page.getByRole("button", { name: "Show the key" }).click();
+await page.waitForTimeout(300);
+await page.locator("section[aria-labelledby='keys-h']").screenshot({ path: out("keys-add") });
+await page.getByRole("button", { name: "Cancel" }).click();
+await page.waitForTimeout(400);
+// A source list and a model list, open.
+await page.getByRole("combobox", { name: "Chats source" }).click();
+await page.waitForTimeout(400);
+console.log("source list:", await page.evaluate(() => [...document.querySelectorAll("[role=listbox][aria-label='Chats source'] [role=option]")].map((o) => `${o.innerText.replace(/\s+/g, " ").trim()}${o.getAttribute("aria-selected") === "true" ? " ✓" : ""}`).join(" / ")));
+await page.screenshot({ path: out("keys-source-list"), clip: await routesSec.boundingBox().then((b) => ({ x: b.x, y: b.y - 8, width: b.width, height: b.height + 160 })) });
+await page.keyboard.press("Escape");
+await page.getByRole("combobox", { name: "Automations default model" }).click();
+await page.waitForTimeout(400);
+console.log("model list:", await page.evaluate(() => [...document.querySelectorAll("[role=listbox][aria-label='Automations default model'] [role=option]")].map((o) => o.innerText.replace(/\s+/g, " ").trim()).slice(0, 4).join(" / ")));
+await page.screenshot({ path: out("keys-model-list"), clip: await routesSec.boundingBox().then((b) => ({ x: b.x, y: b.y - 8, width: b.width, height: b.height + 200 })) });
+await page.keyboard.press("Escape");
 
 // 2. Usage: 30 days for everyone (spend, stacked by model), a hovered day, a series isolated by its
 // legend chip, the cumulative shape, stacked by person, then 7 days in tokens.
@@ -307,11 +335,17 @@ await page.screenshot({ path: out("autopilot"), fullPage: false });
 await page.getByRole("button", { name: "View Deal Reviewer", exact: true }).click();
 await page.waitForTimeout(900);
 const dlg = page.locator("[role=dialog]");
-const runsOn = dlg.locator("select[aria-label='Runs on']").locator("xpath=ancestor::div[2]");
+const runsOn = dlg.locator("[role=combobox][aria-label='Runs on']").locator("xpath=ancestor::div[2]");
 await runsOn.scrollIntoViewIfNeeded();
 await page.waitForTimeout(300);
 await runsOn.screenshot({ path: out("automation-editor") });
-console.log("editor runs on:", await page.evaluate(() => [...document.querySelectorAll("[role=dialog] select[aria-label='Runs on'], [role=dialog] select[aria-label='Model']")].map((s) => `${s.getAttribute("aria-label")}=${s.options[s.selectedIndex]?.text} (${[...s.options].map((o) => o.text).join(" / ")})`).join("\n")));
+console.log("editor runs on:", await page.evaluate(() => [...document.querySelectorAll("[role=dialog] [role=combobox][aria-label='Runs on'], [role=dialog] [role=combobox][aria-label='Model']")].map((b) => `${b.getAttribute("aria-label")}=${b.innerText.replace(/\s+/g, " ").trim()}`).join(" | ")));
+// The editor's own list open: Default first, then Included and the keys.
+await dlg.locator("[role=combobox][aria-label='Runs on']").click();
+await page.waitForTimeout(400);
+console.log("editor list:", await page.evaluate(() => [...document.querySelectorAll("[role=listbox][aria-label='Runs on'] [role=option]")].map((o) => o.innerText.replace(/\s+/g, " ").trim()).join(" / ")));
+await page.screenshot({ path: out("automation-editor-list"), fullPage: false });
+await page.keyboard.press("Escape");
 await page.keyboard.press("Escape");
 
 // 4. The Hub composer's model menu: the default marked, Included vs the key.

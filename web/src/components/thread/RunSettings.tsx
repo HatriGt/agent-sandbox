@@ -3,7 +3,7 @@ import { Check, Layers, Search, Server, ShieldCheck, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@/lib/motion-pref";
 import type { AgentChoice, AgentId, HarnessView, HostView } from "@/lib/api";
-import type { ModelChoice } from "./ModelPicker";
+import { TIER_TINT, type ModelChoice } from "./ModelPicker";
 import { Segmented } from "@/components/ui/segmented";
 import { cn } from "@/lib/utils";
 
@@ -42,13 +42,7 @@ export interface RunSettingsProps {
   host?: { list: HostView[]; value: string | null; onChange: (id: string | null) => void };
 }
 
-// Amber is reserved for "action needed" everywhere on the console — Haiku's dot is grey, not amber.
-export const TIER_TINT: Record<ModelChoice["tier"], string> = {
-  opus: "bg-live",
-  sonnet: "bg-ok",
-  haiku: "bg-muted-foreground",
-  other: "bg-line-strong",
-};
+export { TIER_TINT };
 
 /** Roving-tabindex radio list: ↑/↓ move, Enter/Space pick. One row per option, no boxes. */
 export function useRoving(count: number, active: number) {

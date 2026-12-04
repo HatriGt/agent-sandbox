@@ -2265,6 +2265,40 @@ with a total line), and the amicro Mono Charts sheet already in the system for t
   by Person, 7 days in Tokens, then ←/→ and Enter pinning Thu 26 Nov. Outputs
   `.shots/out/byok-usage-{,everyone,hover,only,cumulative,person,7d-tokens}-{light,dark}.png`.
 
+## Round: the key editor and the console's own select (2026-12-03)
+
+The Add key form on Bring your own key was a bordered box of four unlabelled inputs with the
+browser's own `<select>` for the kind, and the two lane rows under it were native selects too: the
+one place on the console where the OS drew the control. Rejected as basic. Looked at before
+drawing: Linear's settings selects (field-shaped trigger, a listbox in the menu surface, the
+chosen row checked), Vercel's token form (labelled fields, one sentence under each, the key with
+a reveal), and the console's own composer model menu (tier dot, label, mono id).
+
+- **`ui/select.tsx` is the one select.** A trigger shaped like every input (hairline, the focus
+  ring, a chevron that turns while open; `role=combobox`) opens a listbox in the menu surface
+  (popover, `shadow-e3`, the 150 ms grow-in, as wide as the trigger). One row per option: an
+  optional lead (the tier dot), the label, a faint note after it (`the source's default`, `no
+  longer listed`), a description under it (the model id, the masked key, `the service's route`;
+  mono when the caller says `mono`) and a check on the chosen row. ↑/↓ and Home/End move, Enter
+  picks, Escape closes, the list opens on the chosen row. The native `<select>` stays only inside
+  `FilterSelect` (a filter chip, where the OS popup is fine).
+- **The key editor is a sheet, not a box.** A `.surface` with the kind as a `Segmented` pill row
+  (a Select below `sm`), one sentence under it saying what the kind is and which drivers run on
+  it (`Claude models, straight from Anthropic. Runs on Claude Code · oh-my-pi.`), then labelled
+  `Field`s with a hint each: Name (optional), Endpoint (optional unless the kind has no vendor
+  default, then the hint says it joins the egress allowlist), API key (mono, a reveal toggle at
+  the end of the field, the hint says it is sealed and redacted). Save is disabled until what the
+  kind needs is typed; the button says what it does (`Save key`).
+- **Lane rows and the editor's Runs on** use the Select: sources with the masked key underneath,
+  models with the tier dot and the id, the first row being the source's default with the dot of
+  the model it resolves to. The default-row label comes from the source's own list, so a key's
+  "Opus 5.5" and the catalog's "Claude Opus 5.5" never sit beside each other.
+- Proof: `.shots/byok-fixture.mjs` opens the editor (reads the labels and the kind line, switches
+  the kind, types a key and reveals it), opens a source list and a model list over the lane rows,
+  and the automation editor's Runs on list. Outputs
+  `.shots/out/byok-keys-{add,source-list,model-list}-{light,dark}.png` and
+  `byok-automation-editor-list-*`.
+
 ## Round: MCP servers you sign in to (2026-12-01)
 
 Some organisations turn API tokens off, so a header token for Atlassian's Rovo server answered every

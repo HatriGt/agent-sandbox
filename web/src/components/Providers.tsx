@@ -1,6 +1,6 @@
 import * as React from "react";
 import { DataTable, MetaLine, StatusDot, type Column } from "@/components/ui/data-table";
-import { Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api, type ProviderKind, type ProvidersResponse, type ProviderView } from "@/lib/api";
 import { getMe } from "@/lib/auth";
@@ -9,10 +9,11 @@ import { ArmButton } from "@/components/ui/arm-button";
 import { SettingsSection } from "@/components/ui/settings";
 import { Bar } from "@/components/thread/Skeletons";
 import { Collapse } from "@/components/ui/collapse";
+import { Field, Input, inputClass } from "@/components/ui/field";
+import { Segmented } from "@/components/ui/segmented";
+import { Select } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import { Swap } from "@/components/ui/swap";
-
-const inputCls =
-  "text-foreground placeholder:text-muted-foreground bg-muted focus:ring-ring h-9 rounded-md px-3 text-meta outline-none focus:ring-2";
 
 const BASE_HINT: Record<ProviderKind, string> = {
   anthropic: "https://api.anthropic.com",
@@ -23,6 +24,19 @@ const BASE_HINT: Record<ProviderKind, string> = {
 };
 
 const DRIVER_LABEL: Record<string, string> = { claude: "Claude Code", omp: "oh-my-pi", codex: "Codex CLI", opencode: "OpenCode" };
+
+/** One line on what each kind is, under the kind picker. */
+const KIND_NOTE: Record<ProviderKind, string> = {
+  anthropic: "Claude models, straight from Anthropic.",
+  openai: "GPT models, straight from OpenAI.",
+  "openai-compatible": "Any endpoint that speaks the OpenAI API: Groq, Together, vLLM, a gateway of your own.",
+  ollama: "Models served by an Ollama you run; the endpoint has to be reachable from the sandbox.",
+  ccproxy: "A ccproxy in front of Claude: its URL and its key.",
+};
+/** Kinds whose endpoint is theirs to say; the others default to the vendor's. */
+const NEEDS_URL = new Set<ProviderKind>(["openai-compatible", "ollama", "ccproxy"]);
+/** Kinds that run without a key (a local Ollama, a gateway that trusts the network). */
+const KEY_OPTIONAL = new Set<ProviderKind>(["ollama", "openai-compatible"]);
 
 /** Shared cache so the composer's model picker and this page read one fetch. */
 let cache: ProvidersResponse | null = null;
@@ -187,9 +201,15 @@ export function ProviderForm({ kinds, onDone }: { kinds: ProvidersResponse["kind
   const [label, setLabel] = React.useState("");
   const [baseUrl, setBaseUrl] = React.useState("");
   const [apiKey, setApiKey] = React.useState("");
+  const [show, setShow] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const info = kinds.find((k) => k.id === kind);
+  const needsUrl = NEEDS_URL.has(kind);
+  const keyOptional = KEY_OPTIONAL.has(kind);
+  const ready = (!needsUrl || baseUrl.trim().length > 0) && (keyOptional || apiKey.trim().length > 0);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!ready) return;
     setBusy(true);
     try {
       const r = await api.saveProvider({ kind, ...(label ? { label } : {}), ...(baseUrl ? { baseUrl } : {}), ...(apiKey ? { apiKey } : {}) });
@@ -203,35 +223,57 @@ export function ProviderForm({ kinds, onDone }: { kinds: ProvidersResponse["kind
       setBusy(false);
     }
   };
-  const kindInfo = kinds.find((k) => k.id === kind);
+  const kindOptions = kinds.map((k) => ({ value: k.id, label: k.label }));
+  const runsOn = info?.drivers.map((d) => DRIVER_LABEL[d] ?? d).join(" · ") || "—";
   return (
-    <form onSubmit={(e) => void save(e)} className="border-ring bg-(--viz-tile) flex flex-col gap-2 rounded-xl border p-3">
-      <select value={kind} onChange={(e) => setKind(e.target.value as ProviderKind)} className={inputCls} aria-label="Provider kind">
-        {kinds.map((k) => (
-          <option key={k.id} value={k.id}>
-            {k.label}
-          </option>
-        ))}
-      </select>
-      <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={kindInfo?.label ?? "Label"} className={inputCls} aria-label="Label" />
-      <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={BASE_HINT[kind]} spellCheck={false} className={`${inputCls} font-mono`} aria-label="Base URL" />
-      <input
-        type="password"
-        autoComplete="off"
-        value={apiKey}
-        onChange={(e) => setApiKey(e.target.value)}
-        placeholder={kind === "ollama" ? "API key (optional)" : "API key"}
-        spellCheck={false}
-        className={`${inputCls} font-mono`}
-        aria-label="API key"
-      />
-      <span className="text-faint text-micro">Runs on: {kindInfo?.drivers.map((d) => DRIVER_LABEL[d] ?? d).join(", ") || "—"}. The endpoint is added to the run's egress allowlist.</span>
-      <div className="flex justify-end gap-2">
-        <Button size="xs" variant="ghost" type="button" onClick={onDone}>
+    <form onSubmit={(e) => void save(e)} className="surface flex flex-col gap-4 p-4" aria-label="New key">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <span className="label text-muted-foreground">New key</span>
+        <Segmented ariaLabel="Kind" size="xs" value={kind} onChange={setKind} options={kindOptions} className="hidden sm:inline-flex" />
+        <Select ariaLabel="Kind" value={kind} onChange={(v) => setKind(v as ProviderKind)} options={kinds.map((k) => ({ id: k.id, label: k.label, description: KIND_NOTE[k.id] }))} className="sm:hidden" />
+      </div>
+      <p className="text-muted-foreground -mt-1 text-micro">
+        {KIND_NOTE[kind]} Runs on <span className="text-foreground">{runsOn}</span>.
+      </p>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="Name" optional hint="How the key is listed and named in receipts.">
+          {(w) => <Input {...w} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={info?.label ?? "Label"} autoComplete="off" />}
+        </Field>
+        <Field label="Endpoint" optional={!needsUrl} hint={needsUrl ? "Joins the run's egress allowlist." : `${BASE_HINT[kind]} unless you say otherwise.`}>
+          {(w) => <Input {...w} mono value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder={BASE_HINT[kind]} spellCheck={false} autoComplete="off" />}
+        </Field>
+      </div>
+      <Field label="API key" optional={keyOptional} hint="Sealed on the server and shown masked from then on; every transcript redacts it.">
+        {(w) => (
+          <div className="relative">
+            <input
+              {...w}
+              type={show ? "text" : "password"}
+              autoComplete="off"
+              spellCheck={false}
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={kind === "anthropic" ? "sk-ant-…" : kind === "openai" ? "sk-…" : keyOptional ? "none needed" : "the key"}
+              className={cn(inputClass, "pr-10 font-mono")}
+            />
+            <button
+              type="button"
+              aria-label={show ? "Hide the key" : "Show the key"}
+              aria-pressed={show}
+              onClick={() => setShow((v) => !v)}
+              className="text-muted-foreground hover:text-foreground absolute inset-y-0 right-0 flex w-10 cursor-pointer items-center justify-center transition-colors"
+            >
+              {show ? <EyeOff className="size-4" aria-hidden /> : <Eye className="size-4" aria-hidden />}
+            </button>
+          </div>
+        )}
+      </Field>
+      <div className="flex items-center justify-end gap-2">
+        <Button size="sm" variant="ghost" type="button" onClick={onDone}>
           Cancel
         </Button>
-        <Button size="xs" type="submit" loading={busy}>
-          Save
+        <Button size="sm" type="submit" loading={busy} disabled={!ready}>
+          Save key
         </Button>
       </div>
     </form>

@@ -20,6 +20,14 @@ export interface ModelChoice {
 
 const LS_KEY = (box: string) => `asb-model-${box}`;
 
+// Amber is reserved for "action needed" everywhere on the console — Haiku's dot is grey, not amber.
+export const TIER_TINT: Record<ModelChoice["tier"], string> = {
+  opus: "bg-live",
+  sonnet: "bg-ok",
+  haiku: "bg-muted-foreground",
+  other: "bg-line-strong",
+};
+
 /** The tier a model id names ("claude-sonnet-5-5" → sonnet): the dot colour in the picker. */
 export function tierOf(id: string): ModelChoice["tier"] {
   const m = id.match(/^(?:ak-)?claude-(opus|sonnet|haiku)/);

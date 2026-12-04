@@ -8,12 +8,23 @@ import { getMe } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Collapse } from "@/components/ui/collapse";
 import { DataTable, MetaLine, StatusDot, type Column } from "@/components/ui/data-table";
-import { inputClass } from "@/components/ui/field";
+import { Select, type SelectOption } from "@/components/ui/select";
+import { TIER_TINT, tierOf } from "@/components/thread/ModelPicker";
 import { Panel, SettingsPage, SettingsSection } from "@/components/ui/settings";
 import { Swap } from "@/components/ui/swap";
 import { Bar } from "@/components/thread/Skeletons";
 import { ProviderActions, ProviderForm, publish, useProviders } from "@/components/Providers";
 import { cn } from "@/lib/utils";
+
+/** A model row of a Select: the tier dot, the label, the id underneath. */
+function modelOption(m: { id: string; label: string }, note?: string, tierId = m.id): SelectOption {
+  return { id: m.id, label: m.label, description: m.id || undefined, note, lead: <span className={cn("size-2 shrink-0 rounded-full", TIER_TINT[tierOf(tierId)])} aria-hidden /> };
+}
+/** A source row: Included (the service's route) or a key with its masked value. */
+function sourceOption(p: ProviderView): SelectOption {
+  return { id: p.id, label: p.label, description: p.apiKeyMasked ?? "no key saved" };
+}
+const INCLUDED_OPTION: SelectOption = { id: "included", label: "Included", description: "the service's route" };
 
 /**
  * Bring your own key (docs/plan-model-access.md). Two lists, kept apart on purpose:
@@ -276,26 +287,27 @@ function RoutesPanel({ providers, catalog, prefs, onSaved }: { providers: Provid
               <span className="text-foreground text-meta font-medium">{LANE_LABEL[lane]}</span>
               <span className="text-faint truncate text-micro">{LANE_NOTE[lane]}</span>
             </span>
-            <select aria-label={`${LANE_LABEL[lane]} source`} className={cn(inputClass, "cursor-pointer")} value={known ? source : "__gone"} disabled={busy !== null} onChange={(e) => setSource(lane, e.target.value)}>
-              <option value={INCLUDED}>Included</option>
-              {fitting.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.label}
-                  {p.apiKeyMasked ? ` · ${p.apiKeyMasked}` : ""}
-                </option>
-              ))}
-              {!known && <option value="__gone">a removed key</option>}
-            </select>
+            <Select
+              ariaLabel={`${LANE_LABEL[lane]} source`}
+              mono
+              value={known ? source : "__gone"}
+              disabled={busy !== null}
+              onChange={(v) => setSource(lane, v)}
+              options={[INCLUDED_OPTION, ...fitting.map(sourceOption), ...(!known ? [{ id: "__gone", label: "a removed key", disabled: true }] : [])]}
+            />
             <span className="flex min-w-0 flex-col gap-1">
-              <select aria-label={`${LANE_LABEL[lane]} default model`} className={cn(inputClass, "cursor-pointer")} value={row?.model ?? ""} disabled={busy !== null || !known || (source !== INCLUDED && models.length === 0)} onChange={(e) => setModel(lane, e.target.value)}>
-                <option value="">{first ? `${modelLabel(first, catalog?.models)} (the source's default)` : source === INCLUDED ? "the deployment default" : "the key's first model"}</option>
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-                {stale && row?.model && <option value={row.model}>{row.model} (no longer listed)</option>}
-              </select>
+              <Select
+                ariaLabel={`${LANE_LABEL[lane]} default model`}
+                mono
+                value={row?.model ?? ""}
+                disabled={busy !== null || !known || (source !== INCLUDED && models.length === 0)}
+                onChange={(v) => setModel(lane, v)}
+                options={[
+                  first ? modelOption({ id: "", label: models.find((m) => m.id === first)?.label ?? modelLabel(first, catalog?.models) }, "the source's default", first) : { id: "", label: source === INCLUDED ? "the deployment default" : "the key's first model" },
+                  ...models.map((m) => modelOption(m)),
+                  ...(stale && row?.model ? [{ id: row.model, label: row.model, note: "no longer listed" }] : []),
+                ]}
+              />
               {stale && <span className="text-attention-text text-micro">This model is not on the source any more; runs use its first model until you pick one.</span>}
               {source !== INCLUDED && known && models.length === 0 && <span className="text-attention-text text-micro">Fetch the key's models (the refresh in its row) to pick one.</span>}
             </span>
@@ -390,36 +402,34 @@ export function RunsOnPick({ provider, model, onChange }: { provider?: string; m
         <span className="text-faint text-micro">{source ? "this automation's own pick" : "the Automations default under Bring your own key"}</span>
       </span>
       <div className="grid gap-2 sm:grid-cols-2">
-        <select
-          aria-label="Runs on"
-          className={cn(inputClass, "cursor-pointer")}
+        <Select
+          ariaLabel="Runs on"
+          mono
           value={known ? source : "__gone"}
-          onChange={(e) => {
-            const v = e.target.value;
+          onChange={(v) => {
             if (!v) onChange(undefined, undefined);
             else onChange(v, firstOpus(v, keys, catalog));
           }}
-        >
-          <option value="">{prefs ? `Default · ${dflt.source} · ${dflt.model}` : "Default"}</option>
-          <option value={INCLUDED}>Included</option>
-          {keys.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.label}
-              {p.apiKeyMasked ? ` · ${p.apiKeyMasked}` : ""}
-            </option>
-          ))}
-          {!known && <option value="__gone">a removed key</option>}
-        </select>
+          options={[
+            { id: "", label: "Default", description: prefs ? `${dflt.source} · ${dflt.model}` : undefined, short: prefs ? `Default · ${dflt.source} · ${dflt.model}` : "Default" },
+            INCLUDED_OPTION,
+            ...keys.map(sourceOption),
+            ...(!known ? [{ id: "__gone", label: "a removed key", disabled: true }] : []),
+          ]}
+        />
         {source && known && (
-          <select aria-label="Model" className={cn(inputClass, "cursor-pointer")} value={model ?? ""} onChange={(e) => onChange(source, e.target.value || undefined)} disabled={source !== INCLUDED && models.length === 0}>
-            <option value="">{first ? `${modelLabel(first, catalog?.models)} (the source's default)` : "the source's default"}</option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-            {model && !models.some((m) => m.id === model) && <option value={model}>{model} (not listed)</option>}
-          </select>
+          <Select
+            ariaLabel="Model"
+            mono
+            value={model ?? ""}
+            onChange={(v) => onChange(source, v || undefined)}
+            disabled={source !== INCLUDED && models.length === 0}
+            options={[
+              first ? modelOption({ id: "", label: models.find((m) => m.id === first)?.label ?? modelLabel(first, catalog?.models) }, "the source's default", first) : { id: "", label: "the source's default" },
+              ...models.map((m) => modelOption(m)),
+              ...(model && !models.some((m) => m.id === model) ? [{ id: model, label: model, note: "not listed" }] : []),
+            ]}
+          />
         )}
         {!known && <span className="text-attention-text self-center text-micro">That key was removed. Pick a source.</span>}
       </div>
