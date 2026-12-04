@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AlertTriangle, ArrowRight, ArrowUpRight, Book, Check, CircleDot, Copy, Eye, EyeOff, File, Folder, GitCommitHorizontal, GitPullRequest, Link2, Link as LinkIcon, Minus, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertTriangle, ArrowRight, ArrowUpRight, Book, Check, CircleDot, Copy, Eye, EyeOff, File, FileText, Folder, GitCommitHorizontal, GitPullRequest, Link2, Link as LinkIcon, Minus, SquareCheck, TrendingDown, TrendingUp } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { count, VizFrame } from "./VizFrame";
 import { IconSwap, useRowEntrance } from "./motion";
@@ -200,29 +200,58 @@ const LINK_ICON: Record<LinkItem["kind"], React.ReactNode> = {
   commit: <GitCommitHorizontal className="size-3.5" strokeWidth={1.75} />,
   repo: <Book className="size-3.5" strokeWidth={1.75} />,
   doc: <Book className="size-3.5" strokeWidth={1.75} />,
+  jira: <SquareCheck className="size-3.5" strokeWidth={1.75} />,
+  confluence: <FileText className="size-3.5" strokeWidth={1.75} />,
   other: <LinkIcon className="size-3.5" strokeWidth={1.75} />,
 };
 
-const LINK_TONE: Record<LinkItem["kind"], Tone> = { pr: "ok", issue: "warn", commit: "live", repo: "neutral", doc: "neutral", other: "neutral" };
+/** The kind as a word, said once per row in faint ink so the glyph never carries it alone. */
+const LINK_WORD: Record<LinkItem["kind"], string> = {
+  pr: "pull request",
+  issue: "issue",
+  commit: "commit",
+  repo: "repository",
+  doc: "docs",
+  jira: "Jira issue",
+  confluence: "Confluence page",
+  other: "",
+};
 
-/** Link cards sit 6px inside the frame with 6px corners (concentric); the icon tile sits 4px inside the card. */
+/**
+ * Links as rows, not tiles: a bare kind glyph in muted ink, the ref or label in ink, the kind
+ * as a faint word, the host at the end, an arrow that appears on hover. The earlier grid of
+ * outlined cards with a tinted icon box per link read as a widget (DESIGN.md "Round: Jira in the
+ * thread"); the row is the shape every other list in the console uses.
+ */
 export function LinksBlock({ links, source }: { links: LinkItem[]; source: string }) {
   const entrance = useRowEntrance(links.map((l) => l.url));
   return (
     <VizFrame title={count(links.length, "link")} source={source}>
-      <ul className="m-0 grid list-none gap-1.5 p-1.5 sm:grid-cols-2">
-        {links.map((l) => (
-          <li key={l.url} className={cn("min-w-0", entrance(l.url).className)} style={entrance(l.url).style}>
-            <a href={l.url} target="_blank" rel="noopener noreferrer" className="group/link viz-press hover:bg-muted/60 hover:border-line-strong flex min-w-0 items-center gap-2.5 rounded-md border p-1 pr-3 outline-none transition-[background-color,border-color] duration-150 ease-(--viz-ease) focus-visible:ring-2 focus-visible:ring-ring/60">
-              <span className="viz-tone grid size-8 shrink-0 place-items-center rounded-[4px]" style={toneStyle(LINK_TONE[l.kind])}>{LINK_ICON[l.kind]}</span>
-              <span className="min-w-0 flex-1">
-                <span className="text-foreground block truncate text-meta font-medium">{l.label ?? l.ref ?? l.url.replace(/^https?:\/\//, "")}</span>
-                <span className="text-faint block truncate text-micro">{l.ref && l.label ? `${l.ref} · ` : ""}{l.host}</span>
-              </span>
-              <ArrowUpRight className="text-muted-foreground size-3.5 shrink-0 -translate-x-0.5 translate-y-0.5 opacity-0 transition-[opacity,translate] duration-150 ease-(--viz-ease) group-hover/link:translate-0 group-hover/link:opacity-100 group-focus-visible/link:translate-0 group-focus-visible/link:opacity-100" strokeWidth={1.75} aria-hidden />
-            </a>
-          </li>
-        ))}
+      <ul className="m-0 list-none p-0 divide-y">
+        {links.map((l) => {
+          const main = l.label ?? l.ref ?? l.url.replace(/^https?:\/\//, "");
+          const sub = l.label && l.ref ? l.ref : LINK_WORD[l.kind];
+          return (
+            <li key={l.url} className={cn("min-w-0", entrance(l.url).className)} style={entrance(l.url).style}>
+              <a
+                href={l.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="group/link hover:bg-foreground/4 flex min-w-0 items-center gap-3 px-4 py-2 outline-none transition-[background-color] duration-150 ease-(--viz-ease) focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+              >
+                <span className="text-muted-foreground grid size-4 shrink-0 place-items-center" aria-hidden>
+                  {LINK_ICON[l.kind]}
+                </span>
+                <span className="flex min-w-0 flex-1 items-baseline gap-2.5">
+                  <span className={cn("text-foreground min-w-0 truncate text-meta", !l.label && l.ref && "font-mono text-code")}>{main}</span>
+                  {sub && <span className={cn("text-faint shrink-0 text-micro", l.label && l.ref && "font-mono")}>{sub}</span>}
+                </span>
+                <span className="text-faint hidden shrink-0 text-micro sm:inline">{l.host}</span>
+                <ArrowUpRight className="text-muted-foreground size-3.5 shrink-0 -translate-x-0.5 translate-y-0.5 opacity-0 transition-[opacity,translate] duration-150 ease-(--viz-ease) group-hover/link:translate-0 group-hover/link:opacity-100 group-focus-visible/link:translate-0 group-focus-visible/link:opacity-100" strokeWidth={1.75} aria-hidden />
+              </a>
+            </li>
+          );
+        })}
       </ul>
     </VizFrame>
   );

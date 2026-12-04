@@ -77,6 +77,12 @@ function classifyLink(u: URL): { kind: LinkItem["kind"]; ref?: string } {
     if (p[2] === "commit" && p[3]) return { kind: "commit", ref: p[3].slice(0, 7) };
     if (p.length === 2) return { kind: "repo", ref: repo };
   }
+  // Atlassian cloud: /browse/KEY-1 and /jira/.../issues/KEY-1 are issues; /wiki/... is Confluence.
+  if (/\.atlassian\.net$/.test(u.hostname) || /\/browse\/[A-Z][A-Z0-9_]+-\d+/.test(u.pathname)) {
+    const key = u.pathname.match(/\/(?:browse|issues)\/([A-Z][A-Z0-9_]{1,9}-\d{1,7})(?:\/|$)/)?.[1];
+    if (key) return { kind: "jira", ref: key };
+    if (p[0] === "wiki") return { kind: "confluence" };
+  }
   if (/^(docs?|developer|developers|learn|wiki)\./.test(u.hostname) || /readthedocs|\/docs?(\/|$)/.test(u.href)) return { kind: "doc" };
   return { kind: "other" };
 }

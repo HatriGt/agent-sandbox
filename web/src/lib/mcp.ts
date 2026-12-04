@@ -193,29 +193,43 @@ function toTable(arr: Record<string, unknown>[]): Extract<McpResultView, { kind:
  * Classify a raw result string. MCP servers often wrap payloads as
  * `{"content":[{"type":"text","text":"…json…"}]}` — unwrap one level of that before judging shape.
  */
-export function analyzeResult(raw: string | undefined): McpResultView {
+/**
+ * The JSON a result carries, with one level of the MCP content envelope
+ * (`{"content":[{"type":"text","text":"…json…"}]}`) unwrapped. `undefined` when the text is not
+ * JSON at all; `{ text }` when the envelope's inner text is prose rather than JSON.
+ */
+export function mcpPayload(raw: string | undefined): { value: unknown } | { text: string } | undefined {
   const text = (raw ?? "").trim();
-  if (!text) return { kind: "empty" };
+  if (!text) return undefined;
   let v: unknown;
   try {
     v = JSON.parse(text);
   } catch {
-    return { kind: "text", text };
+    return undefined;
   }
-  // Unwrap the MCP content envelope when the inner text is itself JSON.
   if (v && typeof v === "object" && !Array.isArray(v)) {
     const content = (v as Record<string, unknown>).content;
     if (Array.isArray(content) && content.length === 1) {
       const inner = content[0] as Record<string, unknown>;
       if (inner?.type === "text" && typeof inner.text === "string") {
         try {
-          v = JSON.parse(inner.text);
+          return { value: JSON.parse(inner.text) };
         } catch {
-          return { kind: "text", text: inner.text as string };
+          return { text: inner.text as string };
         }
       }
     }
   }
+  return { value: v };
+}
+
+export function analyzeResult(raw: string | undefined): McpResultView {
+  const text = (raw ?? "").trim();
+  if (!text) return { kind: "empty" };
+  const p = mcpPayload(raw);
+  if (!p) return { kind: "text", text };
+  if ("text" in p) return { kind: "text", text: p.text };
+  const v = p.value;
   if (Array.isArray(v)) {
     if (v.length === 0) return { kind: "empty" };
     if (v.every((r) => r && typeof r === "object" && !Array.isArray(r))) return toTable(v as Record<string, unknown>[]);

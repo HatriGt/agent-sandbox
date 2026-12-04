@@ -93,6 +93,9 @@ export const AGENT_SYS_PROMPT =
   "'time | event ✓'; ```steps '1. Title ✓'; ```progress 'label: 72%'; ```kv 'key: value'; ```badges " +
   "'label: healthy|down'; ```http 'GET /path → 200 OK · 48ms'; ```deps 'pkg 1.2.3 → 2.0.0'; ```funnel " +
   "'stage: value'; ```gantt 'label | start | end'. Callouts: '> [!NOTE]'. " +
+  "JIRA ISSUES you read, create or move → ```jira, one issue per line 'KEY-123 | summary | status | type | " +
+  "priority | assignee' (fields after the summary in any order; a move as 'To Do → Done'; '+' before a key " +
+  "you created; a first line 'site: x.atlassian.net' links every key, 'title:' names the list). " +
   "SOMETHING HAPPENING RIGHT NOW (a build with minutes left, a place in a queue, a rollout, a copy " +
   "from one host to another, a benchmark of two sides, a retry loop, a job's phases) → an activity card: " +
   "'key: value' lines, always with 'title:' so re-emitting it later updates the same card in place. " +
@@ -234,7 +237,8 @@ export const OMP_SYS_PROMPT =
   "(decisions in braces, '-|label|->' edges), ```sequence 'A -> B: message' for interactions, ```steps " +
   "'1. …' for a walkthrough, ```findings 'high | where | what' for review results, ```compare " +
   "'## Option (recommended)' + '+ pro'/'- con' lines for a decision, ```annotate 'file: path:40', code, " +
-  "'---', 'L42: note' for a code walkthrough, ```layers 'Tier: a, b' for architecture. Cite code as " +
+  "'---', 'L42: note' for a code walkthrough, ```layers 'Tier: a, b' for architecture, ```jira 'KEY-1 | summary | " +
+  "status | type | priority | assignee' for Jira issues you read, create or move ('To Do → Done' for a move). Cite code as " +
   "`path/from/repo/root.ts:42` and link a symbol's first mention [name](path:line) — the console makes " +
   "these open the file at that line. " +
   // Conversational: the thread is a chat with the operator, not a report they read at the end.

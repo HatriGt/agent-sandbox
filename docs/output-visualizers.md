@@ -48,7 +48,8 @@ away — the beautifier is presentation, never authority.
 | Bare fence that is exactly one URL | URL anatomy — host, path chips, decoded query table |
 | Bare fence that is exactly one JWT | Decoded header/payload (never verified), expiry chip |
 | Bare fence of `name 1.2.3 → 2.0.0` rows or an `npm outdated` table | Upgrade table, semver jump toned |
-| Bare fence of two or more links (bare, `[label](url)`, `label: url`) — or a markdown list of links | Link cards — PR / issue / commit / repo / docs icons, `owner/repo#n` refs |
+| Bare fence of two or more links (bare, `[label](url)`, `label: url`) — or a markdown list of links | Link rows — a bare glyph for what it points at (PR / issue / commit / repo / docs / Jira issue / Confluence page), the `owner/repo#n` or `KEY-123` ref in mono, the kind as a faint word, the host at the end |
+| Atlassian MCP result (`searchJiraIssuesUsingJql`, `getJiraIssue`, a create/transition echo) in a tool panel | The Jira issue rows (below) on the panel's dark ground, raw JSON one fold away; "N issues" as the folded summary |
 | Bare fence of `A -> B` edges | Layered graph |
 | Bare fence of `key: value` lines (≥3) | Definition panel |
 | Bare fence of `label: 72%` / `34/50` lines | Progress bars |
@@ -136,6 +137,22 @@ away — the beautifier is presentation, never authority.
   non-note line after `---`, or no valid notes → plain code.
 - **````layers```** — architecture stack: `Layer: item, item` per line, top to bottom, as bands with
   item chips and connectors. 2–10 layers, ≤ 16 items each; a line without `name:` → plain code.
+- **````jira```** — issues the agent read, created or moved, one per line:
+  `KEY-123 | summary | status | type | priority | assignee | url`. The summary is the first field
+  after the key (`KEY-123: summary` also starts a line); every later field is placed by what it
+  looks like, in any order: a status word (`In QA`, `Selected for Development`), a transition
+  `To Do → Done` (the issue moved in this run; the old status reads quiet before the chip), a type
+  (`bug`, `story`, `task`, `epic`, `sub-task`…), a priority (`highest`…`lowest`, `P0`…`P4`), a URL,
+  `@name` / `assignee: name` (`me` reads "You", `unassigned` leaves the disc out); an unclaimed short
+  field is the assignee when none was given, then a quiet extra. A leading `+` marks an issue the
+  agent created ("new" chip). Optional header lines first: `title:` (the card's name), `site:
+  x.atlassian.net` (links every key), `sprint:`, `project:`, `url:` (the board or filter: "Open in
+  Jira" in the header), `note:`. Rows: a bare type glyph, the key in mono, the summary, the priority
+  as a chevron, the assignee as an initials disc, the status chip toned by Jira's category (to do
+  grey · in progress blue · blocked amber · done green; the hue is the category, the word is the
+  status as written). Foot: the tally per category, created / moved counts, the sprint. A line that
+  does not start with an issue key, or 0 / 60+ issues → plain code. Parser `web/src/lib/viz-jira.ts`,
+  renderer `web/src/components/viz/JiraBlock.tsx`; fixture `node .shots/viz-jira.mjs [--dark] [--hover]`.
 
 #### Activity cards (something happening right now)
 

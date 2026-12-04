@@ -1,0 +1,274 @@
+/**
+ * Jira issues in the transcript (docs/output-visualizers.md, "jira"). Two sources feed one shape:
+ * the agent's own ```jira fence (one issue per line) and the raw result of an Atlassian MCP call
+ * (`searchJiraIssuesUsingJql`, `getJiraIssue`, …), so a list of work items looks the same whether
+ * the agent typed it or the tracker returned it. Pure parsing, no network; a malformed fence is
+ * null (→ plain code), a result that is not issue-shaped is null (→ the usual JSON view).
+ */
+
+/** Jira's own three status categories plus "blocked", which teams model as a status word. */
+export type JiraCategory = "todo" | "doing" | "done" | "blocked";
+
+export interface JiraIssue {
+  key: string;
+  summary: string;
+  /** The status as written ("In QA", "Deployed"). */
+  status?: string;
+  category?: JiraCategory;
+  /** The status the issue came from when the line records a transition (`To Do → Done`). */
+  from?: string;
+  /** The agent created this issue in this run (`+ KEY-1 | …`). */
+  created?: boolean;
+  type?: string;
+  priority?: string;
+  assignee?: string;
+  url?: string;
+  /** Fields the fence gave that nothing claims, kept in order. */
+  extra: string[];
+}
+
+export interface JiraSet {
+  title?: string;
+  /** `atom-insurance.atlassian.net` — gives every key a link when the lines carry none. */
+  site?: string;
+  sprint?: string;
+  project?: string;
+  /** Where the whole list lives (a board, a filter): the header's "Open in Jira". */
+  url?: string;
+  note?: string;
+  issues: JiraIssue[];
+}
+
+export const JIRA_KEY_RE = /^[A-Z][A-Z0-9_]{1,9}-\d{1,7}$/;
+
+const CATEGORY_WORDS: Array<[RegExp, JiraCategory]> = [
+  [/^(blocked|on hold|impeded|waiting(?: for| on)?.*|paused|stuck)$/i, "blocked"],
+  [/^(done|closed|resolved|deployed|released|complete|completed|shipped|merged|fixed|cancelled|canceled|won'?t (?:do|fix)|live)$/i, "done"],
+  [/^(in progress|in-progress|doing|started|active|in development|in dev|development|in review|review|reviewing|code review|in qa|qa|testing|in test|in testing|verifying|ready for qa|ready for review|ready to test|ready for test)$/i, "doing"],
+  [/^(to ?do|open|backlog|new|selected|selected for development|ready|ready for dev|triage|planned|not started|draft)$/i, "todo"],
+];
+
+/** The category a status word belongs to, or undefined for a status we do not know. */
+export function jiraCategory(status: string | undefined): JiraCategory | undefined {
+  if (!status) return undefined;
+  const s = status.trim();
+  for (const [re, cat] of CATEGORY_WORDS) if (re.test(s)) return cat;
+  return undefined;
+}
+
+/** Whether a field reads as a status word (known category) — used to place unlabelled fields. */
+const isStatus = (s: string) => jiraCategory(s) !== undefined;
+
+const TYPE_RE = /^(bug|story|task|epic|sub-?task|subtask|improvement|enhancement|incident|feature|spike|defect|change|request|service request|initiative|theme|idea)$/i;
+const PRIORITY_RE = /^(highest|high|medium|normal|low|lowest|critical|blocker|major|minor|trivial|urgent|p[0-4])$/i;
+const TRANSITION_RE = /^(.{1,40}?)\s*(?:→|->|=>)\s*(.{1,40})$/;
+const HEADER_KEYS = new Set(["title", "site", "sprint", "project", "url", "note", "board", "filter", "epic"]);
+const MAX_ISSUES = 60;
+
+function splitFields(s: string): string[] {
+  return s.split("|").map((f) => f.trim()).filter(Boolean);
+}
+
+function issueUrl(key: string, site: string | undefined, url: string | undefined): string | undefined {
+  if (url) return url;
+  if (!site) return undefined;
+  const host = site.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  return host ? `https://${host}/browse/${key}` : undefined;
+}
+
+/**
+ * ```jira — header lines `title:` / `site:` / `sprint:` / `project:` / `url:` / `note:` first (any
+ * order, all optional), then one issue per line:
+ *   KEY-123 | summary | status | type | priority | assignee | url
+ * The summary is the first field after the key (`KEY-123: summary` and `KEY-123 — summary` also
+ * start a line); every later field is placed by what it looks like, in any order: a status word
+ * (`In Progress`), a transition (`To Do → Done`, the issue moved in this run), a type (`bug`,
+ * `story`), a priority (`high`), a URL, `@name` or `assignee: name`; anything else is the assignee
+ * when none was given, then a quiet extra. A leading `+` marks an issue the agent created. A line
+ * that does not start with an issue key, or 0 / 60+ issues → null.
+ */
+export function parseJira(src: string): JiraSet | null {
+  const lines = src.split("\n").map((l) => l.trim()).filter(Boolean);
+  if (lines.length === 0) return null;
+  const set: JiraSet = { issues: [] };
+  let inHeader = true;
+  for (const raw of lines) {
+    const line = raw.replace(/^(?:[-*•]|\d+[.)])\s+/, "");
+    if (inHeader) {
+      const h = line.match(/^([A-Za-z]+):\s*(.+)$/);
+      if (h && HEADER_KEYS.has(h[1].toLowerCase()) && !JIRA_KEY_RE.test(h[1])) {
+        const k = h[1].toLowerCase();
+        const v = h[2].trim();
+        if (k === "title") set.title = v;
+        else if (k === "site") set.site = v;
+        else if (k === "sprint") set.sprint = v;
+        else if (k === "project" || k === "epic") set.project = v;
+        else if (k === "url" || k === "board" || k === "filter") set.url = v;
+        else if (k === "note") set.note = v;
+        continue;
+      }
+      inHeader = false;
+    }
+    const created = /^\+\s*/.test(line);
+    const body = line.replace(/^\+\s*/, "");
+    const m = body.match(/^([A-Z][A-Z0-9_]{1,9}-\d{1,7})(?:\s*[|:—–-]\s*|\s+)(.*)$/);
+    if (!m || !JIRA_KEY_RE.test(m[1])) return null;
+    const fields = splitFields(m[2]);
+    if (fields.length === 0) return null;
+    const issue: JiraIssue = { key: m[1], summary: fields[0], created: created || undefined, extra: [] };
+    for (const f of fields.slice(1)) {
+      let t: RegExpMatchArray | null;
+      const lower = f.toLowerCase();
+      if ((t = f.match(/^(status|state)\s*:\s*(.+)$/i))) {
+        place(issue, t[2]);
+      } else if ((t = f.match(/^(assignee|owner|assigned to)\s*:\s*(.+)$/i))) {
+        issue.assignee = t[2].trim();
+      } else if ((t = f.match(/^(type|kind)\s*:\s*(.+)$/i))) {
+        issue.type = t[2].trim();
+      } else if ((t = f.match(/^priority\s*:\s*(.+)$/i))) {
+        issue.priority = t[1].trim();
+      } else if (/^https?:\/\/\S+$/.test(f)) {
+        issue.url = f;
+      } else if ((t = f.match(TRANSITION_RE)) && (isStatus(t[2]) || isStatus(t[1]))) {
+        issue.from = t[1].trim();
+        issue.status = t[2].trim();
+        issue.category = jiraCategory(issue.status);
+      } else if (!issue.status && isStatus(f)) {
+        place(issue, f);
+      } else if (!issue.type && TYPE_RE.test(lower)) {
+        issue.type = f;
+      } else if (!issue.priority && PRIORITY_RE.test(lower)) {
+        issue.priority = f;
+      } else if (f.startsWith("@")) {
+        issue.assignee = f.slice(1).trim();
+      } else if (lower === "unassigned") {
+        issue.assignee = undefined;
+      } else if (!issue.assignee && f.length <= 40 && !/\s{2,}/.test(f)) {
+        issue.assignee = f;
+      } else {
+        issue.extra.push(f);
+      }
+    }
+    issue.url = issueUrl(issue.key, set.site, issue.url);
+    set.issues.push(issue);
+  }
+  if (set.issues.length === 0 || set.issues.length > MAX_ISSUES) return null;
+  if (!set.project) {
+    const projects = new Set(set.issues.map((i) => i.key.replace(/-\d+$/, "")));
+    if (projects.size === 1) set.project = [...projects][0];
+  }
+  return set;
+}
+
+function place(issue: JiraIssue, status: string) {
+  const t = status.match(TRANSITION_RE);
+  if (t) {
+    issue.from = t[1].trim();
+    issue.status = t[2].trim();
+  } else issue.status = status.trim();
+  issue.category = jiraCategory(issue.status);
+}
+
+/* ───────────────────────────── MCP results ───────────────────────────── */
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : null);
+const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+
+const MCP_CATEGORY: Record<string, JiraCategory> = { new: "todo", indeterminate: "doing", done: "done", undefined: "todo" };
+
+/** One Jira REST / MCP issue object → our row, or null when it is not one. */
+function issueFromJson(v: unknown, site: string | undefined): JiraIssue | null {
+  const o = obj(v);
+  if (!o) return null;
+  const key = str(o.key);
+  if (!key || !JIRA_KEY_RE.test(key)) return null;
+  const fields = obj(o.fields) ?? o;
+  const summary = str(fields.summary) ?? str(o.summary);
+  if (!summary) return null;
+  const status = obj(fields.status);
+  const catKey = str(obj(status?.statusCategory)?.key);
+  const statusName = str(status?.name) ?? str(fields.status);
+  const category = (catKey && MCP_CATEGORY[catKey]) || jiraCategory(statusName);
+  const self = str(o.self);
+  let host = site;
+  if (!host && self) {
+    try {
+      host = new URL(self).host;
+    } catch {
+      /* not a url */
+    }
+  }
+  const webUrl = str(o.webUrl) ?? str(o.url);
+  return {
+    key,
+    summary,
+    status: statusName,
+    category,
+    type: str(obj(fields.issuetype)?.name) ?? str(fields.issuetype),
+    priority: str(obj(fields.priority)?.name) ?? str(fields.priority),
+    assignee: str(obj(fields.assignee)?.displayName) ?? str(fields.assignee),
+    url: issueUrl(key, host, webUrl),
+    extra: [],
+  };
+}
+
+/**
+ * The parsed payload of an Atlassian MCP result → an issue set, or null when it holds no issues.
+ * Accepts the search shape (`issues.nodes[]` or `issues[]`, `pageInfo.hasNextPage`, `total`), a
+ * bare array of issues, and a single issue (`getJiraIssue`, `createJiraIssue`,
+ * `transitionJiraIssue` echoes). Never throws.
+ */
+export function jiraFromPayload(payload: unknown): JiraSet | null {
+  const root = obj(payload);
+  let list: unknown[] | null = null;
+  let hasNext = false;
+  let total: number | undefined;
+  let url: string | undefined;
+  if (Array.isArray(payload)) list = payload;
+  else if (root) {
+    const issues = root.issues;
+    if (Array.isArray(issues)) list = issues;
+    else if (obj(issues) && Array.isArray(obj(issues)!.nodes)) {
+      list = obj(issues)!.nodes as unknown[];
+      hasNext = obj(obj(issues)!.pageInfo)?.hasNextPage === true;
+    }
+    if (typeof root.total === "number") total = root.total;
+    if (typeof root.approximateCount === "number") total = root.approximateCount;
+    url = str(root.webUrl);
+    if (!list && str(root.key) && (obj(root.fields) || str(root.summary))) list = [root];
+    if (!list && obj(root.issue)) list = [root.issue];
+  }
+  if (!list || list.length === 0 || list.length > MAX_ISSUES) return null;
+  const issues: JiraIssue[] = [];
+  for (const v of list) {
+    const i = issueFromJson(v, undefined);
+    if (!i) return null;
+    issues.push(i);
+  }
+  const projects = new Set(issues.map((i) => i.key.replace(/-\d+$/, "")));
+  const set: JiraSet = { issues, url, project: projects.size === 1 ? [...projects][0] : undefined };
+  if (hasNext || (total !== undefined && total > issues.length)) set.note = total !== undefined ? `${issues.length} of ${total} — more on the next page` : "more on the next page";
+  return set;
+}
+
+/** Tally per category, in board order; statuses nobody knows count as "other". */
+export function jiraTally(issues: JiraIssue[]): Array<{ category: JiraCategory | "other"; n: number }> {
+  const order: Array<JiraCategory | "other"> = ["todo", "doing", "blocked", "done", "other"];
+  const counts = new Map<JiraCategory | "other", number>();
+  for (const i of issues) {
+    const c = i.category ?? "other";
+    counts.set(c, (counts.get(c) ?? 0) + 1);
+  }
+  return order.filter((c) => counts.has(c)).map((c) => ({ category: c, n: counts.get(c)! }));
+}
+
+export const CATEGORY_WORD: Record<JiraCategory | "other", string> = { todo: "to do", doing: "in progress", blocked: "blocked", done: "done", other: "other" };
+
+/** Two letters for an avatar disc: "Ajeethkumar Ravichandran" → "AR", "me" → "ME". */
+export function initials(name: string): string {
+  const parts = name.replace(/[()@]/g, " ").trim().split(/[\s._-]+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}

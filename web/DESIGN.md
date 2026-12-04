@@ -2320,3 +2320,40 @@ restricted"). An oauth row that isn't signed in gets a ghost link icon next to S
 redirects to `http://127.0.0.1:47613/mcp-oauth/callback`, which those policies let through, and the
 page doesn't load), then paste that address. Finish stays disabled until the paste holds a `code=`.
 Proof: `.shots/mcp-oauth/fixture.mjs` shots `bylink`, `bylink-pasted`, `bylink-done`.
+
+## Round: Jira in the thread, links as rows (2026-12-04)
+
+The work group showed a "2 links" card: a two-column grid of outlined boxes, each with a tinted
+square holding an icon. The user's verdict: it looks AI-generated, mostly because of the icon in a
+coloured box. The same round asked for a proper component for Jira, since the agent now reads,
+creates and moves issues through the Atlassian MCP and the result was a JSON blob in the terminal
+panel.
+
+- **Links are rows.** `AutoBlocks.tsx` LinksBlock: one row per link on the surface with hairlines
+  between (`divide-y`), a bare kind glyph in muted ink (pull request, issue, commit, repository,
+  docs, Jira issue, Confluence page), the ref or the author's label in ink (a bare ref in mono),
+  the kind as a faint word, the host at the end, the arrow rising on hover, a 4 % wash on the row.
+  No outline per link, no tile, no hue: a link is a destination, not a state. `viz-auto.ts` learns
+  Atlassian: `/browse/KEY-1` is a `jira` link with the key as its ref, `/wiki/` is `confluence`.
+- **One Jira component, two feeds.** `lib/viz-jira.ts` parses the ```jira fence
+  (`KEY | summary | status | type | priority | assignee`, fields after the summary in any order,
+  `To Do → Done` for a move, `+` for an issue the agent created, `site:` / `title:` / `sprint:` /
+  `url:` headers) and the Atlassian MCP's own result shape (`issues.nodes[]`, a single issue,
+  `statusCategory.key` → category); `viz/JiraBlock.tsx` draws both. `McpItem` detects a Jira
+  server's result and puts the rows on the panel's dark ground (a `dark`-scoped div re-tokens the
+  ink) with the raw JSON a fold away, so the tracker's answer reads as work items before the agent
+  has said a word.
+- **The row.** Type glyph (bare lucide: bug, bookmark for a story, square-check for a task, zap for
+  an epic, corner arrow for a sub-task), the key in mono muted ink turning to foreground on hover,
+  the summary in ink and truncating last, the priority as a chevron (the two high tiers in the amber
+  text ink, principle 2: a fact, not a request), the assignee as an 18px initials disc with the name
+  as its tooltip (the name was on the row; it ate the summary), and the status as the one toned
+  chip: to do grey, in progress live blue, blocked amber, done green, an unknown status grey with
+  its own word. A move reads `In Review → Deployed` with the old status faint; a created issue
+  carries a small "new" chip. Foot: a tally per category with the 6px dots, created / moved
+  counts, the sprint at the end; "Open in Jira" in the header when the fence names a board.
+- **Left out.** Avatars from Jira (a network image per row, and the dashboard CSP forbids it),
+  story points and sprint columns (a second line per row was tried in the head and rejected: one
+  line, like Fleet and Autopilot), grouping by status (the chip and the tally say it).
+- Proof: `node .shots/viz-jira.mjs [--dark] [--hover]` renders the MCP panel, the links card and
+  the fence in one thread over Vite and prints every row; `test/viz-jira.test.ts`.

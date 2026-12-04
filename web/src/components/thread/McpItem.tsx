@@ -1,7 +1,9 @@
 import * as React from "react";
 import { AlertTriangle, Check, Zap } from "lucide-react";
-import { analyzeResult, mcpSummary, serverHue, type McpCall, type McpResultView } from "@/lib/mcp";
+import { analyzeResult, mcpPayload, mcpSummary, serverHue, type McpCall, type McpResultView } from "@/lib/mcp";
 import type { TraceEvent } from "@/lib/trace";
+import { jiraFromPayload, type JiraSet } from "@/lib/viz-jira";
+import { JiraFoot, JiraRows } from "@/components/viz/JiraBlock";
 import { PanelFold, TraceOutput } from "./TraceOutput";
 import { cn } from "@/lib/utils";
 
@@ -69,7 +71,15 @@ export function McpItem({ event, call, live, asText }: { event: ToolEvent; call:
     () => (asText ? (event.result?.trim() ? { kind: "text", text: event.result.trim() } : { kind: "empty" }) : analyzeResult(event.result)),
     [event.result, asText]
   );
-  const summary = asText ? toolListSummary(event.result) : mcpSummary(view);
+  // A Jira server's issues draw as the issue list (viz/JiraBlock) instead of a JSON blob; the raw
+  // result stays one fold away. Only for servers that are Jira: a generic server's rows keep the
+  // table view even when they happen to carry a `key` column.
+  const jira = React.useMemo<JiraSet | null>(() => {
+    if (asText || !/atlassian|jira|rovo/i.test(`${call.server} ${call.tool}`)) return null;
+    const p = mcpPayload(event.result);
+    return p && "value" in p ? jiraFromPayload(p.value) : null;
+  }, [event.result, asText, call.server, call.tool]);
+  const summary = asText ? toolListSummary(event.result) : jira ? `${jira.issues.length} ${jira.issues.length === 1 ? "issue" : "issues"}` : mcpSummary(view);
   const { output, isJson } = React.useMemo(() => renderable(view, event.result ?? ""), [view, event.result]);
 
   return (
@@ -104,10 +114,17 @@ export function McpItem({ event, call, live, asText }: { event: ToolEvent; call:
             {live && !hasOutput && <span className="caret text-live" aria-hidden>▍</span>}
           </pre>
         )}
-        {hasOutput && open && (
-          <TraceOutput text={output} mode={isJson ? "json" : "term"} className={cn(event.arg && "border-t border-white/8")} />
+        {jira && hasOutput && (
+          // `dark` re-scopes the ink tokens: the panel's ground is the dark terminal in both schemes.
+          <div className={cn("dark text-foreground", event.arg && "border-t border-white/8")} data-mcp-jira={jira.issues.length}>
+            <JiraRows set={jira} />
+            <JiraFoot set={jira} />
+          </div>
         )}
-        {hasOutput && !open && (
+        {hasOutput && open && (
+          <TraceOutput text={output} mode={isJson ? "json" : "term"} className={cn((event.arg || jira) && "border-t border-white/8")} />
+        )}
+        {hasOutput && !open && !jira && (
           <button
             type="button"
             onClick={() => setOpen(true)}

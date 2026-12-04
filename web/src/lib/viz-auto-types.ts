@@ -45,8 +45,8 @@ export interface LinkItem {
   url: string;
   label?: string;
   host: string;
-  kind: "pr" | "issue" | "commit" | "repo" | "doc" | "other";
-  /** e.g. `#482` or `acme/web#482` for PR/issue links, short sha for commits. */
+  kind: "pr" | "issue" | "commit" | "repo" | "doc" | "jira" | "confluence" | "other";
+  /** e.g. `#482` or `acme/web#482` for PR/issue links, short sha for commits, `SPC-2474` for a Jira issue. */
   ref?: string;
 }
 

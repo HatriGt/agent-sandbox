@@ -49,6 +49,8 @@ import type { AutoBlock } from "@/lib/viz-auto-types";
 import { CommandBlock, ComparisonBlock, CronBlock, EnvBlock, FileListBlock, IniBlock, JwtBlock, LinksBlock, StackTraceBlock, UrlBlock } from "./AutoBlocks";
 import { ACTIVITY_LANGS, parseActivity } from "@/lib/viz-activity";
 import { ActivityBlock } from "./ActivityBlocks";
+import { parseJira } from "@/lib/viz-jira";
+import { JiraBlock } from "./JiraBlock";
 
 /**
  * The output-visualizer router (docs/output-visualizers.md). Given a fenced block's language and
@@ -132,6 +134,11 @@ export function smartBlock(language: string, code: string, { open = false }: { o
     case "badges": {
       const badges = parseBadges(tidy);
       el = badges && <BadgesBlock badges={badges} source={src} />;
+      break;
+    }
+    case "jira": {
+      const set = parseJira(src);
+      el = set && <JiraBlock set={set} source={src} />;
       break;
     }
     case "score": {
@@ -292,7 +299,7 @@ export function smartBlock(language: string, code: string, { open = false }: { o
 const LINE_FENCES = new Set([
   "stats", "flow", "tree", "csv", "tsv", "timeline", "steps", "algorithm", "procedure", "progress", "kv", "badges", "score", "keys", "shortcuts",
   "palette", "http", "tests", "log", "diffstat", "commits", "deps", "graph", "dag", "sequence", "findings", "issues", "risks", "funnel", "gantt", "spans", "heatmap",
-  "compare", "annotate", "layers",
+  "compare", "annotate", "layers", "jira",
   ...Object.keys(ACTIVITY_LANGS),
 ]);
 /** JSON fences: a streaming one is parsed from its repaired prefix. */
