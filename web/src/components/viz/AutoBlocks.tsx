@@ -237,7 +237,8 @@ export function LinksBlock({ links, source }: { links: LinkItem[]; source: strin
                 href={l.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="group/link hover:bg-foreground/4 flex min-w-0 items-center gap-3 px-4 py-2 outline-none transition-[background-color] duration-150 ease-(--viz-ease) focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+                // no-underline: in agent prose the card sits under the prose link rule, which would underline every span.
+                className="group/link hover:bg-foreground/4 flex min-w-0 items-center gap-3 px-4 py-2 no-underline outline-none transition-[background-color] duration-150 ease-(--viz-ease) focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
               >
                 <span className="text-muted-foreground grid size-4 shrink-0 place-items-center" aria-hidden>
                   {LINK_ICON[l.kind]}

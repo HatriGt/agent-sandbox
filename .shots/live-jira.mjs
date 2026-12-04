@@ -28,13 +28,27 @@ async function call(method, path, body) {
 }
 const fleetView = async (box) => ((await call("GET", "/fleet.json")).json?.boxes ?? []).find((b) => b.name === box);
 
-const TASK =
-  "Using the Atlassian MCP, search Jira for the five issues assigned to me that were updated most recently " +
-  "(JQL: assignee = currentUser() ORDER BY updated DESC, maxResults 5, compact view). Then reply with ONE short " +
-  "sentence, a ```jira fence listing those issues (site: atom-insurance.atlassian.net as the first line, then one " +
-  "line per issue: KEY | summary | status | type | priority | assignee), and finally a bare ``` fence with these " +
-  "two links on their own lines: https://github.com/HatriGt/agent-sandbox/pull/1 and the Jira browse URL of the " +
-  "first issue. Do not change anything in Jira. No other output. (jira viz live proof)";
+// The data is given in the task: the operator's Atlassian MCP row on the console is the v1
+// endpoint (Teamwork Graph tools only, no JQL search), so a run that is told to search pauses on a
+// question. With --mcp the task asks the agent to search instead.
+const DATA = [
+  "SPC-2474 | BE - Reports are missing on Reporting Group | In QA | Bug | Medium | Ajeethkumar Ravichandran",
+  "APE-921 | Configure API Gateway to generate a new token for incoming request to reach destinations | To Do | Story | Medium | Ajeethkumar Ravichandran",
+  "PT3-1924 | Update the chaser logic - when there is no chaser history | In Review → Deployed | Task | High | Akul Raina",
+  "+ SPC-2491 | Populate the Reports column for reporting groups | To Do | Task | Low | me",
+].join("\n");
+const TASK = flags.includes("--mcp")
+  ? "Using the Atlassian MCP, search Jira for the five issues assigned to me that were updated most recently " +
+    "(JQL: assignee = currentUser() ORDER BY updated DESC, maxResults 5, compact view). Then reply with ONE short " +
+    "sentence, a ```jira fence listing those issues (site: atom-insurance.atlassian.net as the first line, then one " +
+    "line per issue: KEY | summary | status | type | priority | assignee), and finally a bare ``` fence with these " +
+    "two links on their own lines: https://github.com/HatriGt/agent-sandbox/pull/1 and the Jira browse URL of the " +
+    "first issue. Do not change anything in Jira. No other output. (jira viz live proof)"
+  : "Do not call any tool and do not query Jira. Reply with ONE short sentence, then a ```jira fence whose first " +
+    "line is 'site: atom-insurance.atlassian.net', second line 'title: Space hypercare · this week', then exactly these " +
+    "lines verbatim:\n" + DATA + "\nThen a bare ``` fence with these two links on their own lines: " +
+    "https://github.com/HatriGt/agent-sandbox/pull/1 and https://atom-insurance.atlassian.net/browse/SPC-2474. " +
+    "No other output. (jira viz live proof)";
 
 let box = flag("box", null);
 if (!box) {
@@ -87,8 +101,11 @@ for (const dark of [false, true]) {
   // The conversation is its own scroller: a full-page shot stops at the viewport, so scroll the
   // thread to its end (the reply with the fence and the links card) and shoot the viewport.
   const scroller = page.locator('[aria-label="Conversation"]').first();
-  if (await scroller.count()) await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
-  await page.waitForTimeout(900);
+  await page.locator("[data-jira]").first().waitFor({ timeout: 15000 }).catch(() => {});
+  for (let i = 0; i < 3; i++) {
+    if (await scroller.count()) await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+    await page.waitForTimeout(700);
+  }
   const out = `.shots/out/live-jira${dark ? "-dark" : ""}.png`;
   await page.screenshot({ path: out });
   log("saved", out, "errors:", errors.slice(0, 2).join(" | ") || "none");
