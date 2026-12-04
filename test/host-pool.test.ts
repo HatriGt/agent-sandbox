@@ -1101,3 +1101,34 @@ test("sweepHosts: a paused host's remembered boxes are served asleep, whatever t
     registerSleepResolver(null);
   }
 });
+
+test("placeRun: beforeAttempt runs on the picked host before the attempt; its failure is the host's and the run moves on, with onMoved told", async () => {
+  const { placeRun } = await import("../src/host-pool.ts");
+  const pool = makeHostPool(cfg, openMemoryDb(), { probe: async () => "ok" });
+  pool.upsert({ id: "b", name: "Box host B", ssh: "root@b", priority: -1, maxBoxes: 2 });
+  const order: string[] = [];
+  const moved: Array<[string, string]> = [];
+  const out = await placeRun(
+    pool,
+    cfg,
+    "run t",
+    async (hostCfg, onAcquired) => {
+      order.push(`attempt:${hostCfg.hostId}`);
+      onAcquired("box-1");
+      return hostCfg.hostId;
+    },
+    () => undefined,
+    {
+      beforeAttempt: async (hostCfg, host) => {
+        order.push(`before:${hostCfg.hostId}:${host.spec.id}`);
+        if (hostCfg.hostId === "b") throw new Error("msb load on the host exited 1: no space left");
+      },
+      onMoved: (host, reason) => moved.push([host, reason]),
+    }
+  );
+  assert.equal(out, "primary");
+  assert.deepEqual(order, ["before:b:b", "before:primary:primary", "attempt:primary"], "no attempt on the host whose image never arrived");
+  assert.deepEqual(moved, [["Box host B", "msb load on the host exited 1: no space left"]]);
+  assert.match(pool.state().find((h) => h.id === "b")?.lastError ?? "", /boot failed: msb load/);
+  registerSleepResolver(null);
+});

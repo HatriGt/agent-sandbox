@@ -17,6 +17,8 @@ import { noteOwnerActive, noteOwnerAgent } from "./warm-owners.js";
 import { ownerKey } from "./user-store.js";
 import { isCanaryTask } from "./canary.js";
 import { cfgForBox, cfgForBoxReady, hostPool, placeRun, sessionBoxes, warmCfgs } from "./host-pool.js";
+import { bootImageWanted, syncImages } from "./host-prepare.js";
+import { PRIMARY_HOST_ID } from "./hosts.js";
 import { dropRescue } from "./rescue.js";
 import { sweepBoxes } from "./host-sweep.js";
 import {
@@ -517,8 +519,24 @@ export const deps: HandlerDeps = {
       `run ${plan.task.slice(0, 40)}`,
       (hostCfg, onAcquired) => runOnHost(prepareRunCfg(hostCfg, plan, allowDomains), hostCfg, plan, allowDomains, creds, interact, onAcquired),
       undefined,
-      // The controller's own canary checks what is up; it never wakes a paused VM for that.
-      { awakeOnly: isCanaryTask(plan.task), onWaking: (host) => interact?.phase?.("host", host), host: plan.host }
+      {
+        // The controller's own canary checks what is up; it never wakes a paused VM for that.
+        awakeOnly: isCanaryTask(plan.task),
+        onWaking: (host) => interact?.phase?.("host", host),
+        host: plan.host,
+        // The image this run boots from is on the host before `msb run` asks for it: a rebake lands
+        // on the primary, and any other host missing it is served now (src/host-prepare.ts).
+        beforeAttempt: async (hostCfg, host) => {
+          const ref = bootImageWanted(hostCfg, plan.agent);
+          const pool = hostPool();
+          if (!ref || !pool || hostCfg.hostId === PRIMARY_HOST_ID) return;
+          await syncImages(pool.cfgFor(PRIMARY_HOST_ID), hostCfg, host.spec.id, [ref], {
+            hold: (ms, reason) => host.sleep.hold(ms, reason),
+            onStreaming: () => interact?.phase?.("image", host.spec.name),
+          });
+        },
+        onMoved: (host) => interact?.phase?.("rehost", host),
+      }
     );
   },
 

@@ -7,7 +7,10 @@ import { chromium } from "file:///C:/Users/ak/AppData/Roaming/npm/node_modules/@
 const base = process.env.ASB_UI || "http://localhost:5181";
 const flags = process.argv.slice(2);
 const dark = flags.includes("--dark");
-const tag = (flags.find((f) => f.startsWith("--tag=")) || "").slice(6);
+// --rehost: the run is moved off a host that could not boot it (2026-12-04: the image was not on
+// the host), the next host is woken and the image copied there first; the two rows that tells.
+const rehost = flags.includes("--rehost");
+const tag = (flags.find((f) => f.startsWith("--tag=")) || "").slice(6) || (rehost ? "rehost" : "");
 const suffix = `${dark ? "-dark" : ""}${tag ? "-" + tag : ""}`;
 const TASK = "Fix the flaky login test in orders-api and open a PR";
 const BOX = "asb-launch-test";
@@ -15,7 +18,21 @@ const lifecycle = { capacity: 4, maxDurationSec: 3600, idleTimeoutSec: 900 };
 let t0 = 0;
 const since = () => (t0 ? Date.now() - t0 : -1);
 // Stage → when it starts (ms after Send). The delegate answers right after `started`.
-const STEPS = [
+const STEPS = rehost ? [
+  { phase: "accepted", at: 150, label: "Checking the task" },
+  { phase: "access", at: 500, label: "Resolving repository access" },
+  { phase: "host", at: 900, label: "Picking a host" },
+  { phase: "host", at: 1100, label: "Waking the instabox-b host", detail: "instabox-b" },
+  { phase: "clone", at: 2600, label: "Cloning acme/orders-api", detail: "acme/orders-api" },
+  { phase: "sandbox", at: 3600, label: "Booting a fresh sandbox", detail: "cold" },
+  { phase: "rehost", at: 4400, label: "Could not boot on instabox-b, trying another host", detail: "instabox-b" },
+  { phase: "host", at: 4600, label: "Waking the Freestyle account A host", detail: "Freestyle account A" },
+  { phase: "image", at: 6200, label: "Copying the sandbox image to Freestyle account A", detail: "Freestyle account A" },
+  { phase: "clone", at: 9000, label: "Cloning acme/orders-api", detail: "acme/orders-api" },
+  { phase: "sandbox", at: 9800, label: "Booting a fresh sandbox", detail: "cold" },
+  { phase: "agent", at: 10800, label: "Starting the agent" },
+  { phase: "started", at: 11500, label: "Agent started", detail: BOX },
+] : [
   { phase: "accepted", at: 150, label: "Checking the task" },
   { phase: "access", at: 500, label: "Resolving repository access" },
   { phase: "host", at: 900, label: "Picking a host" },
@@ -79,9 +96,15 @@ const shot = async (name, atMs) => {
   console.log(`${name} @${since()}ms: ${JSON.stringify(rows)}`);
   await page.screenshot({ path: `.shots/out/launch-bubble-${name}${suffix}.png` });
 };
-await shot("1-early", 1000);
-await shot("2-booting", 5000);
-await shot("3-started", 13500);
-await shot("4-words", 17500);
+if (rehost) {
+  await shot("1-moved", 5200);
+  await shot("2-image", 7500);
+  await shot("3-started", 13500);
+} else {
+  await shot("1-early", 1000);
+  await shot("2-booting", 5000);
+  await shot("3-started", 13500);
+  await shot("4-words", 17500);
+}
 console.log(`page errors: ${errors.length}${errors.length ? "\n" + errors.join("\n") : ""}`);
 await browser.close();

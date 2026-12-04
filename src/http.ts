@@ -53,7 +53,7 @@ import { closeSshMasters } from "./ssh.js";
 import { PRIMARY_HOST_ID, boxHostOf, slugify as hostSlug } from "./hosts.js";
 import { attentionHoldMs } from "./host-sleep.js";
 import { listProviders, providerFor } from "./host-providers.js";
-import { prepareCuresCheck, prepareStatus, startPrepare } from "./host-prepare.js";
+import { forgetImages, imagesWanted, prepareCuresCheck, prepareStatus, startPrepare, syncImages } from "./host-prepare.js";
 import { sweepHosts } from "./host-sweep.js";
 import { countBoxes as countBoxesOnHost } from "./msb.js";
 import { BAKED_MCP_PACKAGES, BASE_PACKAGES, fetchLatestVersions, imageChanges, packageNameOf, provisionOf, rebakeDueText, type Outdated } from "./package-watch.js";
@@ -6368,6 +6368,13 @@ const imageUpdater = makeImageUpdater({
       else writeImageOverride(cfg.dataDir, { claudeImage: cfg.claudeImage, claudeCodeVersion: cfg.claudeCodeVersion, base, at: Date.now() });
       void rebakeTick();
     }
+    // Every host's Config is a copy of this one made when the pool was built (src/hosts.ts
+    // configForHost), so the switch above reached none of them until a restart: boxes kept booting
+    // the old tag on every host, the primary included (seen 2026-12-04). Rebuilt now, and the new
+    // tag streamed to the hosts that are up.
+    hostPool.reload();
+    forgetImages();
+    void syncImagesToHosts(next ? `image update to ${next.claudeImage}` : "image rolled back");
   },
   verify: async () => {
     const r = await canary.runNow();
@@ -6467,6 +6474,29 @@ const prepareDeps = (id: string): Parameters<typeof startPrepare>[3] => ({
   },
 });
 
+/**
+ * The images the primary boots from are on every other host that is up: after an image update
+ * (the bake lands on the primary only) and at start (an update made while a host was asleep). A
+ * dormant host is left alone; the run that next picks it streams what it lacks first
+ * (deps.runDelegation's beforeAttempt). One host failing is logged, the others go on.
+ */
+const syncImagesToHosts = async (reason: string): Promise<void> => {
+  const primary = hostPool.cfgFor(PRIMARY_HOST_ID);
+  await Promise.all(
+    hostPool.enabled().map(async (h) => {
+      const id = h.spec.id;
+      if (id === PRIMARY_HOST_ID || hostPool.dormant(id) || h.unreachableSince) return;
+      const host = hostPool.cfgFor(id);
+      try {
+        const streamed = await syncImages(primary, host, id, imagesWanted(primary, host), { hold: (ms, why) => h.sleep.hold(ms, why) }, (m) => console.error(`[hosts] images ${id}: ${m}`));
+        if (streamed.length) console.error(`[hosts] images ${id}: ${streamed.join(", ")} now on the host (${reason})`);
+      } catch (e) {
+        console.error(`[hosts] images ${id}: ${String((e as Error).message ?? e).slice(0, 300)} (${reason})`);
+      }
+    })
+  );
+};
+
 // A fresh machine fails its first check (no msb on it yet: the shim is what prepare installs),
 // so that failure starts the preparation rather than stopping it.
 const prepareIfNeeded = (id: string, check: { ok: boolean; detail: string } | undefined): void => {
@@ -6505,6 +6535,8 @@ app.post("/hosts.json", async (req: Request, res: Response) => {
           delete raw.freestyle;
         }
         const spec = hostPool.upsert(raw as Parameters<typeof hostPool.upsert>[0]);
+        // A row may name its own images: what was confirmed on the host is re-checked.
+        forgetImages(spec.id);
         res.locals.auditAction = `host.upsert:${spec.id}`;
         // A new target, or one switched back on, is checked now (capped by HOST_ANSWER_TIMEOUT_MS): the
         // dialog shows the answer and a dead host is unreachable, so not picked, until a sweep gets through.
@@ -6762,6 +6794,8 @@ app.listen(cfg.httpPort, cfg.httpHost, () => {
       // A package build cut off by the last stop leaves its builder box behind; the store itself is fine.
       void reapStoreBuilders(h.cfg);
     }
+    // An image update made while a host slept, or a restart that outran the stream: served now.
+    void syncImagesToHosts("startup");
   });
   // Awake time per metered host, counted against its monthly allowance (src/host-pool.ts).
   setInterval(() => hostPool.tickUsage(), 60_000).unref();

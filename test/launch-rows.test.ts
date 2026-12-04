@@ -71,6 +71,7 @@ test("launchKind reads the sandbox stage; stuckAfterMs stretches for a host wake
   assert.equal(launchKind([step("sandbox", 1, "cold")]), "cold");
   assert.equal(launchKind([step("sandbox", 1)]), undefined);
   assert.equal(stuckAfterMs({ key: "x", label: "Waking the asb-host host", state: "active", at: 0 }), 150_000);
+  assert.equal(stuckAfterMs({ key: "x", phase: "image", label: "Copying the sandbox image to instabox-b", detail: "instabox-b", state: "active", at: 0 }), 8 * 60_000);
   assert.equal(stuckAfterMs({ key: "x", label: "Booting a fresh sandbox", state: "active", at: 0 }), 90_000);
   assert.equal(stuckAfterMs({ key: "x", label: "Starting the agent", state: "active", at: 0 }), 45_000);
 });

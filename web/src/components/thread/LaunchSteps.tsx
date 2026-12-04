@@ -92,7 +92,7 @@ export function LaunchBubble({ launchId, machine, className }: { launchId?: stri
             )}
             <AnimatePresence initial={false}>
               {rows.map((r) => {
-                const { text, chip } = wording(r);
+                const { text, chip, after } = wording(r);
                 return (
                   <motion.li
                     key={r.key}
@@ -134,6 +134,7 @@ export function LaunchBubble({ launchId, machine, className }: { launchId?: stri
                           {chip}
                         </motion.code>
                       )}
+                      {chip && after && <span className="text-muted-foreground shrink-0">{after}</span>}
                     </span>
                     <span className="stamp text-faint relative flex h-4 shrink-0 items-center overflow-hidden" aria-hidden>
                       {r.state === "active" ? (
@@ -165,10 +166,12 @@ export function LaunchBubble({ launchId, machine, className }: { launchId?: stri
 }
 
 /** The row's words: the stage, and its subject as a chip when the stage has one (a repo, a host, the box). */
-function wording(r: LaunchRow): { text: string; chip?: string } {
+function wording(r: LaunchRow): { text: string; chip?: string; /** Words after the chip. */ after?: string } {
   if (!r.detail || r.state === "failed") return { text: r.label };
   if (r.phase === "clone") return { text: "Cloning", chip: r.detail };
   if (r.phase === "host") return { text: "Waking the host", chip: r.detail };
+  if (r.phase === "image") return { text: "Copying the sandbox image to", chip: r.detail };
+  if (r.phase === "rehost") return { text: "Could not boot on", chip: r.detail, after: "trying another host" };
   if (r.phase === "started") return { text: "Agent started", chip: friendlyName(r.detail) };
   return { text: r.label };
 }

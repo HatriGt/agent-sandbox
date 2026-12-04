@@ -25,6 +25,8 @@ test("launchLabel: the sandbox step says which way the box is coming", () => {
   assert.equal(launchLabel("sandbox", "warm"), "Claiming a warm sandbox");
   assert.equal(launchLabel("sandbox", "cold"), "Booting a fresh sandbox");
   assert.equal(launchLabel("host", "asb-host"), "Waking the asb-host host");
+  assert.equal(launchLabel("image", "instabox-b"), "Copying the sandbox image to instabox-b");
+  assert.equal(launchLabel("rehost", "instabox-b"), "Could not boot on instabox-b, trying another host");
   assert.equal(launchLabel("clone", "o/n"), "Cloning o/n");
 });
 

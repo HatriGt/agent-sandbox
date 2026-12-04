@@ -21,6 +21,10 @@ export type LaunchPhase =
   | "access"
   /** A box host is being picked; `detail` names a host being woken from a pause. */
   | "host"
+  /** The sandbox image is being copied from the primary onto the host; `detail` names the host. */
+  | "image"
+  /** The host could not boot the box; `detail` names it. The run is being placed on another host. */
+  | "rehost"
   /** A repository is being cloned into staging; `detail` is owner/name. */
   | "clone"
   /** A sandbox is being claimed (warm) or booted (cold); `detail` is "warm" | "cold". */
@@ -51,6 +55,10 @@ export function launchLabel(phase: LaunchPhase, detail?: string): string {
       return "Resolving repository access";
     case "host":
       return detail ? `Waking the ${detail} host` : "Picking a host";
+    case "image":
+      return detail ? `Copying the sandbox image to ${detail}` : "Copying the sandbox image";
+    case "rehost":
+      return detail ? `Could not boot on ${detail}, trying another host` : "Trying another host";
     case "clone":
       return detail ? `Cloning ${detail}` : "Cloning the repository";
     case "sandbox":

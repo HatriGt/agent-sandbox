@@ -6,7 +6,7 @@
  * agent has started. Pure, so the row rules are unit tested (test/launch-rows.test.ts).
  */
 
-export type LaunchPhase = "accepted" | "access" | "host" | "clone" | "sandbox" | "setup" | "agent" | "started" | "failed";
+export type LaunchPhase = "accepted" | "access" | "host" | "image" | "rehost" | "clone" | "sandbox" | "setup" | "agent" | "started" | "failed";
 
 export interface LaunchStep {
   phase: LaunchPhase;
@@ -64,9 +64,12 @@ export function launchRows(steps: LaunchStep[], o: { sentAt: number; machine?: s
   return rows;
 }
 
-/** After this long on one stage the bubble says so; a paused host takes minutes to resume. */
+/**
+ * After this long on one stage the bubble says so; a paused host takes minutes to resume, and a
+ * sandbox image streamed onto a host is 1.8 GB (about three minutes, measured 2026-11-19).
+ */
 export function stuckAfterMs(row: LaunchRow): number {
-  return /^Waking the /.test(row.label) ? 150_000 : /^Booting a fresh/.test(row.label) ? 90_000 : 45_000;
+  return row.phase === "image" ? 8 * 60_000 : /^Waking the /.test(row.label) ? 150_000 : /^Booting a fresh/.test(row.label) ? 90_000 : 45_000;
 }
 
 /** "warm" | "cold" | undefined, from the sandbox stage's detail. */

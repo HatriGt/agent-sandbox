@@ -385,7 +385,14 @@ The host row shows the preparation as it goes ("agent-claude:… streamed from t
 2m48s") and its failure if it fails (a host that stops taking the image mid-stream fails that
 step with `EPIPE: the host stopped taking the image`; the controller stays up); the **Prepare**
 button on the row (or `POST /hosts.json {action:"prepare", id}`) runs it again and skips what
-is in place. Pause and wake go through the machine's suspend and start calls; a paused machine
+is in place. The images also follow the primary on their own (`syncImages`, src/host-prepare.ts):
+an image update from the Sandboxes page bakes on the primary, rebuilds every host's config so the
+new tag is what boots everywhere (the configs were copies made at start, so until 2026-12-04 the
+switch reached no host, the primary included), and streams the tag to every host that is up; at
+start the same sweep covers an update made while a host slept; and a run placed on a host that
+still lacks its image copies it first ("Copying the sandbox image to …" in the launch bubble)
+instead of failing with `image not cached` and moving on. A move to another host is a row of its
+own now ("Could not boot on instabox-b, trying another host"). Pause and wake go through the machine's suspend and start calls; a paused machine
 resumes in about ten seconds through `start`, and only through `start`: an SSH to a suspended
 machine is refused by the gateway ("administratively prohibited … start it in the instabox
 dashboard"), so every path that reaches a dormant Instabox host goes through the pool's `ready`

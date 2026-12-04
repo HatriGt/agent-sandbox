@@ -214,7 +214,20 @@ export async function placeRun<T>(
   label: string,
   attempt: (hostCfg: Config, onAcquired: (box?: string) => void) => Promise<T>,
   log: (m: string) => void = (m) => console.error(m),
-  o: { awakeOnly?: boolean; /** The picked host is paused and is being resumed first; called with its name. */ onWaking?: (host: string) => void; /** This host and no other. */ host?: string } = {}
+  o: {
+    awakeOnly?: boolean;
+    /** The picked host is paused and is being resumed first; called with its name. */
+    onWaking?: (host: string) => void;
+    /** This host and no other. */
+    host?: string;
+    /**
+     * Runs on the picked host once it is up and before the attempt (the box images it needs, see
+     * src/host-prepare.ts syncImages). A rejection here is the host's: the run moves on.
+     */
+    beforeAttempt?: (hostCfg: Config, host: HostRuntime) => Promise<void>;
+    /** The attempt on this host failed before the box existed and the run is moving to another. */
+    onMoved?: (host: string, reason: string) => void;
+  } = {}
 ): Promise<T> {
   const tried: string[] = [];
   for (;;) {
@@ -235,6 +248,7 @@ export async function placeRun<T>(
         alt?.release();
         if (pool.dormant(picked.host.spec.id)) o.onWaking?.(picked.host.spec.name);
         await pool.ready(picked.host.spec.id, label, { patienceMs: alt?.host ? 75_000 : 150_000 });
+        await o.beforeAttempt?.(hostCfg, picked.host);
       }
       return await attempt(hostCfg, (box) => {
         acquired = true;
@@ -254,6 +268,7 @@ export async function placeRun<T>(
       log(`[hosts] boot on ${id} failed before the box existed, trying another host: ${msg.slice(0, 200)}`);
       pool!.noteSweepError(id, `boot failed: ${msg.slice(0, 200)}`);
       tried.push(id);
+      o.onMoved?.(picked!.host!.spec.name, msg);
     } finally {
       picked?.release();
     }

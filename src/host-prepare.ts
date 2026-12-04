@@ -12,6 +12,11 @@
  * One prepare runs per host at a time, in the background; `prepareStatus` is what the dashboard
  * shows (`prepare` on the host row of /hosts.json). An image already on the host is skipped, so
  * running it again after a failure only does what is missing.
+ *
+ * The image part also runs on its own (`syncImages`): after an image update, for every awake
+ * host, and before a cold boot on any host but the primary. A rebake used to reach the primary
+ * only, and the next run then woke every other host in turn, each refusing the new tag with
+ * "image not cached" (2026-12-04, four hosts, two and a half minutes).
  */
 import { spawn } from "node:child_process";
 import type { Config } from "./config.js";
@@ -168,6 +173,77 @@ function streamImageOverSsh(primary: Config, host: Config, ref: string): Promise
   });
 }
 
+/**
+ * Refs known to be on a host (inspected present, or streamed there), by host id. A ref confirmed
+ * once is not inspected again before every cold boot; `forgetImages` empties it when the wanted
+ * images change (an image update, a rollback, a host row edit).
+ */
+const confirmed = new Map<string, Set<string>>();
+/** One stream per host and ref: two runs picking the same host wait on the same `msb load`. */
+const inFlight = new Map<string, Promise<void>>();
+
+export function forgetImages(hostId?: string): void {
+  if (hostId) confirmed.delete(hostId);
+  else confirmed.clear();
+}
+
+/** Test seam. */
+export function imagesConfirmedForTest(hostId: string): string[] {
+  return [...(confirmed.get(hostId) ?? [])];
+}
+
+/**
+ * The given images are on the host: each ref not yet confirmed is inspected and, when missing,
+ * streamed from the primary (held awake meanwhile, like a preparation). Resolves with the refs
+ * that were streamed. Rejects with the stream's reason, so a run waiting on it is placed elsewhere.
+ */
+export async function syncImages(primary: Config, host: Config, hostId: string, refs: readonly string[], deps: PrepareDeps & { onStreaming?: (ref: string) => void } = {}, say?: (m: string) => void): Promise<string[]> {
+  const now = deps.now ?? Date.now;
+  const hasImage = deps.hasImage ?? hasImageOverSsh;
+  const streamImage = deps.streamImage ?? streamImageOverSsh;
+  const have = confirmed.get(hostId) ?? new Set<string>();
+  confirmed.set(hostId, have);
+  const streamed: string[] = [];
+  for (const ref of refs) {
+    if (have.has(ref)) continue;
+    const key = `${hostId} ${ref}`;
+    let job = inFlight.get(key);
+    if (!job) {
+      job = (async () => {
+        if (await hasImage(host, ref)) {
+          say?.(`${ref} is on the host already`);
+          return;
+        }
+        deps.onStreaming?.(ref);
+        // The stream outlives one awake hold: renewed as it goes, released when it ends.
+        const keepAwake = () => deps.hold?.(PREPARE_HOLD_MS, `streaming ${ref} to ${hostId}`);
+        keepAwake();
+        const renew = deps.hold ? setInterval(keepAwake, PREPARE_HOLD_EVERY_MS) : undefined;
+        const t0 = now();
+        try {
+          await streamImage(primary, host, ref);
+        } finally {
+          if (renew) clearInterval(renew);
+        }
+        streamed.push(ref);
+        say?.(`${ref} streamed from the primary in ${fmtMs(now() - t0)}`);
+      })().finally(() => inFlight.delete(key));
+      inFlight.set(key, job);
+    }
+    await job;
+    have.add(ref);
+  }
+  return streamed;
+}
+
+/**
+ * The image a run of this agent boots from on this host, when it is a baked one the primary holds
+ * (a base image with no bake is pulled by msb itself and needs no streaming).
+ */
+export function bootImageWanted(host: Config, agent: string | undefined): string | undefined {
+  return (agent === "omp" ? host.ompImage : host.claudeImage) || undefined;
+}
+
 const fmtMs = (ms: number): string => (ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.floor(ms / 60_000)}m${String(Math.round((ms % 60_000) / 1000)).padStart(2, "0")}s`);
 
 /**
@@ -181,6 +257,8 @@ export async function prepareHost(primary: Config, host: Config, spec: HostSpec,
   if (prev?.running) return prev;
   const report: PrepareReport = { running: true, steps: [], startedAt: now() };
   jobs.set(spec.id, report);
+  // A preparation asked for is a fresh look at the host (rebuilt, its images pruned): nothing is trusted from before.
+  forgetImages(spec.id);
   const say = (m: string) => {
     report.steps.push(m);
     log(`[hosts] prepare ${spec.id}: ${m}`);
@@ -196,17 +274,7 @@ export async function prepareHost(primary: Config, host: Config, spec: HostSpec,
       if (!r.ok) throw new Error(r.detail);
       say(r.detail);
     } else say("nothing to install for this kind of host");
-    const hasImage = deps.hasImage ?? hasImageOverSsh;
-    const streamImage = deps.streamImage ?? streamImageOverSsh;
-    for (const ref of imagesWanted(primary, host)) {
-      if (await hasImage(host, ref)) {
-        say(`${ref} is on the host already`);
-        continue;
-      }
-      const t0 = now();
-      await streamImage(primary, host, ref);
-      say(`${ref} streamed from the primary in ${fmtMs(now() - t0)}`);
-    }
+    await syncImages(primary, host, spec.id, imagesWanted(primary, host), deps, say);
     report.ok = true;
   } catch (e) {
     report.ok = false;
@@ -232,4 +300,6 @@ export function startPrepare(primary: Config, host: Config, spec: HostSpec, deps
 /** Test seam. */
 export function resetPrepareForTest(): void {
   jobs.clear();
+  confirmed.clear();
+  inFlight.clear();
 }
