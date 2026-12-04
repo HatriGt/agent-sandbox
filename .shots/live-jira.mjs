@@ -1,10 +1,14 @@
-// Jira rows on the live console: start a run that reads the operator's Jira through the Atlassian
-// MCP and reports with a ```jira fence plus a links fence, wait for it to finish, then shoot the
-// thread in both schemes and print what the components drew.
+// Jira rows on the live console: start a run that reports with a ```jira fence plus a links fence,
+// wait for it to finish, send a second turn that re-emits the same titled fence after a move (the
+// first card updates in place), then shoot the thread in both schemes — the card, its first row's
+// detail open, and the ⋯ menu — and print what the components drew.
 //
-//   node .shots/live-jira.mjs                 → delegate + wait + shots
+//   node .shots/live-jira.mjs                 → delegate + wait + second turn + shots
 //   node .shots/live-jira.mjs --box=<name>    → shots of an existing thread only
-//   flags: --base=<url> (default the public console), --keep (no teardown)
+//   flags: --base=<url> (default the public console), --keep (no teardown), --one (no second turn),
+//          --twice (one turn with the fence twice: proves the in-place update; live slots never
+//          merge across an operator message), --mcp (ask the agent to search Jira through the
+//          Atlassian MCP instead of giving the data)
 import fs from "node:fs";
 import { chromium } from "file:///C:/Users/ak/AppData/Roaming/npm/node_modules/@playwright/mcp/node_modules/playwright/index.mjs";
 
@@ -27,16 +31,40 @@ async function call(method, path, body) {
   return { status: res.status, json, text };
 }
 const fleetView = async (box) => ((await call("GET", "/fleet.json")).json?.boxes ?? []).find((b) => b.name === box);
+async function waitRun(box, t0, what) {
+  let view;
+  for (let i = 0; i < 60; i++) {
+    await sleep(8000);
+    view = await fleetView(box);
+    if (view && /done|failed|waiting/.test(view.runState ?? "")) break;
+    if (i % 4 === 0) log("…", view?.boxStatus, view?.runState, view?.host);
+  }
+  log(view?.runState === "done" ? "PASS" : "FAIL", `${what} (${Math.round((Date.now() - t0) / 1000)}s)`, JSON.stringify({ host: view?.host, runState: view?.runState }));
+  return view;
+}
 
 // The data is given in the task: the operator's Atlassian MCP row on the console is the v1
 // endpoint (Teamwork Graph tools only, no JQL search), so a run that is told to search pauses on a
 // question. With --mcp the task asks the agent to search instead.
+const iso = (d) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
+const HEAD = ["site: atom-insurance.atlassian.net", "title: Space hypercare · this week", "sprint: Sprint 42 · ends Friday"];
 const DATA = [
-  "SPC-2474 | BE - Reports are missing on Reporting Group | In QA | Bug | Medium | Ajeethkumar Ravichandran",
-  "APE-921 | Configure API Gateway to generate a new token for incoming request to reach destinations | To Do | Story | Medium | Ajeethkumar Ravichandran",
+  `SPC-2474 | BE - Reports are missing on Reporting Group | In QA | Bug | High | Ajeethkumar Ravichandran | due: ${iso(2)} | #reports #space`,
+  "> The Reports column of a reporting group is empty for every member whose LOB differs from the group's: the join on LOB runs after the group filter. Repro: Space › Reporting groups › Aviation, any member.",
+  "APE-921 | Configure API Gateway to generate a new token for incoming request to reach destinations | To Do | Story | Medium | Vinny Chawla | #gateway",
   "PT3-1924 | Update the chaser logic - when there is no chaser history | In Review → Deployed | Task | High | Akul Raina",
-  "+ SPC-2491 | Populate the Reports column for reporting groups | To Do | Task | Low | me",
-].join("\n");
+  `SPC-2480 | Reporting group tile shows Space for Aviation members | Blocked | Bug | Highest | unassigned | due: ${iso(-3)}`,
+  "> Blocked on the LOB mapping from MDM (MDM-118); the tile reads the group's LOB, not the member's.",
+  `+ SPC-2491 | Populate the Reports column for reporting groups | To Do | Task | Low | me | due: ${iso(9)}`,
+];
+const DATA2 = [
+  `SPC-2474 | BE - Reports are missing on Reporting Group | In QA → Done | Bug | High | Ajeethkumar Ravichandran | due: ${iso(2)} | #reports #space`,
+  "APE-921 | Configure API Gateway to generate a new token for incoming request to reach destinations | To Do | Story | Medium | Vinny Chawla | #gateway",
+  "PT3-1924 | Update the chaser logic - when there is no chaser history | Deployed | Task | High | Akul Raina",
+  `SPC-2480 | Reporting group tile shows Space for Aviation members | Blocked → In Progress | Bug | Highest | Ajeethkumar Ravichandran | due: ${iso(-3)}`,
+  `SPC-2491 | Populate the Reports column for reporting groups | To Do | Task | Low | me | due: ${iso(9)}`,
+  "+ SPC-2495 | Reports column: paginate past 200 members | To Do | Task | Medium | unassigned",
+];
 const TASK = flags.includes("--mcp")
   ? "Using the Atlassian MCP, search Jira for the five issues assigned to me that were updated most recently " +
     "(JQL: assignee = currentUser() ORDER BY updated DESC, maxResults 5, compact view). Then reply with ONE short " +
@@ -44,11 +72,24 @@ const TASK = flags.includes("--mcp")
     "line per issue: KEY | summary | status | type | priority | assignee), and finally a bare ``` fence with these " +
     "two links on their own lines: https://github.com/HatriGt/agent-sandbox/pull/1 and the Jira browse URL of the " +
     "first issue. Do not change anything in Jira. No other output. (jira viz live proof)"
-  : "Do not call any tool and do not query Jira. Reply with ONE short sentence, then a ```jira fence whose first " +
-    "line is 'site: atom-insurance.atlassian.net', second line 'title: Space hypercare · this week', then exactly these " +
-    "lines verbatim:\n" + DATA + "\nThen a bare ``` fence with these two links on their own lines: " +
-    "https://github.com/HatriGt/agent-sandbox/pull/1 and https://atom-insurance.atlassian.net/browse/SPC-2474. " +
-    "No other output. (jira viz live proof)";
+  : flags.includes("--twice")
+    ? // One turn, the fence twice: the second copy carries the same title, so the first card updates
+      // in place (live slots never merge across an operator message, only within a run).
+      "Do not call any tool and do not query Jira. Reply with ONE short sentence, then a ```jira fence whose lines are " +
+      "exactly these, verbatim, in this order (the '>' lines included, each on its own line):\n" + [...HEAD, ...DATA].join("\n") +
+      "\nThen one sentence saying QA signed SPC-2474 off while you wrote, then a second ```jira fence whose lines are exactly these:\n" +
+      [...HEAD, ...DATA2].join("\n") +
+      "\nThen a bare ``` fence with these two links on their own lines: " +
+      "https://github.com/HatriGt/agent-sandbox/pull/1 and https://atom-insurance.atlassian.net/browse/SPC-2474. " +
+      "No other output. (jira viz live proof)"
+    : "Do not call any tool and do not query Jira. Reply with ONE short sentence, then a ```jira fence whose lines are " +
+      "exactly these, verbatim, in this order (the '>' lines included, each on its own line):\n" + [...HEAD, ...DATA].join("\n") +
+      "\nThen a bare ``` fence with these two links on their own lines: " +
+      "https://github.com/HatriGt/agent-sandbox/pull/1 and https://atom-insurance.atlassian.net/browse/SPC-2474. " +
+      "No other output. (jira viz live proof)";
+const TURN2 =
+  "Thanks. Now, without calling any tool, reply with ONE short sentence saying QA signed SPC-2474 off, then a ```jira " +
+  "fence whose lines are exactly these, verbatim, in this order:\n" + [...HEAD, ...DATA2].join("\n") + "\nNothing else.";
 
 let box = flag("box", null);
 if (!box) {
@@ -57,14 +98,14 @@ if (!box) {
   box = r.json?.box;
   log(r.status === 200 && box ? "PASS" : "FAIL", `delegate started (${Math.round((Date.now() - t0) / 1000)}s)`, JSON.stringify({ status: r.status, box, error: r.json?.error }));
   if (!box) process.exit(1);
-  let view;
-  for (let i = 0; i < 60; i++) {
-    await sleep(8000);
-    view = await fleetView(box);
-    if (view && /done|failed|waiting/.test(view.runState ?? "")) break;
-    if (i % 4 === 0) log("…", view?.boxStatus, view?.runState, view?.host);
+  const v1 = await waitRun(box, t0, "run finished");
+  if (v1?.runState === "done" && !flags.includes("--one") && !flags.includes("--twice")) {
+    const t1 = Date.now();
+    const r2 = await call("POST", "/resume.json", { session: box, message: TURN2 });
+    log(r2.status === 200 ? "PASS" : "FAIL", "second turn sent", r2.status, (r2.text || "").slice(0, 100));
+    await sleep(6000);
+    await waitRun(box, t1, "second turn finished");
   }
-  log(view?.runState === "done" ? "PASS" : "FAIL", `run finished (${Math.round((Date.now() - t0) / 1000)}s)`, JSON.stringify({ host: view?.host, runState: view?.runState }));
 }
 
 const browser = await chromium.launch();
@@ -91,24 +132,66 @@ for (const dark of [false, true]) {
   }
   await page.addStyleTag({ content: "[data-sonner-toaster]{display:none !important}" });
   const texts = async (sel) => (await page.locator(sel).allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim().slice(0, 120));
+  const sfx = dark ? "-dark" : "";
+  const card = page.locator(".viz-card:has([data-jira])").first();
+  await page.locator("[data-jira]").first().waitFor({ timeout: 15000 }).catch(() => {});
   const report = {
     jiraCards: await page.locator("[data-jira]").evaluateAll((els) => els.map((e) => `${e.dataset.jira} rows`)),
     mcpJira: await page.locator("[data-mcp-jira]").evaluateAll((els) => els.map((e) => `${e.dataset.mcpJira} rows`)),
     issueRows: await texts("[data-jira] > li"),
+    dues: await page.locator("[data-jira] [data-due]").evaluateAll((els) => els.map((e) => `${e.dataset.due}: ${e.textContent}`)),
+    liveBadge: await texts("[data-live-badge]"),
+    liveCopies: await page.locator("[data-live-copy]").count(),
     linkRows: await texts("ul.divide-y > li > a[target=_blank]"),
   };
   log(dark ? "dark" : "light", JSON.stringify(report, null, 1));
   // The conversation is its own scroller: a full-page shot stops at the viewport, so scroll the
-  // thread to its end (the reply with the fence and the links card) and shoot the viewport.
+  // thread to the card and shoot the viewport.
   const scroller = page.locator('[aria-label="Conversation"]').first();
-  await page.locator("[data-jira]").first().waitFor({ timeout: 15000 }).catch(() => {});
   for (let i = 0; i < 3; i++) {
     if (await scroller.count()) await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
     await page.waitForTimeout(700);
   }
-  const out = `.shots/out/live-jira${dark ? "-dark" : ""}.png`;
-  await page.screenshot({ path: out });
-  log("saved", out, "errors:", errors.slice(0, 2).join(" | ") || "none");
+  await card.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `.shots/out/live-jira${sfx}.png` });
+  log("saved", `.shots/out/live-jira${sfx}.png`);
+  const shotCard = async (name, extra) => {
+    const b = await card.boundingBox();
+    if (!b) return;
+    const top = Math.max(0, b.y - 48);
+    const bottom = Math.max(b.y + b.height, extra?.y + extra?.height || 0) + 24;
+    await page.screenshot({ path: `.shots/out/live-jira-${name}${sfx}.png`, clip: { x: Math.max(0, b.x - 24), y: top, width: Math.min(1280, b.width + 48), height: Math.min(1400 - top, bottom - top) } });
+    log("saved", `.shots/out/live-jira-${name}${sfx}.png`);
+  };
+  // The first row's detail (a click on the row's ground).
+  const row = card.locator("[data-jira] > li > div").first();
+  if (await row.count()) {
+    await row.click({ position: { x: 40, y: 10 } });
+    await page.waitForTimeout(500);
+    log("detail", JSON.stringify({ open: await card.locator("[data-jira] > li[data-open]").count(), text: await texts(".viz-card [data-jira-detail]") }));
+    await shotCard("detail");
+    await row.click({ position: { x: 40, y: 10 } });
+    await page.waitForTimeout(300);
+  }
+  // The ⋯ menu of the first row, then "Mark done" / "Reopen" into the composer.
+  const trigger = card.locator("[data-jira-actions]").first();
+  if (await trigger.count()) {
+    await trigger.hover();
+    await trigger.click();
+    const menu = page.getByRole("menu");
+    await menu.waitFor({ timeout: 4000 }).catch(() => {});
+    await page.waitForTimeout(350);
+    log("menu", JSON.stringify(await texts("[role=menu] [role=menuitem]")));
+    await shotCard("menu", await menu.boundingBox());
+    const act = page.getByRole("menuitem", { name: /Mark done|Reopen/ }).first();
+    if (await act.count()) {
+      await act.click();
+      await page.waitForTimeout(400);
+      log("composer", JSON.stringify(await page.locator("textarea").first().inputValue()));
+    }
+  }
+  log("errors:", errors.slice(0, 2).join(" | ") || "none");
   await ctx.close();
 }
 await browser.close();
