@@ -2357,3 +2357,39 @@ panel.
   line, like Fleet and Autopilot), grouping by status (the chip and the tally say it).
 - Proof: `node .shots/viz-jira.mjs [--dark] [--hover]` renders the MCP panel, the links card and
   the fence in one thread over Vite and prints every row; `test/viz-jira.test.ts`.
+## Round: Jira rows that act (2026-12-04, round two)
+
+The brief after the first round: "check how to make it more impressive, add more features". What
+makes a list of work items impressive is not more chrome but that it does what a board does and
+what the agent can do, from the row, without leaving the thread.
+
+- **The row acts.** A ⋯ at the row's end (visible on hover and focus, always on touch) opens the
+  row's menu: Open in Jira, Details, Copy key, Copy link, then a labelled group "Ask the agent to":
+  Start work (→ In progress), Mark done, Reopen when it is done, Assign to me (hidden when it is
+  you), Comment, Ask about it. Each item writes its sentence into the composer ("Move SPC-2474 to
+  Done in Jira.") and never sends: the operator reads it, adds to it, presses send. The bridge is a
+  window event (`asb:compose`), the same path the palette uses to reach the thread, so any block
+  can seed the composer without a prop chain. The menu is the console's own (ui/dropdown-menu);
+  on the trace panel's dark ground it portals to the page and keeps the page's scheme.
+- **The row opens.** A click on the row's ground (not the link, not the ⋯) opens the issue's
+  detail under it, indented to the summary: the description in muted ink clamped to six lines,
+  then one faint line of facts (reported by, assigned to, updated 3h ago, due, N comments, #labels).
+  Only rows that have detail open; the ⋯ menu's "Details" item is the keyboard route. Nothing on
+  the detail is a tile or a box.
+- **Dates are facts, in the row.** `due: 2026-12-10` in the fence (or the result's `duedate`)
+  reads "due in 6d" in muted ink, "due today" or "2d overdue" in the amber text ink (principle 2:
+  colour for machine state; a missed date is one), "was due 1 Dec" faint once the issue is done.
+  Labels read as faint `#words` at lg widths and move into the detail when the row is open.
+- **The tally filters.** Each foot tally ("2 in progress") is a press: the rows narrow to that
+  category, the other tallies dim, pressing again shows all. The rows re-enter with the one row
+  motion; a filter the re-emitted set no longer matches clears itself.
+- **It updates in place.** A `title:` line names the fence a live slot (lib/viz-identity, the
+  same rule as an activity card's title), so when the agent re-emits the list after moving an
+  issue the first card changes: the status chip crossfades to the new word (keyed by the status),
+  a new key slides in, the header carries "live · updated Ns ago", and the later copy folds to the
+  one quiet line every live block uses.
+- **Left out.** A kanban (columns of tiles: the tile rule), inline editing of a field (the agent
+  acts, the operator asks; the menu writes the ask), avatars (CSP), a second line per row.
+- Proof: `node .shots/viz-jira.mjs [--dark] [--menu] [--detail] [--filter] [--live]` (the ⋯ menu
+  open, a row expanded, a tally pressed, the re-emitted fence updating the first card);
+  `test/viz-jira.test.ts` (dates, labels, descriptions, ADF, the live-slot name).

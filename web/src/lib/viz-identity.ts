@@ -100,8 +100,10 @@ export function fenceName(f: Pick<Fence, "lang" | "meta" | "body" | "heading">):
   const metaTitle = attr(f.meta, "title");
   if (id) return { key: "id:" + id.toLowerCase(), title: metaTitle ?? id };
   const chartTitle = f.lang === "chart" ? f.body.match(/"title"\s*:\s*"((?:[^"\\]|\\.)+)"/)?.[1] : undefined;
-  // An activity card's `title:` line names it the way a chart's JSON title does.
-  const name = metaTitle ?? chartTitle ?? activityTitle(f.lang, f.body) ?? f.heading;
+  // An activity card's `title:` line names it the way a chart's JSON title does; so does a Jira
+  // list's, so a re-emitted board updates its rows in place.
+  const jiraTitle = f.lang === "jira" ? f.body.match(/^\s*title\s*:\s*(.+?)\s*$/im)?.[1] : undefined;
+  const name = metaTitle ?? chartTitle ?? activityTitle(f.lang, f.body) ?? jiraTitle ?? f.heading;
   if (!name) return null;
   const key = normalizeName(name);
   return key ? { key: "t:" + key, title: name } : null;

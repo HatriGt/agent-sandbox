@@ -413,7 +413,14 @@ export function Thread({
     };
     const onReview = openReview;
     const onStop = () => void stopTurnRef.current?.();
+    // A block's row action ("Move SPC-1 to Done", "Ask about it") seeds the composer: appended to
+    // what is being written, never sent on its own.
+    const onCompose = (e: Event) => {
+      const d = (e as CustomEvent<{ text?: string } | undefined>).detail;
+      if (d?.text) setSeed({ text: d.text, n: Date.now(), append: true });
+    };
     window.addEventListener("keydown", onKey);
+    window.addEventListener("asb:compose", onCompose);
     window.addEventListener("asb:toggle-inspector", onToggle);
     window.addEventListener("asb:toggle-sidechat", onToggleSide);
     window.addEventListener("asb:open-workspace", onOpenWorkspace);
@@ -421,6 +428,7 @@ export function Thread({
     window.addEventListener("asb:stop-turn", onStop);
     return () => {
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("asb:compose", onCompose);
       window.removeEventListener("asb:toggle-inspector", onToggle);
       window.removeEventListener("asb:toggle-sidechat", onToggleSide);
       window.removeEventListener("asb:open-workspace", onOpenWorkspace);

@@ -22,7 +22,17 @@ export interface JiraIssue {
   type?: string;
   priority?: string;
   assignee?: string;
+  reporter?: string;
   url?: string;
+  /** ISO date (`2026-12-10`) the issue is due; the row says how far away that is. */
+  due?: string;
+  /** ISO timestamp of the last change (the MCP result carries it; the fence may say `updated: …`). */
+  updated?: string;
+  labels: string[];
+  /** The issue's description (the fence's `>` lines under the issue, or the result's field), for the expanded row. */
+  description?: string;
+  /** Comment count when the result carries it. */
+  comments?: number;
   /** Fields the fence gave that nothing claims, kept in order. */
   extra: string[];
 }
@@ -63,6 +73,7 @@ const TYPE_RE = /^(bug|story|task|epic|sub-?task|subtask|improvement|enhancement
 const PRIORITY_RE = /^(highest|high|medium|normal|low|lowest|critical|blocker|major|minor|trivial|urgent|p[0-4])$/i;
 const TRANSITION_RE = /^(.{1,40}?)\s*(?:→|->|=>)\s*(.{1,40})$/;
 const HEADER_KEYS = new Set(["title", "site", "sprint", "project", "url", "note", "board", "filter", "epic"]);
+const DATE_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/;
 const MAX_ISSUES = 60;
 
 function splitFields(s: string): string[] {
@@ -83,9 +94,11 @@ function issueUrl(key: string, site: string | undefined, url: string | undefined
  * The summary is the first field after the key (`KEY-123: summary` and `KEY-123 — summary` also
  * start a line); every later field is placed by what it looks like, in any order: a status word
  * (`In Progress`), a transition (`To Do → Done`, the issue moved in this run), a type (`bug`,
- * `story`), a priority (`high`), a URL, `@name` or `assignee: name`; anything else is the assignee
- * when none was given, then a quiet extra. A leading `+` marks an issue the agent created. A line
- * that does not start with an issue key, or 0 / 60+ issues → null.
+ * `story`), a priority (`high`), a URL, `@name` or `assignee: name`, a date or `due: 2026-12-10`,
+ * `#label` or `labels: a, b`; anything else is the assignee when none was given, then a quiet
+ * extra. A leading `+` marks an issue the agent created. A line starting with `>` under an issue
+ * is its description (several join with a space). A line that does not start with an issue key,
+ * or 0 / 60+ issues → null.
  */
 export function parseJira(src: string): JiraSet | null {
   const lines = src.split("\n").map((l) => l.trim()).filter(Boolean);
@@ -109,13 +122,19 @@ export function parseJira(src: string): JiraSet | null {
       }
       inHeader = false;
     }
+    if (/^>\s?/.test(raw) && set.issues.length > 0) {
+      const last = set.issues[set.issues.length - 1];
+      const text = raw.replace(/^>\s?/, "").trim();
+      if (text) last.description = last.description ? `${last.description} ${text}` : text;
+      continue;
+    }
     const created = /^\+\s*/.test(line);
     const body = line.replace(/^\+\s*/, "");
     const m = body.match(/^([A-Z][A-Z0-9_]{1,9}-\d{1,7})(?:\s*[|:—–-]\s*|\s+)(.*)$/);
     if (!m || !JIRA_KEY_RE.test(m[1])) return null;
     const fields = splitFields(m[2]);
     if (fields.length === 0) return null;
-    const issue: JiraIssue = { key: m[1], summary: fields[0], created: created || undefined, extra: [] };
+    const issue: JiraIssue = { key: m[1], summary: fields[0], created: created || undefined, labels: [], extra: [] };
     for (const f of fields.slice(1)) {
       let t: RegExpMatchArray | null;
       const lower = f.toLowerCase();
@@ -127,6 +146,20 @@ export function parseJira(src: string): JiraSet | null {
         issue.type = t[2].trim();
       } else if ((t = f.match(/^priority\s*:\s*(.+)$/i))) {
         issue.priority = t[1].trim();
+      } else if ((t = f.match(/^(due|due date|deadline)\s*:?\s*(\d{4}-\d{2}-\d{2})$/i))) {
+        issue.due = t[2];
+      } else if ((t = f.match(/^(updated|changed|modified)\s*:\s*(.+)$/i))) {
+        issue.updated = t[2].trim();
+      } else if ((t = f.match(/^(labels?|tags?)\s*:\s*(.+)$/i))) {
+        issue.labels.push(...t[2].split(/[,\s]+/).map((l) => l.replace(/^#/, "")).filter(Boolean));
+      } else if ((t = f.match(/^(reporter|reported by)\s*:\s*(.+)$/i))) {
+        issue.reporter = t[2].trim();
+      } else if ((t = f.match(/^(points|sp|estimate)\s*:\s*(.+)$/i))) {
+        issue.extra.push(`${t[2].trim()} pts`);
+      } else if ((t = f.match(DATE_RE)) && !issue.due) {
+        issue.due = t[1];
+      } else if (/^#[\w-]+(?:\s+#[\w-]+)*$/.test(f)) {
+        issue.labels.push(...f.split(/\s+/).map((l) => l.slice(1)));
       } else if (/^https?:\/\/\S+$/.test(f)) {
         issue.url = f;
       } else if ((t = f.match(TRANSITION_RE)) && (isStatus(t[2]) || isStatus(t[1]))) {
@@ -200,6 +233,9 @@ function issueFromJson(v: unknown, site: string | undefined): JiraIssue | null {
     }
   }
   const webUrl = str(o.webUrl) ?? str(o.url);
+  const labels = Array.isArray(fields.labels) ? fields.labels.filter((l): l is string => typeof l === "string" && l.trim() !== "") : [];
+  const comment = obj(fields.comment);
+  const description = adfText(fields.description ?? o.description);
   return {
     key,
     summary,
@@ -208,9 +244,39 @@ function issueFromJson(v: unknown, site: string | undefined): JiraIssue | null {
     type: str(obj(fields.issuetype)?.name) ?? str(fields.issuetype),
     priority: str(obj(fields.priority)?.name) ?? str(fields.priority),
     assignee: str(obj(fields.assignee)?.displayName) ?? str(fields.assignee),
+    reporter: str(obj(fields.reporter)?.displayName) ?? str(fields.reporter),
     url: issueUrl(key, host, webUrl),
+    due: str(fields.duedate)?.match(DATE_RE)?.[1] ?? str(fields.dueDate)?.match(DATE_RE)?.[1],
+    updated: str(fields.updated) ?? str(o.updated),
+    labels,
+    description: description ? description.slice(0, 1200) : undefined,
+    comments: typeof comment?.total === "number" ? comment.total : undefined,
     extra: [],
   };
+}
+
+/** The text of a description field: a string as is, an Atlassian Document (ADF) flattened to its paragraphs. */
+export function adfText(v: unknown): string | undefined {
+  if (typeof v === "string") return v.trim() || undefined;
+  const o = obj(v);
+  if (!o) return undefined;
+  const out: string[] = [];
+  const walk = (n: unknown, depth: number) => {
+    if (depth > 40) return;
+    if (Array.isArray(n)) {
+      for (const c of n) walk(c, depth + 1);
+      return;
+    }
+    const node = obj(n);
+    if (!node) return;
+    if (typeof node.text === "string") out.push(node.text);
+    if (node.type === "hardBreak") out.push("\n");
+    walk(node.content, depth + 1);
+    if (/^(paragraph|heading|listItem|codeBlock|blockquote|tableRow)$/.test(String(node.type))) out.push("\n");
+  };
+  walk(o, 0);
+  const text = out.join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return text || undefined;
 }
 
 /**
@@ -271,4 +337,54 @@ export function initials(name: string): string {
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+/* ───────────────────────────── dates ───────────────────────────── */
+
+export type DueState = "overdue" | "today" | "soon" | "later";
+
+/** Whole days from `now` to an ISO date, in the viewer's calendar. */
+export function daysUntil(iso: string, now = new Date()): number | undefined {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return undefined;
+  const due = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.round((due.getTime() - today.getTime()) / 86_400_000);
+}
+
+/** "due today", "2d overdue", "due in 5d", "due 10 Dec" — and how pressing it is. */
+export function dueLabel(iso: string, done: boolean, now = new Date()): { text: string; state: DueState } | undefined {
+  const d = daysUntil(iso, now);
+  if (d === undefined) return undefined;
+  if (done) return { text: `${d < 0 ? "was due" : "due"} ${shortDate(iso, now)}`, state: "later" };
+  if (d < 0) return { text: `${-d}d overdue`, state: "overdue" };
+  if (d === 0) return { text: "due today", state: "today" };
+  if (d === 1) return { text: "due tomorrow", state: "soon" };
+  if (d <= 7) return { text: `due in ${d}d`, state: "soon" };
+  return { text: `due ${shortDate(iso, now)}`, state: "later" };
+}
+
+/** "10 Dec" (the year only when it is not this one). */
+export function shortDate(iso: string, now = new Date()): string {
+  const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return iso;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const s = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return d.getFullYear() === now.getFullYear() ? s : `${s} ${d.getFullYear()}`;
+}
+
+/** "just now", "3h ago", "yesterday", "4d ago", "10 Dec" for an ISO timestamp. */
+export function agoLabel(iso: string, now = new Date()): string | undefined {
+  const t = Date.parse(iso);
+  if (Number.isNaN(t)) return undefined;
+  const s = Math.round((now.getTime() - t) / 1000);
+  if (s < 60) return "just now";
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d === 1) return "yesterday";
+  if (d < 14) return `${d}d ago`;
+  return shortDate(iso.slice(0, 10), now);
 }

@@ -2,24 +2,31 @@
 // the Atlassian MCP result in McpItem.tsx) rendered in a real thread over Vite, every fleet/box
 // route mocked. No controller needed.
 //
-//   node .shots/viz-jira.mjs [--dark] [--w=1100] [--hover]
+//   node .shots/viz-jira.mjs [--dark] [--w=1100] [--hover] [--detail] [--filter] [--menu] [--live]
 //
 //   → .shots/out/viz-jira[-dark]-<w>.png (full page), prints the rows each component drew.
-//   --hover : also shoots the first issue row and the first link row hovered (viewport crop).
+//   --hover  : also shoots the first issue row and the first link row hovered (viewport crop).
+//   --detail : opens the first row's detail (click on the row's ground) and shoots the card.
+//   --filter : presses the "in progress" tally and shoots the narrowed card.
+//   --menu   : opens the ⋯ menu of SPC-2474, shoots it, picks "Mark done" and prints the composer.
+//   --live   : the log carries a second say that re-emits the fence with the same title (moves,
+//              a new issue): the first card updates in place, the copy folds; shoots the card.
 import { chromium } from "file:///C:/Users/ak/AppData/Roaming/npm/node_modules/@playwright/mcp/node_modules/playwright/index.mjs";
 
 const args = process.argv.slice(2);
 const flag = (k, d) => args.find((f) => f.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d;
-const dark = args.includes("--dark");
-const hover = args.includes("--hover");
+const has = (k) => args.includes(`--${k}`);
+const dark = has("dark");
 const W = Number(flag("w", 1100));
 const base = process.env.ASB_UI || "http://localhost:5181";
 const BOX = "asb-jira";
 const meta = { name: BOX, boxStatus: "running", runState: "idle", task: "Review my open PRs on atom-ui-spacerdb and move the Jira issues they close", role: "cold", agent: "claude" };
 const lifecycle = { capacity: 4, maxDurationSec: 3600, idleTimeoutSec: 900 };
 
+const iso = (d) => new Date(Date.now() + d * 86_400_000).toISOString().slice(0, 10);
 const SITE = "https://atom-insurance.atlassian.net";
-const issue = (key, summary, type, priority, assignee, status, catKey) => ({
+const adf = (...paras) => ({ type: "doc", version: 1, content: paras.map((t) => ({ type: "paragraph", content: [{ type: "text", text: t }] })) });
+const issue = (key, summary, type, priority, assignee, status, catKey, more = {}) => ({
   key,
   fields: {
     summary,
@@ -27,16 +34,24 @@ const issue = (key, summary, type, priority, assignee, status, catKey) => ({
     priority: { name: priority },
     assignee: assignee ? { displayName: assignee } : null,
     status: { name: status, statusCategory: { key: catKey } },
-    updated: "2026-12-04T10:54:01.366+0400",
+    updated: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+    reporter: { displayName: "Vinny Chawla" },
+    labels: [],
+    ...more,
   },
   webUrl: `${SITE}/browse/${key}`,
 });
 const MCP_RESULT = {
   issues: {
     nodes: [
-      issue("SPC-2474", "BE - Reports are missing on Reporting Group", "Bug", "Medium", "Ajeethkumar Ravichandran", "In QA", "indeterminate"),
-      issue("APE-921", "Configure API Gateway to generate a new token for incoming request to reach destinations", "Story", "Medium", "Ajeethkumar Ravichandran", "To Do", "new"),
-      issue("PT3-1924", "Update the chaser logic - when there is no chaser history", "Task", "High", "Ajeethkumar Ravichandran", "Deployed", "done"),
+      issue("SPC-2474", "BE - Reports are missing on Reporting Group", "Bug", "Medium", "Ajeethkumar Ravichandran", "In QA", "indeterminate", {
+        description: adf("The Reports column of a reporting group is empty for every member whose LOB differs from the group's. The join on LOB happens after the group filter, so the member rows never carry their reports.", "Repro: open Space › Reporting groups › Aviation, pick any member, Reports is blank."),
+        duedate: iso(2),
+        labels: ["reports", "space"],
+        comment: { total: 4 },
+      }),
+      issue("APE-921", "Configure API Gateway to generate a new token for incoming request to reach destinations", "Story", "Medium", "Ajeethkumar Ravichandran", "To Do", "new", { labels: ["gateway"] }),
+      issue("PT3-1924", "Update the chaser logic - when there is no chaser history", "Task", "High", "Ajeethkumar Ravichandran", "Deployed", "done", { duedate: iso(-6), comment: { total: 1 } }),
     ],
     webUrl: `${SITE}/issues?jql=assignee%20%3D%20currentUser()`,
     pageInfo: { hasNextPage: true },
@@ -56,19 +71,24 @@ L.push(at(6), "→ Bash: cd /workspace/atom-ui-spacerdb && gh pr list --state op
   "  https://atom-insurance.atlassian.net/browse/SPC-2474",
   "  https://github.com/atom-insurance/atom-ui-spacerdb/commit/9f3c2ab1e4d7c0b5a6f8e2d1c3b4a5f6e7d8c9b0");
 L.push(at(12), `→ mcp__atlassian__transitionJiraIssue: {"issueIdOrKey":"PT3-1924","transition":{"id":"71"}} ⟦#m2⟧`, at(13), `  ⟦#m2⟧ {"ok":true}`);
-L.push(at(15), [
-  "Both PRs are up and the issues they close are moved. SPC-2474 is in QA and waits on the reports column; PT3-1924 went to Deployed, and I opened a follow-up for the empty Reports column so it is not lost.",
-  "",
+const FENCE_HEAD = [
   "```jira",
   "title: Space hypercare · this week",
   "site: atom-insurance.atlassian.net",
   "sprint: Sprint 42 · ends Friday",
   "url: https://atom-insurance.atlassian.net/jira/software/c/projects/SPC/boards/12",
-  "SPC-2474 | BE - Reports are missing on Reporting Group | In QA | bug | high | Ajeethkumar Ravichandran",
-  "APE-921 | Configure API Gateway to generate a new token for incoming requests | To Do | story | medium | Vinny Chawla",
+];
+L.push(at(15), [
+  "Both PRs are up and the issues they close are moved. SPC-2474 is in QA and waits on the reports column; PT3-1924 went to Deployed, and I opened a follow-up for the empty Reports column so it is not lost.",
+  "",
+  ...FENCE_HEAD,
+  `SPC-2474 | BE - Reports are missing on Reporting Group | In QA | bug | high | Ajeethkumar Ravichandran | due: ${iso(2)} | #reports #space`,
+  "> The Reports column of a reporting group is empty for every member whose LOB differs from the group's: the join on LOB runs after the group filter, so member rows never carry their reports. Repro: Space › Reporting groups › Aviation, any member.",
+  "APE-921 | Configure API Gateway to generate a new token for incoming requests | To Do | story | medium | Vinny Chawla | #gateway",
   "PT3-1924 | Update the chaser logic - when there is no chaser history | In Review → Deployed | task | high | Akul Raina",
-  "SPC-2480 | Reporting group tile shows Space for Aviation members | Blocked | bug | highest | unassigned",
-  "+ SPC-2491 | Populate the Reports column for reporting groups | To Do | task | low | me",
+  `SPC-2480 | Reporting group tile shows Space for Aviation members | Blocked | bug | highest | unassigned | due: ${iso(-3)}`,
+  "> Blocked on the LOB mapping from MDM (MDM-118); the tile reads the group's LOB, not the member's.",
+  `+ SPC-2491 | Populate the Reports column for reporting groups | To Do | task | low | me | due: ${iso(9)}`,
   "```",
   "",
   "Related:",
@@ -81,6 +101,22 @@ L.push(at(15), [
   "",
   "Say the word and I will ping Vinny on APE-921.",
 ].join("\n"));
+if (has("live")) {
+  // A second turn re-emits the same titled list after the agent moved two issues and filed one.
+  L.push(at(20), "→ mcp__atlassian__transitionJiraIssue: {\"issueIdOrKey\":\"SPC-2474\",\"transition\":{\"id\":\"31\"}} ⟦#m3⟧", at(21), "  ⟦#m3⟧ {\"ok\":true}");
+  L.push(at(24), [
+    "QA signed SPC-2474 off, so it is Done; MDM delivered the LOB mapping and SPC-2480 is being worked on. The board as it stands now:",
+    "",
+    ...FENCE_HEAD,
+    `SPC-2474 | BE - Reports are missing on Reporting Group | In QA → Done | bug | high | Ajeethkumar Ravichandran | due: ${iso(2)} | #reports #space`,
+    "APE-921 | Configure API Gateway to generate a new token for incoming requests | To Do | story | medium | Vinny Chawla | #gateway",
+    "PT3-1924 | Update the chaser logic - when there is no chaser history | Deployed | task | high | Akul Raina",
+    `SPC-2480 | Reporting group tile shows Space for Aviation members | Blocked → In Progress | bug | highest | Ajeethkumar Ravichandran | due: ${iso(-3)}`,
+    `SPC-2491 | Populate the Reports column for reporting groups | To Do | task | low | me | due: ${iso(9)}`,
+    "+ SPC-2495 | Reports column: paginate past 200 members | To Do | task | medium | unassigned",
+    "```",
+  ].join("\n"));
+}
 L.push("⟦usage⟧ in=18210 out=1120 ctx=24400");
 const log = L.join("\n") + "\n";
 
@@ -122,23 +158,79 @@ if (await worked.count()) {
   await worked.click();
   await page.waitForTimeout(900);
 }
+await page.addStyleTag({ content: "[data-sonner-toaster]{display:none !important}" });
 const suffix = `${dark ? "-dark" : ""}-${W}`;
 const texts = async (sel) => (await page.locator(sel).allInnerTexts()).map((t) => t.replace(/\s+/g, " ").trim().slice(0, 110));
+const card = () => page.locator(".viz-card:has([data-jira])").first();
+const shotCard = async (name, pad = 60) => {
+  const box = await card().boundingBox();
+  if (!box) return;
+  await page.screenshot({ path: `.shots/out/viz-jira-${name}${suffix}.png`, clip: { x: Math.max(0, box.x - 24), y: Math.max(0, box.y - pad), width: Math.min(W, box.width + 48), height: box.height + pad + 60 } });
+};
 const report = {
   jiraCards: await page.locator("[data-jira]").evaluateAll((els) => els.map((e) => `${e.dataset.jira} rows`)),
   mcpJira: await page.locator("[data-mcp-jira]").evaluateAll((els) => els.map((e) => `${e.dataset.mcpJira} rows`)),
   issueRows: await texts("[data-jira] > li"),
+  dues: await page.locator("[data-jira] [data-due]").evaluateAll((els) => els.map((e) => `${e.dataset.due}: ${e.textContent}`)),
+  liveBadge: await texts("[data-live-badge]"),
+  liveCopies: await page.locator("[data-live-copy]").count(),
   linkRows: await texts("ul.divide-y > li > a[target=_blank]"),
   rawCode: await texts("main pre"),
 };
 console.log(JSON.stringify(report, null, 1));
 await page.screenshot({ path: `.shots/out/viz-jira${suffix}.png`, fullPage: true });
-if (hover) {
+if (has("live")) {
+  await card().scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  await shotCard("live");
+}
+if (has("hover")) {
   const row = page.locator("[data-jira] > li a").first();
   await row.hover();
   await page.waitForTimeout(250);
-  const box = await page.locator("[data-jira]").first().boundingBox();
-  if (box) await page.screenshot({ path: `.shots/out/viz-jira-hover${suffix}.png`, clip: { x: Math.max(0, box.x - 24), y: Math.max(0, box.y - 60), width: Math.min(W, box.width + 48), height: box.height + 120 } });
+  await shotCard("hover");
+}
+if (has("detail")) {
+  // The fence card's first row (the MCP panel has its own rows): click the row's ground.
+  const row = card().locator("[data-jira] > li > div").first();
+  await row.click({ position: { x: 40, y: 10 } });
+  await page.waitForTimeout(400);
+  console.log("detail:", JSON.stringify({ open: await card().locator("[data-jira] > li[data-open]").count(), text: await texts(".viz-card [data-jira-detail]") }));
+  await card().scrollIntoViewIfNeeded();
+  await shotCard("detail");
+  await row.click({ position: { x: 40, y: 10 } });
+  await page.waitForTimeout(300);
+}
+if (has("filter")) {
+  const tally = card().getByRole("button", { name: /in progress/ }).first();
+  await tally.click();
+  await page.waitForTimeout(500);
+  console.log("filter:", JSON.stringify({ filter: await card().locator("[data-jira-filter]").getAttribute("data-jira-filter"), rows: await texts(".viz-card [data-jira] > li") }));
+  await shotCard("filter");
+  await tally.click();
+  await page.waitForTimeout(300);
+}
+if (has("menu")) {
+  const trigger = card().locator('[data-jira-actions="SPC-2474"]');
+  await trigger.hover();
+  await trigger.click();
+  const menu = page.getByRole("menu");
+  await menu.waitFor({ timeout: 3000 });
+  await page.waitForTimeout(350);
+  console.log("menu:", JSON.stringify(await texts("[role=menu] [role=menuitem]")));
+  const box = await card().boundingBox();
+  const mbox = await menu.boundingBox();
+  if (box && mbox) {
+    const top = Math.max(0, box.y - 40);
+    const bottom = Math.max(box.y + box.height, mbox.y + mbox.height) + 24;
+    await page.screenshot({ path: `.shots/out/viz-jira-menu${suffix}.png`, clip: { x: Math.max(0, box.x - 24), y: top, width: Math.min(W, box.width + 48), height: bottom - top } });
+  }
+  // "Mark done" on an open issue; with --live SPC-2474 is done and the menu offers "Reopen".
+  await page.getByRole("menuitem", { name: /Mark done|Reopen/ }).first().click();
+  await page.waitForTimeout(400);
+  const composer = page.locator("textarea").first();
+  console.log("composer:", JSON.stringify(await composer.inputValue()));
+  await page.screenshot({ path: `.shots/out/viz-jira-composer${suffix}.png`, clip: { x: 0, y: Number(flag("h", 1500)) - 220, width: W, height: 220 } });
 }
 console.log("errors:", errors.slice(0, 3).join(" | ") || "none");
 await browser.close();

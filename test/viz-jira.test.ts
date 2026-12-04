@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { initials, jiraCategory, jiraFromPayload, jiraTally, parseJira } from "../web/src/lib/viz-jira.ts";
+import { adfText, agoLabel, dueLabel, initials, jiraCategory, jiraFromPayload, jiraTally, parseJira } from "../web/src/lib/viz-jira.ts";
+import { fenceIdentity } from "../web/src/lib/viz-identity.ts";
 import { parseLinks } from "../web/src/lib/viz-auto.ts";
 import { mcpPayload } from "../web/src/lib/mcp.ts";
 
@@ -121,4 +122,72 @@ test("links: atlassian browse urls are jira links with the key as ref, wiki page
       ["pr", "acme/web#310"],
     ]
   );
+});
+
+test("jira fence round two: due dates, labels, a > description, updated and points land on the issue", () => {
+  const set = parseJira(
+    [
+      "title: Hypercare",
+      "SPC-1 | Fix the tile | In Progress | bug | due: 2026-12-10 | #ui #reports | points: 3",
+      "> The tile reads Space for Aviation members because the LOB filter",
+      "> is applied after the group join.",
+      "SPC-2 | Second | To Do | 2026-12-01 | labels: backend, api | updated: 2026-12-03T10:00:00Z | reporter: Vinny",
+    ].join("\n")
+  );
+  assert.ok(set);
+  const [a, b] = set.issues;
+  assert.equal(a.due, "2026-12-10");
+  assert.deepEqual(a.labels, ["ui", "reports"]);
+  assert.deepEqual(a.extra, ["3 pts"]);
+  assert.equal(a.description, "The tile reads Space for Aviation members because the LOB filter is applied after the group join.");
+  assert.equal(b.due, "2026-12-01", "a bare date is the due date");
+  assert.deepEqual(b.labels, ["backend", "api"]);
+  assert.equal(b.updated, "2026-12-03T10:00:00Z");
+  assert.equal(b.reporter, "Vinny");
+  assert.equal(b.assignee, undefined, "none of those fields is mistaken for the assignee");
+  assert.equal(parseJira("> orphan line\nSPC-1 | x"), null, "a description before any issue is not a fence");
+});
+
+test("jira mcp round two: description (string or ADF), duedate, labels, reporter, comments", () => {
+  const adf = { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Reports are " }, { type: "text", text: "missing", marks: [{ type: "strong" }] }] }, { type: "paragraph", content: [{ type: "text", text: "Repro below." }] }] };
+  const set = jiraFromPayload({
+    issues: [
+      { key: "SPC-1", fields: { summary: "A", description: adf, duedate: "2026-12-10", labels: ["ui", ""], reporter: { displayName: "Vinny" }, comment: { total: 4 }, updated: "2026-12-04T10:54:01.366+0400" } },
+      { key: "SPC-2", fields: { summary: "B", description: "  plain  " } },
+    ],
+  });
+  assert.ok(set);
+  assert.equal(adfText(adf), "Reports are missing\nRepro below.");
+  assert.equal(set.issues[0].description, "Reports are missing\nRepro below.");
+  assert.equal(set.issues[0].due, "2026-12-10");
+  assert.deepEqual(set.issues[0].labels, ["ui"]);
+  assert.equal(set.issues[0].reporter, "Vinny");
+  assert.equal(set.issues[0].comments, 4);
+  assert.equal(set.issues[0].updated, "2026-12-04T10:54:01.366+0400");
+  assert.equal(set.issues[1].description, "plain");
+  assert.equal(set.issues[1].due, undefined);
+});
+
+test("jira dates: due labels by distance, done issues read 'was due', ago labels", () => {
+  const now = new Date(2026, 11, 4, 12, 0, 0);
+  assert.deepEqual(dueLabel("2026-12-01", false, now), { text: "3d overdue", state: "overdue" });
+  assert.deepEqual(dueLabel("2026-12-04", false, now), { text: "due today", state: "today" });
+  assert.deepEqual(dueLabel("2026-12-05", false, now), { text: "due tomorrow", state: "soon" });
+  assert.deepEqual(dueLabel("2026-12-10", false, now), { text: "due in 6d", state: "soon" });
+  assert.deepEqual(dueLabel("2026-12-20", false, now), { text: "due 20 Dec", state: "later" });
+  assert.deepEqual(dueLabel("2027-01-05", false, now), { text: "due 5 Jan 2027", state: "later" });
+  assert.deepEqual(dueLabel("2026-12-01", true, now), { text: "was due 1 Dec", state: "later" });
+  assert.deepEqual(dueLabel("2026-12-06", true, now), { text: "due 6 Dec", state: "later" }, "done ahead of its date is not 'was due'");
+  assert.equal(dueLabel("soon", false, now), undefined);
+  assert.equal(agoLabel("2026-12-04T11:58:40Z", new Date("2026-12-04T12:00:00Z")), "1m ago");
+  assert.equal(agoLabel("2026-12-04T08:00:00Z", new Date("2026-12-04T12:00:00Z")), "4h ago");
+  assert.equal(agoLabel("2026-12-03T08:00:00Z", new Date("2026-12-04T12:00:00Z")), "yesterday");
+  assert.equal(agoLabel("2026-11-30T08:00:00Z", new Date("2026-12-04T12:00:00Z")), "4d ago");
+  assert.equal(agoLabel("nope"), undefined);
+});
+
+test("jira live slot: a titled fence is named by its title line, so a re-emitted list updates in place", () => {
+  const f = (body: string) => ({ lang: "jira", meta: "", body, heading: undefined });
+  assert.equal(fenceIdentity(f("title: Hypercare · this week\nSPC-1 | x | To Do")), "jira|t:hypercare · this week");
+  assert.equal(fenceIdentity(f("SPC-1 | x | To Do")), null, "an untitled list never merges");
 });

@@ -49,7 +49,7 @@ away — the beautifier is presentation, never authority.
 | Bare fence that is exactly one JWT | Decoded header/payload (never verified), expiry chip |
 | Bare fence of `name 1.2.3 → 2.0.0` rows or an `npm outdated` table | Upgrade table, semver jump toned |
 | Bare fence of two or more links (bare, `[label](url)`, `label: url`) — or a markdown list of links | Link rows — a bare glyph for what it points at (PR / issue / commit / repo / docs / Jira issue / Confluence page), the `owner/repo#n` or `KEY-123` ref in mono, the kind as a faint word, the host at the end |
-| Atlassian MCP result (`searchJiraIssuesUsingJql`, `getJiraIssue`, a create/transition echo) in a tool panel | The Jira issue rows (below) on the panel's dark ground, raw JSON one fold away; "N issues" as the folded summary |
+| Atlassian MCP result (`searchJiraIssuesUsingJql`, `getJiraIssue`, a create/transition echo) in a tool panel | The Jira issue rows (below) on the panel's dark ground with the same ⋯ actions, detail and filters; the description (string or ADF), due date, labels, reporter and comment count come from the result's fields; raw JSON one fold away; "N issues" as the folded summary |
 | Bare fence of `A -> B` edges | Layered graph |
 | Bare fence of `key: value` lines (≥3) | Definition panel |
 | Bare fence of `label: 72%` / `34/50` lines | Progress bars |
@@ -147,12 +147,24 @@ away — the beautifier is presentation, never authority.
   field is the assignee when none was given, then a quiet extra. A leading `+` marks an issue the
   agent created ("new" chip). Optional header lines first: `title:` (the card's name), `site:
   x.atlassian.net` (links every key), `sprint:`, `project:`, `url:` (the board or filter: "Open in
-  Jira" in the header), `note:`. Rows: a bare type glyph, the key in mono, the summary, the priority
-  as a chevron, the assignee as an initials disc, the status chip toned by Jira's category (to do
-  grey · in progress blue · blocked amber · done green; the hue is the category, the word is the
-  status as written). Foot: the tally per category, created / moved counts, the sprint. A line that
+  Jira" in the header), `note:`. More per issue, all optional: `due: 2026-12-10` (or a bare date),
+  `#label` / `labels: a, b`, `updated:`, `reporter:`, `points:`, and a `> …` line under the issue as
+  its description (several join). Rows: a bare type glyph, the key in mono, the summary, the due
+  date when there is one ("due in 3d" muted; "due today" / "2d overdue" in the amber text ink), the
+  priority as a chevron, the assignee as an initials disc, the status chip toned by Jira's category
+  (to do grey · in progress blue · blocked amber · done green; the hue is the category, the word is
+  the status as written), and a ⋯ at the end (on hover, always on touch). The row's ground opens
+  its detail: the description, then reporter / assignee / updated / due / comments / labels on one
+  faint line. The ⋯ menu: Open in Jira, Details, Copy key, Copy link, then "Ask the agent to" Start
+  work / Mark done (Reopen when done) / Assign to me / Comment / Ask about it — each puts its
+  sentence in the composer (`asb:compose` window event, Thread.tsx) and never sends. Foot: the
+  tally per category (each a filter: click to see only that category, again for all), created /
+  moved counts, the sprint. A fence with a `title:` is a live slot (lib/viz-identity): the next
+  fence with the same title updates the rows in place (new keys slide in, a changed status
+  crossfades, the header gets "updated Ns ago"), and the later copy folds to one line. A line that
   does not start with an issue key, or 0 / 60+ issues → plain code. Parser `web/src/lib/viz-jira.ts`,
-  renderer `web/src/components/viz/JiraBlock.tsx`; fixture `node .shots/viz-jira.mjs [--dark] [--hover]`.
+  renderer `web/src/components/viz/JiraBlock.tsx`; fixture `node .shots/viz-jira.mjs [--dark]
+  [--hover] [--menu] [--detail] [--filter] [--live]`.
 
 #### Activity cards (something happening right now)
 
