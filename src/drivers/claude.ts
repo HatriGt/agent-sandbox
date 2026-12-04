@@ -33,6 +33,7 @@ import {
   RESULT_MAX_BYTES,
   RESULT_MAX_LINES,
   RESULT_MAX_LINE_CHARS,
+  RESULT_MAX_JSON_LINE_CHARS,
   SUMMARY_CLOSE,
   SUMMARY_MAX_BYTES,
   SUMMARY_OPEN,
@@ -231,7 +232,7 @@ export function streamFmtScript(): string {
     `process.stdin.on("data",d=>{buf+=d;let i;while((i=buf.indexOf("\\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);handle(line)}});` +
     `process.stdin.on("end",()=>{if(buf.trim())handle(buf)});` +
     `function txt(c){return Array.isArray(c)?c.map(b=>b&&b.type==="text"?b.text:"").join(""):(typeof c==="string"?c:"")}` +
-    `function clip(ls){const head=[];let bytes=0;for(const l0 of ls){if(head.length>=${RESULT_MAX_LINES})break;const l=l0.length>${RESULT_MAX_LINE_CHARS}?l0.slice(0,${RESULT_MAX_LINE_CHARS})+" …":l0;const b=Buffer.byteLength(l,"utf8")+3;if(head.length&&bytes+b>${RESULT_MAX_BYTES})break;bytes+=b;head.push(l)}` +
+    `function clip(ls){const head=[];let bytes=0;for(const l0 of ls){if(head.length>=${RESULT_MAX_LINES})break;const f=l0.trimStart()[0];const cap=(f==="{"||f==="[")?${RESULT_MAX_JSON_LINE_CHARS}:${RESULT_MAX_LINE_CHARS};const l=l0.length>cap?l0.slice(0,cap)+" …":l0;const b=Buffer.byteLength(l,"utf8")+3;if(head.length&&bytes+b>${RESULT_MAX_BYTES})break;bytes+=b;head.push(l)}` +
     `const cut=ls.length-head.length;if(cut>0)head.push("… "+cut+" more lines");return head}` +
     `function handle(line){line=line.trim();if(!line)return;let e;try{e=JSON.parse(line)}catch(_){w(df(line));return}` +
     `try{` +

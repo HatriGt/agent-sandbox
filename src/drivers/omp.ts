@@ -17,6 +17,7 @@ import {
   RESULT_MAX_BYTES,
   RESULT_MAX_LINES,
   RESULT_MAX_LINE_CHARS,
+  RESULT_MAX_JSON_LINE_CHARS,
   THINK_CLOSE,
   THINK_OPEN,
   USAGE_OPEN,
@@ -74,7 +75,7 @@ export function ompFmtScript(): string {
     `function oneLine(v){return df(String(v==null?"":v).replace(/\\s*\\n\\s*/g," ").trim().slice(0,200))}` +
     `function idTok(id){return id?" ${ID_OPEN}"+String(id).slice(-8)+"${ID_CLOSE}":""}` +
     `function txt(c){if(Array.isArray(c))return c.map(b=>b&&(b.type==="text"||b.type==="toolResult")?String(b.text||b.output||""):"").join("");return typeof c==="string"?c:""}` +
-    `function clip(ls){const head=[];let bytes=0;for(const l0 of ls){if(head.length>=${RESULT_MAX_LINES})break;const l=l0.length>${RESULT_MAX_LINE_CHARS}?l0.slice(0,${RESULT_MAX_LINE_CHARS})+" …":l0;const b=Buffer.byteLength(l,"utf8")+3;if(head.length&&bytes+b>${RESULT_MAX_BYTES})break;bytes+=b;head.push(l)}` +
+    `function clip(ls){const head=[];let bytes=0;for(const l0 of ls){if(head.length>=${RESULT_MAX_LINES})break;const f=l0.trimStart()[0];const cap=(f==="{"||f==="[")?${RESULT_MAX_JSON_LINE_CHARS}:${RESULT_MAX_LINE_CHARS};const l=l0.length>cap?l0.slice(0,cap)+" …":l0;const b=Buffer.byteLength(l,"utf8")+3;if(head.length&&bytes+b>${RESULT_MAX_BYTES})break;bytes+=b;head.push(l)}` +
     `const cut=ls.length-head.length;if(cut>0)head.push("… "+cut+" more lines");return head}` +
     `function toolArg(a){a=a||{};return String(a.command||a.cmd||a.path||a.file_path||a.filePath||a.pattern||a.query||a.url||a.description||"")}` +
     `function toolRow(b){const arg=oneLine(toolArg(b.arguments||b.args||b.input));st();w("→ "+String(b.name||b.toolName||"tool")+(arg?": "+arg:"")+idTok(b.id||b.toolCallId))}` +

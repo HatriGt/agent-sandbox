@@ -48,6 +48,13 @@ export const PARTIAL_RESET = "⟦…!⟧";
 export const RESULT_MAX_LINES = 400;
 export const RESULT_MAX_BYTES = 65536;
 export const RESULT_MAX_LINE_CHARS = 4000;
+/**
+ * A one-line JSON result (an MCP server's reply: a Jira issue, a page of rows) is one value, and
+ * a cut copy is not a smaller value but no value at all — the console's parsers (viz-jira, the
+ * table/kv views) fall back to a text blob the moment the brace does not close. A line that
+ * starts with `{` or `[` gets this larger cap, still under the 64KB result budget.
+ */
+export const RESULT_MAX_JSON_LINE_CHARS = 32768;
 
 /** Sentinels for extended-thinking and plan (TodoWrite) blocks in the log; the trace parser folds them. */
 export const THINK_OPEN = "⟦think⟧";

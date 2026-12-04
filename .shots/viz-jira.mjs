@@ -93,11 +93,11 @@ if (has("ticket")) {
       updated: new Date(Date.now() - 3 * 3_600_000).toISOString(),
       parent: { key: "SPC-2400", fields: { summary: "Reporting groups v2" } },
       attachment: [{ id: 1 }, { id: 2 }],
-      description: adf(
-        "The Reports column of a reporting group is empty for every member whose LOB differs from the group's. The join on LOB happens after the group filter, so the member rows never carry their reports.",
-        "Repro: open Space › Reporting groups › Aviation, pick any member whose LOB is Marine; the Reports column is blank although the member has four reports in the BP contact list.",
-        "Expected: the member's own reports, as on the BP contact list."
-      ),
+      // Rendered HTML, the way the rovo server sends it (headings, a list, a <figure> for media).
+      description:
+        '<h3 data-local-id="a1">Impact</h3><p data-local-id="a2">The Reports column of a reporting group is empty for every member whose LOB differs from the group&#039;s.  <br>The join on LOB happens after the group filter, so the member rows never carry their reports.</p>' +
+        '<h3 data-local-id="a3">Steps to reproduce</h3><ul data-local-id="a4"><li><p>Open Space › Reporting groups › Aviation.</p></li><li><p>Pick any member whose LOB is Marine.</p></li><li><p>The Reports column is blank although the member has four reports in the BP contact list.</p></li></ul>' +
+        '<figure data-type="media-single"><div data-type="media" data-alt="image-20261201-133503.png"></div></figure><p></p><p data-local-id="a5">Expected: the member&#039;s own reports, as on the BP contact list.</p>',
       subtasks: [sub("SPC-2475", "Move the LOB join before the group filter", "Done", "done", "Akul Raina"), sub("SPC-2476", "Regression test for mixed-LOB groups", "In Progress", "indeterminate", "Ajeethkumar Ravichandran"), sub("SPC-2477", "Backfill the Reports column for existing groups", "To Do", "new", null)],
       issuelinks: [
         { type: { name: "Blocks", inward: "is blocked by", outward: "blocks" }, outwardIssue: { key: "SPC-2480", fields: { summary: "Reporting group tile shows Space for Aviation members", status: { name: "Blocked", statusCategory: { key: "indeterminate" } }, issuetype: { name: "Bug" }, priority: { name: "Highest" } } } },
@@ -114,7 +114,7 @@ if (has("ticket")) {
       },
     },
   };
-  L.push(at(13.5), `→ mcp__atlassian__getJiraIssue: {"issueIdOrKey":"SPC-2474","fields":"*all"} ⟦#m4⟧`, at(14), `  ⟦#m4⟧ ${JSON.stringify(TICKET)}`);
+  L.push(at(13.5), `→ mcp__atlassian__getJiraIssue: {"issueIdOrKey":"SPC-2474","fields":"*all"} ⟦#m4⟧`, at(14), `  ⟦#m4⟧ ${JSON.stringify({ data: TICKET })}`);
 }
 const FENCE_HEAD = [
   "```jira",

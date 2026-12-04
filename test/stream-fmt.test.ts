@@ -328,3 +328,17 @@ test("the formatter's own sentinels survive defanging (real structure intact)", 
   const tool = events.find((e) => e.kind === "tool" && e.name === "Bash");
   assert.ok(tool && (tool as { failed?: boolean }).failed, "err mark still pairs with its tool");
 });
+
+test("a one-line JSON result keeps its value whole under the larger cap; a prose line still ends at 4000", () => {
+  const value = { data: { key: "SPC-2474", fields: { summary: "x", description: "d".repeat(9000), comment: { total: 1 } } } };
+  const json = JSON.stringify(value);
+  const log = runFormatter([toolUse("toolu_json0001", "mcp"), toolResult("toolu_json0001", json)]);
+  const { result } = firstResult(log);
+  assert.equal(result, json);
+  assert.deepEqual(JSON.parse(result), value);
+  const prose = "p".repeat(9000);
+  const log2 = runFormatter([toolUse("toolu_prose001", "cat"), toolResult("toolu_prose001", prose)]);
+  const r2 = firstResult(log2).result;
+  assert.equal(r2.length, 4000 + 2);
+  assert.ok(r2.endsWith(" …"));
+});

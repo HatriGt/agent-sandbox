@@ -7,7 +7,9 @@
 //   node .shots/live-jira.mjs --box=<name>    → shots of an existing thread only
 //   flags: --base=<url> (default the public console), --keep (no teardown), --one (no second turn),
 //          --twice (one turn with the fence twice: proves the in-place update; live slots never
-//          merge across an operator message), --mcp (ask the agent to search Jira through the
+//          merge across an operator message), --read (the operator's own ask, "get the details of
+//          the jira ticket SPC-2474": the MCP result draws the ticket on the panel, the reply the
+//          card), --mcp (ask the agent to search Jira through the
 //          Atlassian MCP instead of giving the data)
 import fs from "node:fs";
 import { chromium } from "file:///C:/Users/ak/AppData/Roaming/npm/node_modules/@playwright/mcp/node_modules/playwright/index.mjs";
@@ -84,7 +86,12 @@ const TICKET = [
   `comment: me (${iso(-1)}) — Fix is in PR #311. Regression test covers Aviation and Marine; Energy still to do.`,
   `comment: Vinny Chawla (${iso(0)}) — QA pass on Aviation and Marine. Leaving In QA until Energy is covered.`,
 ];
-const TASK = flags.includes("--ticket")
+const TASK = flags.includes("--read")
+  ? // The operator's own words (the run that first missed the ticket, 2026-12-04): the agent reads
+    // the issue through the Atlassian MCP and the console draws the result as the ticket on the
+    // panel; the prompt makes the reply a one-issue ```jira fence, the card.
+    "get the details of the jira ticket SPC-2474"
+  : flags.includes("--ticket")
   ? // One issue in full: the one-issue fence with the ticket lines → the ticket card.
     "Do not call any tool and do not query Jira. Reply with ONE short sentence saying here is SPC-2474 in full, then a " +
     "```jira fence whose lines are exactly these, verbatim, in this order (every line, including the '>' lines, the " +
@@ -123,7 +130,7 @@ if (!box) {
   log(r.status === 200 && box ? "PASS" : "FAIL", `delegate started (${Math.round((Date.now() - t0) / 1000)}s)`, JSON.stringify({ status: r.status, box, error: r.json?.error }));
   if (!box) process.exit(1);
   const v1 = await waitRun(box, t0, "run finished");
-  if (v1?.runState === "done" && !flags.includes("--one") && !flags.includes("--twice") && !flags.includes("--ticket")) {
+  if (v1?.runState === "done" && !flags.includes("--one") && !flags.includes("--twice") && !flags.includes("--ticket") && !flags.includes("--read")) {
     const t1 = Date.now();
     const r2 = await call("POST", "/resume.json", { session: box, message: TURN2 });
     log(r2.status === 200 ? "PASS" : "FAIL", "second turn sent", r2.status, (r2.text || "").slice(0, 100));
@@ -180,6 +187,16 @@ for (const dark of [false, true]) {
   await page.waitForTimeout(500);
   await page.screenshot({ path: `.shots/out/live-jira${sfx}.png` });
   log("saved", `.shots/out/live-jira${sfx}.png`);
+  // The MCP panel's ticket (the getJiraIssue result drawn on the dark ground).
+  const panel = page.locator("[data-mcp-jira]:has([data-jira-ticket])").first();
+  if (await panel.count()) {
+    await panel.scrollIntoViewIfNeeded();
+    await page.waitForTimeout(400);
+    log("panel ticket", JSON.stringify({ title: await texts("[data-mcp-jira] [data-jira-summary]"), facts: await texts("[data-mcp-jira] [data-jira-ticket] dl"), description: (await texts("[data-mcp-jira] [data-jira-ticket] [data-jira-description]"))[0] ?? null, comments: await page.locator("[data-mcp-jira] [data-jira-comments] > li").count() }));
+    const pb = await panel.boundingBox();
+    if (pb) await page.screenshot({ path: `.shots/out/live-jira-panel${sfx}.png`, clip: { x: Math.max(0, pb.x - 8), y: Math.max(0, pb.y - 8), width: Math.min(1280, pb.width + 16), height: Math.min(1400 - Math.max(0, pb.y - 8), pb.height + 16) } });
+    log("saved", `.shots/out/live-jira-panel${sfx}.png`);
+  }
   const ticket = page.locator(".viz-card:has([data-jira-ticket])").first();
   if (await ticket.count()) {
     log("ticket", JSON.stringify({ facts: await texts("[data-jira-ticket] dl"), rows: await texts("[data-jira-ticket] [data-jira] > li"), comments: await page.locator("[data-jira-ticket] [data-jira-comments] > li").count() }));

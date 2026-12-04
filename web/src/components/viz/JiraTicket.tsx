@@ -174,9 +174,11 @@ export function JiraTicket({ set, className }: { set: JiraSet; className?: strin
             <StatusChip issue={issue} />
           </span>
         </div>
-        <h3 className="text-foreground m-0 text-[15px] leading-snug font-medium text-balance" data-jira-summary>
-          {issue.summary}
-        </h3>
+        {issue.summary && (
+          <h3 className="text-foreground m-0 text-[15px] leading-snug font-medium text-balance" data-jira-summary>
+            {issue.summary}
+          </h3>
+        )}
       </div>
       {issue.description ? <Description text={issue.description} /> : <p className="text-faint m-0 px-4 pb-3 text-micro">No description.</p>}
       <Facts issue={issue} />

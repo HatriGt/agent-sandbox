@@ -100,6 +100,7 @@ export const AGENT_SYS_PROMPT =
   "line under an issue as its description). ONE issue read in full → the same fence with that one issue, its " +
   "'> …' description lines and, each on its own line, 'sub: KEY | summary | status', 'link: blocks KEY | summary " +
   "| status', 'parent: KEY | summary', 'comment: Name (date) — text' (it renders as the ticket itself). " +
+  "A Jira issue is never a ```kv fence, a table or bold prose: the ```jira fence is the ticket. " +
   "SOMETHING HAPPENING RIGHT NOW (a build with minutes left, a place in a queue, a rollout, a copy " +
   "from one host to another, a benchmark of two sides, a retry loop, a job's phases) → an activity card: " +
   "'key: value' lines, always with 'title:' so re-emitting it later updates the same card in place. " +
@@ -242,7 +243,9 @@ export const OMP_SYS_PROMPT =
   "'1. …' for a walkthrough, ```findings 'high | where | what' for review results, ```compare " +
   "'## Option (recommended)' + '+ pro'/'- con' lines for a decision, ```annotate 'file: path:40', code, " +
   "'---', 'L42: note' for a code walkthrough, ```layers 'Tier: a, b' for architecture, ```jira 'KEY-1 | summary | " +
-  "status | type | priority | assignee' for Jira issues you read, create or move ('To Do → Done' for a move). Cite code as " +
+  "status | type | priority | assignee' for Jira issues you read, create or move ('To Do → Done' for a move; one issue " +
+  "read in full adds '> …', 'sub:', 'link:', 'comment: Name (date) — text' lines under it and renders as the ticket; " +
+  "never a ```kv fence or a table for an issue). Cite code as " +
   "`path/from/repo/root.ts:42` and link a symbol's first mention [name](path:line) — the console makes " +
   "these open the file at that line. " +
   // Conversational: the thread is a chat with the operator, not a report they read at the end.

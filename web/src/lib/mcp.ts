@@ -198,6 +198,75 @@ function toTable(arr: Record<string, unknown>[]): Extract<McpResultView, { kind:
  * (`{"content":[{"type":"text","text":"…json…"}]}`) unwrapped. `undefined` when the text is not
  * JSON at all; `{ text }` when the envelope's inner text is prose rather than JSON.
  */
+/**
+ * A JSON value the log cut mid-way (the formatter's per-line cap ends a long line with " …"),
+ * closed again: the text is walked back to the last complete value, a dangling key or comma is
+ * dropped, and every open brace and bracket is closed. The cut fields are gone; the ones before
+ * the cut parse. Null when nothing parses.
+ */
+export function salvageJson(cut: string): unknown {
+  let s = cut.replace(/\s*(…|\.\.\.)\s*$/, "");
+  const stack: string[] = [];
+  const stackAt: string[][] = [];
+  let inStr = false;
+  let esc = false;
+  let lastGood = -1; // index after the last complete value
+  let goodStack: string[] = [];
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    stackAt[i] = stack.slice();
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') {
+        inStr = false;
+        lastGood = i + 1;
+        goodStack = stack.slice();
+      }
+      continue;
+    }
+    if (c === '"') inStr = true;
+    else if (c === "{" || c === "[") stack.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") {
+      stack.pop();
+      lastGood = i + 1;
+      goodStack = stack.slice();
+    } else if (/[0-9a-z]/i.test(c) && !/[0-9a-z.+-]/i.test(s[i + 1] ?? "")) {
+      // the end of a number / true / false / null
+      lastGood = i + 1;
+      goodStack = stack.slice();
+    }
+  }
+  if (lastGood < 0) return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let head = s.slice(0, lastGood);
+    // a value that ended as a key (`"comment":`) is a dangling key: drop back to the comma before it
+    const dangling = /,\s*"(?:[^"\\]|\\.)*"\s*:?\s*$/.exec(head);
+    if (dangling && /:\s*$/.test(head)) head = head.slice(0, dangling.index);
+    else if (/"\s*$/.test(head) && goodStack[goodStack.length - 1] === "}") {
+      // a bare string just inside an object is a key whose value was cut
+      const m = /,\s*"(?:[^"\\]|\\.)*"\s*$/.exec(head);
+      if (m) head = head.slice(0, m.index);
+      else {
+        const o = /\{\s*"(?:[^"\\]|\\.)*"\s*$/.exec(head);
+        if (o) head = head.slice(0, o.index + 1);
+      }
+    }
+    head = head.replace(/,\s*$/, "");
+    try {
+      return JSON.parse(head + goodStack.slice().reverse().join(""));
+    } catch {
+      // step back to the previous complete value and try again
+      const prev = head.lastIndexOf(",");
+      if (prev <= 0) return null;
+      s = head.slice(0, prev);
+      lastGood = s.length;
+      goodStack = stackAt[prev] ?? goodStack;
+    }
+  }
+  return null;
+}
+
 export function mcpPayload(raw: string | undefined): { value: unknown } | { text: string } | undefined {
   const text = (raw ?? "").trim();
   if (!text) return undefined;
@@ -205,7 +274,10 @@ export function mcpPayload(raw: string | undefined): { value: unknown } | { text
   try {
     v = JSON.parse(text);
   } catch {
-    return undefined;
+    if (!/^[[{]/.test(text) || !/(…|\.\.\.)$/.test(text)) return undefined;
+    const back = salvageJson(text);
+    if (back == null) return undefined;
+    v = back;
   }
   if (v && typeof v === "object" && !Array.isArray(v)) {
     const content = (v as Record<string, unknown>).content;

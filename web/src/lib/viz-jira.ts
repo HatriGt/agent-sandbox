@@ -396,8 +396,11 @@ function issueFromJson(v: unknown, site: string | undefined): JiraIssue | null {
   const key = str(o.key);
   if (!key || !JIRA_KEY_RE.test(key)) return null;
   const fields = obj(o.fields) ?? o;
-  const summary = str(fields.summary) ?? str(o.summary);
-  if (!summary) return null;
+  // A cut copy of a single issue (the log's per-line cap, see lib/mcp salvageJson) can lose
+  // the summary; the issue is still the issue when its fields object is there.
+  const summary =
+    str(fields.summary) ?? str(o.summary) ?? (obj(o.fields) ? "" : undefined);
+  if (summary === undefined) return null;
   const status = obj(fields.status);
   const catKey = str(obj(status?.statusCategory)?.key);
   const statusName = str(status?.name) ?? str(fields.status);
@@ -532,9 +535,52 @@ export function isTicket(set: JiraSet): boolean {
   );
 }
 
-/** The text of a description field: a string as is, an Atlassian Document (ADF) flattened to its paragraphs. */
+const HTML_TAG_RE = /<\/?[a-z][a-z0-9-]*(?:\s[^<>]*)?>/i;
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+const decodeEntities = (s: string): string =>
+  s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+    if (e[0] === "#") {
+      const code =
+        e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+    }
+    return ENTITIES[e.toLowerCase()] ?? m;
+  });
+
+/**
+ * Rendered HTML (the rovo server's `description` and comment bodies: `<h3>`, `<p>`, `<ul><li>`,
+ * `<br>`, `<figure>` media, `&#039;`) flattened to its lines, the same shape ADF flattens to.
+ */
+export function htmlText(html: string): string | undefined {
+  const text = html
+    .replace(/<(script|style|figure)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    // a list item is one line ("- text"); a heading sits on its paragraph; paragraphs and lists
+    // are blank-line apart
+    .replace(/<\/p>\s*(?=<\/li>)/gi, "")
+    .replace(/<li\b[^>]*>/gi, "- ")
+    .replace(/<\/(li|tr|h[1-6])\s*>/gi, "\n")
+    .replace(/<\/(p|div|blockquote|pre|table|ul|ol)\s*>/gi, "\n\n")
+    .replace(/<[^<>]+>/g, "");
+  const out = decodeEntities(text)
+    .replace(/[ \t ]+/g, " ")
+    .replace(/ *\n */g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return out || undefined;
+}
+
+/** The text of a description field: a string as is (HTML flattened), an Atlassian Document (ADF) flattened to its paragraphs. */
 export function adfText(v: unknown): string | undefined {
-  if (typeof v === "string") return v.trim() || undefined;
+  if (typeof v === "string") return HTML_TAG_RE.test(v) ? htmlText(v) : v.trim() || undefined;
   const o = obj(v);
   if (!o) return undefined;
   const out: string[] = [];
@@ -572,7 +618,12 @@ export function adfText(v: unknown): string | undefined {
  * `transitionJiraIssue` echoes). Never throws.
  */
 export function jiraFromPayload(payload: unknown): JiraSet | null {
-  const root = obj(payload);
+  // The Atlassian rovo server wraps every reply in `{ data: … }` (and a page in
+  // `{ data: { issues … } }`): the envelope is not the value.
+  const env = obj(payload);
+  if (env && env.data !== undefined && (obj(env.data) || Array.isArray(env.data)))
+    return jiraFromPayload(env.data);
+  const root = env;
   let list: unknown[] | null = null;
   let hasNext = false;
   let single = false;

@@ -178,6 +178,11 @@ away — the beautifier is presentation, never authority.
   again updates in place. The Atlassian MCP's `getJiraIssue` result (one issue with `fields`) draws
   the same ticket on the panel's dark ground: `subtasks[]`, `issuelinks[]` (inward/outward →
   relation), `comment.comments[]`, `parent`, `components[]`, `fixVersions[]`, `attachment[]`.
+  The rovo server's `{ data: … }` envelope is unwrapped; a description or comment body that is
+  rendered HTML (`<h3>`, `<p>`, `<ul><li>`, `<br>`, `<figure>` media, entities) flattens to the
+  same lines ADF does (`htmlText`). The log keeps a one-line JSON result up to 32KB
+  (`RESULT_MAX_JSON_LINE_CHARS`, a prose line still ends at 4000); a copy an older log cut with
+  " …" is closed again by `lib/mcp.ts` `salvageJson`, so the fields before the cut still draw.
   Parser `web/src/lib/viz-jira.ts`, renderers `web/src/components/viz/JiraBlock.tsx` and
   `JiraTicket.tsx`; fixture `node .shots/viz-jira.mjs [--dark] [--hover] [--menu] [--detail]
   [--filter] [--live] [--ticket]`.

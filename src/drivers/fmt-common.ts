@@ -15,6 +15,7 @@ import {
   RESULT_MAX_BYTES,
   RESULT_MAX_LINES,
   RESULT_MAX_LINE_CHARS,
+  RESULT_MAX_JSON_LINE_CHARS,
   THINK_CLOSE,
   THINK_OPEN,
   USAGE_OPEN,
@@ -32,7 +33,7 @@ export function fmtPrelude(): string {
     `function st(){w("${AT_MARK} "+Date.now())}` +
     `function oneLine(v){return df(String(v==null?"":v).replace(/\\s*\\n\\s*/g," ").trim().slice(0,200))}` +
     `function idTok(id){return id?" ${ID_OPEN}"+String(id).slice(-8)+"${ID_CLOSE}":""}` +
-    `function clip(ls){const head=[];let bytes=0;for(const l0 of ls){if(head.length>=${RESULT_MAX_LINES})break;const l=l0.length>${RESULT_MAX_LINE_CHARS}?l0.slice(0,${RESULT_MAX_LINE_CHARS})+" …":l0;const b=Buffer.byteLength(l,"utf8")+3;if(head.length&&bytes+b>${RESULT_MAX_BYTES})break;bytes+=b;head.push(l)}` +
+    `function clip(ls){const head=[];let bytes=0;for(const l0 of ls){if(head.length>=${RESULT_MAX_LINES})break;const f=l0.trimStart()[0];const cap=(f==="{"||f==="[")?${RESULT_MAX_JSON_LINE_CHARS}:${RESULT_MAX_LINE_CHARS};const l=l0.length>cap?l0.slice(0,cap)+" …":l0;const b=Buffer.byteLength(l,"utf8")+3;if(head.length&&bytes+b>${RESULT_MAX_BYTES})break;bytes+=b;head.push(l)}` +
     `const cut=ls.length-head.length;if(cut>0)head.push("… "+cut+" more lines");return head}` +
     `function toolRow(name,arg,id){const a=oneLine(arg);st();w("→ "+String(name||"tool")+(a?": "+a:"")+idTok(id))}` +
     `function result(id,body,isErr){const r=String(body==null?"":body).trim();const tok=id?"${ID_OPEN}"+String(id).slice(-8)+"${ID_CLOSE} ":"";if(r||tok)st();` +

@@ -290,3 +290,70 @@ test("jira ticket: a getJiraIssue result carries subtasks, links, comments, pare
   const one = jiraFromPayload({ issues: [{ key: "SPC-1", fields: { summary: "x", description: "d" } }] });
   assert.equal(one && isTicket(one), false);
 });
+
+test("jira mcp real shape: the rovo server's data envelope, an HTML description, a cut copy of the log line", () => {
+  const html =
+    '<h3 data-local-id="e1">Impact</h3><p data-local-id="e2">Reports are missing in the Reporting group tile.  <br>Users can see an Aviation member who is not on space.</p>' +
+    '<h3>Steps to reproduce</h3><ul><li><p>Open the Reporting group tile.</p></li><li><p>Check the Reports column.</p></li></ul>' +
+    '<figure data-type="media-single"><div data-type="media" data-alt="shot.png"></div></figure><p></p><p>The contact doesn&#039;t exist &amp; still shows.</p>';
+  const real = {
+    data: {
+      id: "41570",
+      key: "SPC-2474",
+      fields: {
+        summary: "BE - Reports are missing on Reporting Group",
+        priority: { name: "Medium", id: "3" },
+        labels: ["Spacehypercare"],
+        assignee: { accountId: "712020:c65b", displayName: "Ajeethkumar Ravichandran" },
+        status: { name: "Ready for Deployment", id: "10216", statusCategory: { key: "indeterminate", name: "In Progress" } },
+        reporter: { displayName: "Joshua AndersonThomas" },
+        issuetype: { id: "10014", name: "Bug", hierarchyLevel: 0 },
+        project: { id: "10070", key: "SPC", name: "Space - 3.0" },
+        watches: { watchCount: 2, isWatching: true },
+        created: "2026-12-01T17:34+0400",
+        updated: "2026-12-04T11:41+0400",
+        description: html,
+        duedate: "2026-12-04",
+        attachment: [{ id: "40566", filename: "image-20261201-133503.png", content: "https://jira-prod-eu-3-2.prod.atl-paas.net/rest/api/3/attachment/content/40566" }],
+        comment: { total: 2, comments: [{ author: { displayName: "Joshua AndersonThomas" }, created: "2026-12-04T10:00+0400", body: "<p>Tested both issues &amp; both work as expected.<br>Good to move the changes to prod.</p>" }] },
+      },
+    },
+  };
+  const set = jiraFromPayload(real);
+  assert.ok(set, "the data envelope is unwrapped");
+  assert.equal(set.single, true);
+  assert.equal(isTicket(set), true);
+  const t = set.issues[0];
+  assert.equal(t.key, "SPC-2474");
+  assert.equal(t.category, "doing");
+  assert.equal(t.type, "Bug");
+  assert.equal(t.due, "2026-12-04");
+  assert.equal(t.attachments, 1);
+  assert.equal(
+    t.description,
+    "Impact\nReports are missing in the Reporting group tile.\nUsers can see an Aviation member who is not on space.\n\nSteps to reproduce\n- Open the Reporting group tile.\n- Check the Reports column.\n\nThe contact doesn't exist & still shows."
+  );
+  assert.deepEqual(t.commentList?.map((c) => c.body), ["Tested both issues & both work as expected.\nGood to move the changes to prod."]);
+  // The search page comes in the same envelope.
+  const page = jiraFromPayload({ data: { issues: [{ key: "SPC-1", fields: { summary: "one", status: { name: "To Do" } } }], total: 1 } });
+  assert.equal(page?.issues.length, 1);
+  assert.equal(page && isTicket(page), false);
+  // A result line the log cut at its per-line cap (" …" at the end) still parses up to the cut:
+  // the fields before the cut are the ticket, the ones after it are gone.
+  const line = JSON.stringify(real);
+  const at = line.indexOf('"duedate"');
+  const cut = line.slice(0, at + 30) + " …";
+  const p = mcpPayload(cut);
+  assert.ok(p && "value" in p, "a cut JSON line is salvaged to a value");
+  const back = jiraFromPayload((p as { value: unknown }).value);
+  assert.ok(back && isTicket(back));
+  assert.equal(back.issues[0].summary, "BE - Reports are missing on Reporting Group");
+  assert.equal(back.issues[0].description?.startsWith("Impact"), true);
+  assert.equal(back.issues[0].attachments, undefined, "the attachment list after the cut is gone");
+  // Cut before the summary: the issue keeps its key and the fields it has.
+  const early = line.slice(0, line.indexOf('"summary"') + 10) + " …";
+  const p2 = mcpPayload(early);
+  const s2 = p2 && "value" in p2 ? jiraFromPayload(p2.value) : null;
+  assert.equal(s2?.issues[0].key, "SPC-2474");
+  assert.equal(s2?.issues[0].summary, "");
+});
