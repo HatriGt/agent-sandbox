@@ -94,6 +94,12 @@ function attr(meta: string, name: string): string | undefined {
   return m ? m[1] ?? m[2] ?? m[3] : undefined;
 }
 
+/** A ```jira fence with exactly one issue line is named by its key, so a ticket read again updates in place. */
+function jiraSingleKey(body: string): string | undefined {
+  const keys = body.match(/^\+?\s*[A-Z][A-Z0-9_]{1,9}-\d{1,7}(?=\s*[|:—–-]\s|\s)/gm) ?? [];
+  return keys.length === 1 ? keys[0].replace(/^\+?\s*/, "").trim() : undefined;
+}
+
 /** The name the agent gave a fence (meta id / title, chart title, heading above), if any. */
 export function fenceName(f: Pick<Fence, "lang" | "meta" | "body" | "heading">): { key: string; title: string } | null {
   const id = attr(f.meta, "id");
@@ -102,7 +108,7 @@ export function fenceName(f: Pick<Fence, "lang" | "meta" | "body" | "heading">):
   const chartTitle = f.lang === "chart" ? f.body.match(/"title"\s*:\s*"((?:[^"\\]|\\.)+)"/)?.[1] : undefined;
   // An activity card's `title:` line names it the way a chart's JSON title does; so does a Jira
   // list's, so a re-emitted board updates its rows in place.
-  const jiraTitle = f.lang === "jira" ? f.body.match(/^\s*title\s*:\s*(.+?)\s*$/im)?.[1] : undefined;
+  const jiraTitle = f.lang === "jira" ? (f.body.match(/^\s*title\s*:\s*(.+?)\s*$/im)?.[1] ?? jiraSingleKey(f.body)) : undefined;
   const name = metaTitle ?? chartTitle ?? activityTitle(f.lang, f.body) ?? jiraTitle ?? f.heading;
   if (!name) return null;
   const key = normalizeName(name);

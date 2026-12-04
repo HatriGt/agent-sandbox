@@ -162,9 +162,25 @@ away — the beautifier is presentation, never authority.
   moved counts, the sprint. A fence with a `title:` is a live slot (lib/viz-identity): the next
   fence with the same title updates the rows in place (new keys slide in, a changed status
   crossfades, the header gets "updated Ns ago"), and the later copy folds to one line. A line that
-  does not start with an issue key, or 0 / 60+ issues → plain code. Parser `web/src/lib/viz-jira.ts`,
-  renderer `web/src/components/viz/JiraBlock.tsx`; fixture `node .shots/viz-jira.mjs [--dark]
-  [--hover] [--menu] [--detail] [--filter] [--live]`.
+  does not start with an issue key, or 0 / 60+ issues → plain code. **One issue read in full** is
+  the ticket, not a one-row list (`viz/JiraTicket.tsx`): a fence with exactly one issue and any of
+  `> …` description lines, `sub: KEY | summary | status…` (a subtask), `link: blocks KEY | summary |
+  status…` (a linked issue; the words before the key are the relation), `parent: KEY | summary`,
+  `components: a, b`, `fix: 3.1.0`, `created:`, `resolution:`, `attachments: 2`, `comment: Name
+  (date) — text`. The card: one faint line (type · priority · project, the status chip at the end),
+  the summary as the title, the description as prose (folded past twelve lines), a borderless
+  key-value list of the recorded facts (assignee, reporter, due, sprint, labels, components, fix
+  version, parent, resolution, created, updated — nothing for an empty one), then subtasks and
+  linked issues as the same rows the board uses (relation faint before the key), then the comments
+  as rows (initials disc, author, when; the newest three, the earlier ones behind "N earlier"), and
+  a foot ("1 of 3 subtasks done · 2 linked issues · 2 attachments"). The header has Open in Jira and
+  the issue's ⋯ (the same menu as a row). A one-issue fence is named by its key, so a ticket read
+  again updates in place. The Atlassian MCP's `getJiraIssue` result (one issue with `fields`) draws
+  the same ticket on the panel's dark ground: `subtasks[]`, `issuelinks[]` (inward/outward →
+  relation), `comment.comments[]`, `parent`, `components[]`, `fixVersions[]`, `attachment[]`.
+  Parser `web/src/lib/viz-jira.ts`, renderers `web/src/components/viz/JiraBlock.tsx` and
+  `JiraTicket.tsx`; fixture `node .shots/viz-jira.mjs [--dark] [--hover] [--menu] [--detail]
+  [--filter] [--live] [--ticket]`.
 
 #### Activity cards (something happening right now)
 

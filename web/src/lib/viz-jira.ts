@@ -35,6 +35,32 @@ export interface JiraIssue {
   comments?: number;
   /** Fields the fence gave that nothing claims, kept in order. */
   extra: string[];
+  /* ── the ticket view (one issue read in full) ── */
+  /** How a linked issue relates to the one it is listed under ("blocks", "is blocked by"). */
+  relation?: string;
+  createdAt?: string;
+  resolution?: string;
+  components?: string[];
+  fixVersions?: string[];
+  sprint?: string;
+  parent?: JiraRef;
+  subtasks?: JiraIssue[];
+  links?: JiraIssue[];
+  commentList?: JiraComment[];
+  attachments?: number;
+}
+
+export interface JiraRef {
+  key: string;
+  summary?: string;
+  url?: string;
+}
+
+export interface JiraComment {
+  author: string;
+  /** ISO timestamp when the source has it. */
+  at?: string;
+  body: string;
 }
 
 export interface JiraSet {
@@ -47,19 +73,35 @@ export interface JiraSet {
   url?: string;
   note?: string;
   issues: JiraIssue[];
+  /** The source was one issue (a fence with one key, a getJiraIssue result), not a list. */
+  single?: boolean;
 }
 
 export const JIRA_KEY_RE = /^[A-Z][A-Z0-9_]{1,9}-\d{1,7}$/;
 
 const CATEGORY_WORDS: Array<[RegExp, JiraCategory]> = [
-  [/^(blocked|on hold|impeded|waiting(?: for| on)?.*|paused|stuck)$/i, "blocked"],
-  [/^(done|closed|resolved|deployed|released|complete|completed|shipped|merged|fixed|cancelled|canceled|won'?t (?:do|fix)|live)$/i, "done"],
-  [/^(in progress|in-progress|doing|started|active|in development|in dev|development|in review|review|reviewing|code review|in qa|qa|testing|in test|in testing|verifying|ready for qa|ready for review|ready to test|ready for test)$/i, "doing"],
-  [/^(to ?do|open|backlog|new|selected|selected for development|ready|ready for dev|triage|planned|not started|draft)$/i, "todo"],
+  [
+    /^(blocked|on hold|impeded|waiting(?: for| on)?.*|paused|stuck)$/i,
+    "blocked",
+  ],
+  [
+    /^(done|closed|resolved|deployed|released|complete|completed|shipped|merged|fixed|cancelled|canceled|won'?t (?:do|fix)|live)$/i,
+    "done",
+  ],
+  [
+    /^(in progress|in-progress|doing|started|active|in development|in dev|development|in review|review|reviewing|code review|in qa|qa|testing|in test|in testing|verifying|ready for qa|ready for review|ready to test|ready for test)$/i,
+    "doing",
+  ],
+  [
+    /^(to ?do|open|backlog|new|selected|selected for development|ready|ready for dev|triage|planned|not started|draft)$/i,
+    "todo",
+  ],
 ];
 
 /** The category a status word belongs to, or undefined for a status we do not know. */
-export function jiraCategory(status: string | undefined): JiraCategory | undefined {
+export function jiraCategory(
+  status: string | undefined,
+): JiraCategory | undefined {
   if (!status) return undefined;
   const s = status.trim();
   for (const [re, cat] of CATEGORY_WORDS) if (re.test(s)) return cat;
@@ -69,18 +111,37 @@ export function jiraCategory(status: string | undefined): JiraCategory | undefin
 /** Whether a field reads as a status word (known category) — used to place unlabelled fields. */
 const isStatus = (s: string) => jiraCategory(s) !== undefined;
 
-const TYPE_RE = /^(bug|story|task|epic|sub-?task|subtask|improvement|enhancement|incident|feature|spike|defect|change|request|service request|initiative|theme|idea)$/i;
-const PRIORITY_RE = /^(highest|high|medium|normal|low|lowest|critical|blocker|major|minor|trivial|urgent|p[0-4])$/i;
+const TYPE_RE =
+  /^(bug|story|task|epic|sub-?task|subtask|improvement|enhancement|incident|feature|spike|defect|change|request|service request|initiative|theme|idea)$/i;
+const PRIORITY_RE =
+  /^(highest|high|medium|normal|low|lowest|critical|blocker|major|minor|trivial|urgent|p[0-4])$/i;
 const TRANSITION_RE = /^(.{1,40}?)\s*(?:→|->|=>)\s*(.{1,40})$/;
-const HEADER_KEYS = new Set(["title", "site", "sprint", "project", "url", "note", "board", "filter", "epic"]);
+const HEADER_KEYS = new Set([
+  "title",
+  "site",
+  "sprint",
+  "project",
+  "url",
+  "note",
+  "board",
+  "filter",
+  "epic",
+]);
 const DATE_RE = /^(\d{4}-\d{2}-\d{2})(?:[T ].*)?$/;
 const MAX_ISSUES = 60;
 
 function splitFields(s: string): string[] {
-  return s.split("|").map((f) => f.trim()).filter(Boolean);
+  return s
+    .split("|")
+    .map((f) => f.trim())
+    .filter(Boolean);
 }
 
-function issueUrl(key: string, site: string | undefined, url: string | undefined): string | undefined {
+function issueUrl(
+  key: string,
+  site: string | undefined,
+  url: string | undefined,
+): string | undefined {
   if (url) return url;
   if (!site) return undefined;
   const host = site.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
@@ -101,7 +162,10 @@ function issueUrl(key: string, site: string | undefined, url: string | undefined
  * or 0 / 60+ issues → null.
  */
 export function parseJira(src: string): JiraSet | null {
-  const lines = src.split("\n").map((l) => l.trim()).filter(Boolean);
+  const lines = src
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
   if (lines.length === 0) return null;
   const set: JiraSet = { issues: [] };
   let inHeader = true;
@@ -122,67 +186,20 @@ export function parseJira(src: string): JiraSet | null {
       }
       inHeader = false;
     }
-    if (/^>\s?/.test(raw) && set.issues.length > 0) {
+    if (set.issues.length > 0) {
       const last = set.issues[set.issues.length - 1];
-      const text = raw.replace(/^>\s?/, "").trim();
-      if (text) last.description = last.description ? `${last.description} ${text}` : text;
-      continue;
-    }
-    const created = /^\+\s*/.test(line);
-    const body = line.replace(/^\+\s*/, "");
-    const m = body.match(/^([A-Z][A-Z0-9_]{1,9}-\d{1,7})(?:\s*[|:—–-]\s*|\s+)(.*)$/);
-    if (!m || !JIRA_KEY_RE.test(m[1])) return null;
-    const fields = splitFields(m[2]);
-    if (fields.length === 0) return null;
-    const issue: JiraIssue = { key: m[1], summary: fields[0], created: created || undefined, labels: [], extra: [] };
-    for (const f of fields.slice(1)) {
-      let t: RegExpMatchArray | null;
-      const lower = f.toLowerCase();
-      if ((t = f.match(/^(status|state)\s*:\s*(.+)$/i))) {
-        place(issue, t[2]);
-      } else if ((t = f.match(/^(assignee|owner|assigned to)\s*:\s*(.+)$/i))) {
-        issue.assignee = t[2].trim();
-      } else if ((t = f.match(/^(type|kind)\s*:\s*(.+)$/i))) {
-        issue.type = t[2].trim();
-      } else if ((t = f.match(/^priority\s*:\s*(.+)$/i))) {
-        issue.priority = t[1].trim();
-      } else if ((t = f.match(/^(due|due date|deadline)\s*:?\s*(\d{4}-\d{2}-\d{2})$/i))) {
-        issue.due = t[2];
-      } else if ((t = f.match(/^(updated|changed|modified)\s*:\s*(.+)$/i))) {
-        issue.updated = t[2].trim();
-      } else if ((t = f.match(/^(labels?|tags?)\s*:\s*(.+)$/i))) {
-        issue.labels.push(...t[2].split(/[,\s]+/).map((l) => l.replace(/^#/, "")).filter(Boolean));
-      } else if ((t = f.match(/^(reporter|reported by)\s*:\s*(.+)$/i))) {
-        issue.reporter = t[2].trim();
-      } else if ((t = f.match(/^(points|sp|estimate)\s*:\s*(.+)$/i))) {
-        issue.extra.push(`${t[2].trim()} pts`);
-      } else if ((t = f.match(DATE_RE)) && !issue.due) {
-        issue.due = t[1];
-      } else if (/^#[\w-]+(?:\s+#[\w-]+)*$/.test(f)) {
-        issue.labels.push(...f.split(/\s+/).map((l) => l.slice(1)));
-      } else if (/^https?:\/\/\S+$/.test(f)) {
-        issue.url = f;
-      } else if ((t = f.match(TRANSITION_RE)) && (isStatus(t[2]) || isStatus(t[1]))) {
-        issue.from = t[1].trim();
-        issue.status = t[2].trim();
-        issue.category = jiraCategory(issue.status);
-      } else if (!issue.status && isStatus(f)) {
-        place(issue, f);
-      } else if (!issue.type && TYPE_RE.test(lower)) {
-        issue.type = f;
-      } else if (!issue.priority && PRIORITY_RE.test(lower)) {
-        issue.priority = f;
-      } else if (f.startsWith("@")) {
-        issue.assignee = f.slice(1).trim();
-      } else if (lower === "unassigned") {
-        issue.assignee = undefined;
-      } else if (!issue.assignee && f.length <= 40 && !/\s{2,}/.test(f)) {
-        issue.assignee = f;
-      } else {
-        issue.extra.push(f);
+      if (/^>\s?/.test(raw)) {
+        const text = raw.replace(/^>\s?/, "").trim();
+        if (text)
+          last.description = last.description
+            ? `${last.description} ${text}`
+            : text;
+        continue;
       }
+      if (ticketLine(last, line, set.site)) continue;
     }
-    issue.url = issueUrl(issue.key, set.site, issue.url);
+    const issue = issueLine(line, set.site);
+    if (!issue) return null;
     set.issues.push(issue);
   }
   if (set.issues.length === 0 || set.issues.length > MAX_ISSUES) return null;
@@ -190,7 +207,162 @@ export function parseJira(src: string): JiraSet | null {
     const projects = new Set(set.issues.map((i) => i.key.replace(/-\d+$/, "")));
     if (projects.size === 1) set.project = [...projects][0];
   }
+  if (set.issues.length === 1) set.single = true;
   return set;
+}
+
+/** One field after the summary, placed by what it looks like. */
+function placeField(issue: JiraIssue, f: string) {
+  let t: RegExpMatchArray | null;
+  const lower = f.toLowerCase();
+  if ((t = f.match(/^(status|state)\s*:\s*(.+)$/i))) {
+    place(issue, t[2]);
+  } else if ((t = f.match(/^(assignee|owner|assigned to)\s*:\s*(.+)$/i))) {
+    issue.assignee = t[2].trim();
+  } else if ((t = f.match(/^(type|kind)\s*:\s*(.+)$/i))) {
+    issue.type = t[2].trim();
+  } else if ((t = f.match(/^priority\s*:\s*(.+)$/i))) {
+    issue.priority = t[1].trim();
+  } else if (
+    (t = f.match(/^(due|due date|deadline)\s*:?\s*(\d{4}-\d{2}-\d{2})$/i))
+  ) {
+    issue.due = t[2];
+  } else if ((t = f.match(/^(updated|changed|modified)\s*:\s*(.+)$/i))) {
+    issue.updated = t[2].trim();
+  } else if ((t = f.match(/^(labels?|tags?)\s*:\s*(.+)$/i))) {
+    issue.labels.push(
+      ...t[2]
+        .split(/[,\s]+/)
+        .map((l) => l.replace(/^#/, ""))
+        .filter(Boolean),
+    );
+  } else if ((t = f.match(/^(reporter|reported by)\s*:\s*(.+)$/i))) {
+    issue.reporter = t[2].trim();
+  } else if ((t = f.match(/^(points|sp|estimate)\s*:\s*(.+)$/i))) {
+    issue.extra.push(`${t[2].trim()} pts`);
+  } else if ((t = f.match(DATE_RE)) && !issue.due) {
+    issue.due = t[1];
+  } else if (/^#[\w-]+(?:\s+#[\w-]+)*$/.test(f)) {
+    issue.labels.push(...f.split(/\s+/).map((l) => l.slice(1)));
+  } else if (/^https?:\/\/\S+$/.test(f)) {
+    issue.url = f;
+  } else if (
+    (t = f.match(TRANSITION_RE)) &&
+    (isStatus(t[2]) || isStatus(t[1]))
+  ) {
+    issue.from = t[1].trim();
+    issue.status = t[2].trim();
+    issue.category = jiraCategory(issue.status);
+  } else if (!issue.status && isStatus(f)) {
+    place(issue, f);
+  } else if (!issue.type && TYPE_RE.test(lower)) {
+    issue.type = f;
+  } else if (!issue.priority && PRIORITY_RE.test(lower)) {
+    issue.priority = f;
+  } else if (f.startsWith("@")) {
+    issue.assignee = f.slice(1).trim();
+  } else if (lower === "unassigned") {
+    issue.assignee = undefined;
+  } else if (!issue.assignee && f.length <= 40 && !/\s{2,}/.test(f)) {
+    issue.assignee = f;
+  } else {
+    issue.extra.push(f);
+  }
+}
+
+const SUB_RE = /^(?:sub(?:-?tasks?)?|child(?:ren)?)\s*:\s*(.+)$/i;
+const LINK_RE = /^(?:links?|linked|relates?)\s*:\s*(.+)$/i;
+const COMMENT_RE =
+  /^comments?\s*:\s*(.+?)\s*(?:\((\d{4}-\d{2}-\d{2}[^)]*)\))?\s*(?:—|–|::|:|-)\s+(.+)$/i;
+const PARENT_RE = /^(?:parent|epic)\s*:\s*(.+)$/i;
+
+/** A line under an issue that fills in the ticket: `sub:`, `link:`, `comment:`, `parent:`, `components:`, `fix:`, `created:`, `attachments:`. */
+function ticketLine(
+  issue: JiraIssue,
+  line: string,
+  site: string | undefined,
+): boolean {
+  let m: RegExpMatchArray | null;
+  if ((m = line.match(SUB_RE))) {
+    const sub = issueLine(m[1], site);
+    if (!sub) return false;
+    (issue.subtasks ??= []).push(sub);
+    return true;
+  }
+  if ((m = line.match(LINK_RE))) {
+    // `link: blocks SPC-2480 | summary | status` — the words before the key are the relation.
+    const r = m[1].match(/^(.*?)\s*\b([A-Z][A-Z0-9_]{1,9}-\d{1,7})\b(.*)$/);
+    if (!r) return false;
+    const linked = issueLine(`${r[2]}${r[3]}`, site);
+    if (!linked) return false;
+    linked.relation = r[1].trim() || "relates to";
+    (issue.links ??= []).push(linked);
+    return true;
+  }
+  if ((m = line.match(COMMENT_RE))) {
+    (issue.commentList ??= []).push({
+      author: m[1].trim(),
+      at: m[2]?.trim(),
+      body: m[3].trim(),
+    });
+    issue.comments = issue.commentList.length;
+    return true;
+  }
+  if ((m = line.match(PARENT_RE))) {
+    const r = m[1].match(
+      /^([A-Z][A-Z0-9_]{1,9}-\d{1,7})(?:\s*[|:—–-]\s*(.+))?$/,
+    );
+    if (!r) return false;
+    issue.parent = {
+      key: r[1],
+      summary: r[2]?.trim(),
+      url: issueUrl(r[1], site, undefined),
+    };
+    return true;
+  }
+  if ((m = line.match(/^components?\s*:\s*(.+)$/i))) {
+    issue.components = m[1].split(/\s*,\s*/).filter(Boolean);
+    return true;
+  }
+  if ((m = line.match(/^(?:fix(?: ?versions?)?|versions?)\s*:\s*(.+)$/i))) {
+    issue.fixVersions = m[1].split(/\s*,\s*/).filter(Boolean);
+    return true;
+  }
+  if ((m = line.match(/^created\s*:\s*(.+)$/i))) {
+    issue.createdAt = m[1].trim();
+    return true;
+  }
+  if ((m = line.match(/^resolution\s*:\s*(.+)$/i))) {
+    issue.resolution = m[1].trim();
+    return true;
+  }
+  if ((m = line.match(/^attachments?\s*:\s*(\d+)$/i))) {
+    issue.attachments = Number(m[1]);
+    return true;
+  }
+  return false;
+}
+
+/** `KEY-1 | summary | fields…` → an issue, or null; the body of every issue line and sub-line. */
+function issueLine(text: string, site: string | undefined): JiraIssue | null {
+  const created = /^\+\s*/.test(text);
+  const body = text.replace(/^\+\s*/, "");
+  const m = body.match(
+    /^([A-Z][A-Z0-9_]{1,9}-\d{1,7})(?:\s*[|:—–-]\s*|\s+)(.*)$/,
+  );
+  if (!m || !JIRA_KEY_RE.test(m[1])) return null;
+  const fields = splitFields(m[2]);
+  if (fields.length === 0) return null;
+  const issue: JiraIssue = {
+    key: m[1],
+    summary: fields[0],
+    created: created || undefined,
+    labels: [],
+    extra: [],
+  };
+  for (const f of fields.slice(1)) placeField(issue, f);
+  issue.url = issueUrl(issue.key, site, issue.url);
+  return issue;
 }
 
 function place(issue: JiraIssue, status: string) {
@@ -205,10 +377,17 @@ function place(issue: JiraIssue, status: string) {
 /* ───────────────────────────── MCP results ───────────────────────────── */
 
 type Obj = Record<string, unknown>;
-const obj = (v: unknown): Obj | null => (v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : null);
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+const obj = (v: unknown): Obj | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : null;
+const str = (v: unknown): string | undefined =>
+  typeof v === "string" && v.trim() ? v : undefined;
 
-const MCP_CATEGORY: Record<string, JiraCategory> = { new: "todo", indeterminate: "doing", done: "done", undefined: "todo" };
+const MCP_CATEGORY: Record<string, JiraCategory> = {
+  new: "todo",
+  indeterminate: "doing",
+  done: "done",
+  undefined: "todo",
+};
 
 /** One Jira REST / MCP issue object → our row, or null when it is not one. */
 function issueFromJson(v: unknown, site: string | undefined): JiraIssue | null {
@@ -233,9 +412,79 @@ function issueFromJson(v: unknown, site: string | undefined): JiraIssue | null {
     }
   }
   const webUrl = str(o.webUrl) ?? str(o.url);
-  const labels = Array.isArray(fields.labels) ? fields.labels.filter((l): l is string => typeof l === "string" && l.trim() !== "") : [];
+  const labels = Array.isArray(fields.labels)
+    ? fields.labels.filter(
+        (l): l is string => typeof l === "string" && l.trim() !== "",
+      )
+    : [];
   const comment = obj(fields.comment);
   const description = adfText(fields.description ?? o.description);
+  const names = (v: unknown): string[] | undefined => {
+    if (!Array.isArray(v)) return undefined;
+    const out = v
+      .map((x) => (typeof x === "string" ? x : str(obj(x)?.name)))
+      .filter((x): x is string => !!x);
+    return out.length ? out : undefined;
+  };
+  const refOf = (v: unknown): JiraRef | undefined => {
+    const r = obj(v);
+    const k = str(r?.key);
+    if (!r || !k || !JIRA_KEY_RE.test(k)) return undefined;
+    return {
+      key: k,
+      summary: str(obj(r.fields)?.summary) ?? str(r.summary),
+      url: issueUrl(k, host, str(r.webUrl)),
+    };
+  };
+  const subtasks = Array.isArray(fields.subtasks)
+    ? fields.subtasks
+        .map((v) => issueFromJson(v, host))
+        .filter((x): x is JiraIssue => !!x)
+    : [];
+  const links: JiraIssue[] = [];
+  if (Array.isArray(fields.issuelinks)) {
+    for (const v of fields.issuelinks) {
+      const l = obj(v);
+      if (!l) continue;
+      const type = obj(l.type);
+      const out = l.outwardIssue !== undefined;
+      const target = issueFromJson(out ? l.outwardIssue : l.inwardIssue, host);
+      if (!target) continue;
+      target.relation =
+        (out ? str(type?.outward) : str(type?.inward)) ??
+        str(type?.name) ??
+        "relates to";
+      links.push(target);
+    }
+  }
+  const commentsRaw = Array.isArray(comment?.comments)
+    ? comment!.comments
+    : Array.isArray(o.comments)
+      ? o.comments
+      : undefined;
+  const commentList = commentsRaw
+    ?.map((v): JiraComment | null => {
+      const c = obj(v);
+      if (!c) return null;
+      const body = adfText(c.body);
+      const author = str(obj(c.author)?.displayName) ?? str(c.author);
+      return body && author
+        ? { author, at: str(c.created) ?? str(c.updated), body }
+        : null;
+    })
+    .filter((c): c is JiraComment => !!c);
+  const sprintRaw = fields.sprint ?? fields.activeSprint;
+  const sprint =
+    str(sprintRaw) ??
+    str(obj(sprintRaw)?.name) ??
+    (Array.isArray(sprintRaw)
+      ? str(obj(sprintRaw[sprintRaw.length - 1])?.name)
+      : undefined);
+  const attachments = Array.isArray(fields.attachment)
+    ? fields.attachment.length
+    : typeof fields.attachments === "number"
+      ? fields.attachments
+      : undefined;
   return {
     key,
     summary,
@@ -246,13 +495,41 @@ function issueFromJson(v: unknown, site: string | undefined): JiraIssue | null {
     assignee: str(obj(fields.assignee)?.displayName) ?? str(fields.assignee),
     reporter: str(obj(fields.reporter)?.displayName) ?? str(fields.reporter),
     url: issueUrl(key, host, webUrl),
-    due: str(fields.duedate)?.match(DATE_RE)?.[1] ?? str(fields.dueDate)?.match(DATE_RE)?.[1],
+    due:
+      str(fields.duedate)?.match(DATE_RE)?.[1] ??
+      str(fields.dueDate)?.match(DATE_RE)?.[1],
     updated: str(fields.updated) ?? str(o.updated),
     labels,
     description: description ? description.slice(0, 1200) : undefined,
-    comments: typeof comment?.total === "number" ? comment.total : undefined,
+    comments:
+      typeof comment?.total === "number" ? comment.total : commentList?.length,
     extra: [],
+    createdAt: str(fields.created),
+    resolution: str(obj(fields.resolution)?.name) ?? str(fields.resolution),
+    components: names(fields.components),
+    fixVersions: names(fields.fixVersions),
+    sprint,
+    parent: refOf(fields.parent),
+    subtasks: subtasks.length ? subtasks : undefined,
+    links: links.length ? links : undefined,
+    commentList: commentList?.length ? commentList : undefined,
+    attachments,
   };
+}
+
+/** One issue read in full (a description, comments, subtasks, links or a parent): the ticket view, not a one-row list. */
+export function isTicket(set: JiraSet): boolean {
+  if (!set.single || set.issues.length !== 1) return false;
+  const i = set.issues[0];
+  return !!(
+    i.description ||
+    i.commentList?.length ||
+    i.subtasks?.length ||
+    i.links?.length ||
+    i.parent ||
+    i.components?.length ||
+    i.fixVersions?.length
+  );
 }
 
 /** The text of a description field: a string as is, an Atlassian Document (ADF) flattened to its paragraphs. */
@@ -272,10 +549,19 @@ export function adfText(v: unknown): string | undefined {
     if (typeof node.text === "string") out.push(node.text);
     if (node.type === "hardBreak") out.push("\n");
     walk(node.content, depth + 1);
-    if (/^(paragraph|heading|listItem|codeBlock|blockquote|tableRow)$/.test(String(node.type))) out.push("\n");
+    if (
+      /^(paragraph|heading|listItem|codeBlock|blockquote|tableRow)$/.test(
+        String(node.type),
+      )
+    )
+      out.push("\n");
   };
   walk(o, 0);
-  const text = out.join("").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  const text = out
+    .join("")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return text || undefined;
 }
 
@@ -289,6 +575,7 @@ export function jiraFromPayload(payload: unknown): JiraSet | null {
   const root = obj(payload);
   let list: unknown[] | null = null;
   let hasNext = false;
+  let single = false;
   let total: number | undefined;
   let url: string | undefined;
   if (Array.isArray(payload)) list = payload;
@@ -300,10 +587,17 @@ export function jiraFromPayload(payload: unknown): JiraSet | null {
       hasNext = obj(obj(issues)!.pageInfo)?.hasNextPage === true;
     }
     if (typeof root.total === "number") total = root.total;
-    if (typeof root.approximateCount === "number") total = root.approximateCount;
+    if (typeof root.approximateCount === "number")
+      total = root.approximateCount;
     url = str(root.webUrl);
-    if (!list && str(root.key) && (obj(root.fields) || str(root.summary))) list = [root];
-    if (!list && obj(root.issue)) list = [root.issue];
+    if (!list && str(root.key) && (obj(root.fields) || str(root.summary))) {
+      list = [root];
+      single = true;
+    }
+    if (!list && obj(root.issue)) {
+      list = [root.issue];
+      single = true;
+    }
   }
   if (!list || list.length === 0 || list.length > MAX_ISSUES) return null;
   const issues: JiraIssue[] = [];
@@ -313,27 +607,56 @@ export function jiraFromPayload(payload: unknown): JiraSet | null {
     issues.push(i);
   }
   const projects = new Set(issues.map((i) => i.key.replace(/-\d+$/, "")));
-  const set: JiraSet = { issues, url, project: projects.size === 1 ? [...projects][0] : undefined };
-  if (hasNext || (total !== undefined && total > issues.length)) set.note = total !== undefined ? `${issues.length} of ${total} — more on the next page` : "more on the next page";
+  const set: JiraSet = {
+    issues,
+    url,
+    project: projects.size === 1 ? [...projects][0] : undefined,
+    single: single || undefined,
+  };
+  if (hasNext || (total !== undefined && total > issues.length))
+    set.note =
+      total !== undefined
+        ? `${issues.length} of ${total} — more on the next page`
+        : "more on the next page";
   return set;
 }
 
 /** Tally per category, in board order; statuses nobody knows count as "other". */
-export function jiraTally(issues: JiraIssue[]): Array<{ category: JiraCategory | "other"; n: number }> {
-  const order: Array<JiraCategory | "other"> = ["todo", "doing", "blocked", "done", "other"];
+export function jiraTally(
+  issues: JiraIssue[],
+): Array<{ category: JiraCategory | "other"; n: number }> {
+  const order: Array<JiraCategory | "other"> = [
+    "todo",
+    "doing",
+    "blocked",
+    "done",
+    "other",
+  ];
   const counts = new Map<JiraCategory | "other", number>();
   for (const i of issues) {
     const c = i.category ?? "other";
     counts.set(c, (counts.get(c) ?? 0) + 1);
   }
-  return order.filter((c) => counts.has(c)).map((c) => ({ category: c, n: counts.get(c)! }));
+  return order
+    .filter((c) => counts.has(c))
+    .map((c) => ({ category: c, n: counts.get(c)! }));
 }
 
-export const CATEGORY_WORD: Record<JiraCategory | "other", string> = { todo: "to do", doing: "in progress", blocked: "blocked", done: "done", other: "other" };
+export const CATEGORY_WORD: Record<JiraCategory | "other", string> = {
+  todo: "to do",
+  doing: "in progress",
+  blocked: "blocked",
+  done: "done",
+  other: "other",
+};
 
 /** Two letters for an avatar disc: "Ajeethkumar Ravichandran" → "AR", "me" → "ME". */
 export function initials(name: string): string {
-  const parts = name.replace(/[()@]/g, " ").trim().split(/[\s._-]+/).filter(Boolean);
+  const parts = name
+    .replace(/[()@]/g, " ")
+    .trim()
+    .split(/[\s._-]+/)
+    .filter(Boolean);
   if (parts.length === 0) return "?";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
@@ -353,10 +676,18 @@ export function daysUntil(iso: string, now = new Date()): number | undefined {
 }
 
 /** "due today", "2d overdue", "due in 5d", "due 10 Dec" — and how pressing it is. */
-export function dueLabel(iso: string, done: boolean, now = new Date()): { text: string; state: DueState } | undefined {
+export function dueLabel(
+  iso: string,
+  done: boolean,
+  now = new Date(),
+): { text: string; state: DueState } | undefined {
   const d = daysUntil(iso, now);
   if (d === undefined) return undefined;
-  if (done) return { text: `${d < 0 ? "was due" : "due"} ${shortDate(iso, now)}`, state: "later" };
+  if (done)
+    return {
+      text: `${d < 0 ? "was due" : "due"} ${shortDate(iso, now)}`,
+      state: "later",
+    };
   if (d < 0) return { text: `${-d}d overdue`, state: "overdue" };
   if (d === 0) return { text: "due today", state: "today" };
   if (d === 1) return { text: "due tomorrow", state: "soon" };

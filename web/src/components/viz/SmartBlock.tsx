@@ -49,8 +49,9 @@ import type { AutoBlock } from "@/lib/viz-auto-types";
 import { CommandBlock, ComparisonBlock, CronBlock, EnvBlock, FileListBlock, IniBlock, JwtBlock, LinksBlock, StackTraceBlock, UrlBlock } from "./AutoBlocks";
 import { ACTIVITY_LANGS, parseActivity } from "@/lib/viz-activity";
 import { ActivityBlock } from "./ActivityBlocks";
-import { parseJira } from "@/lib/viz-jira";
+import { isTicket, parseJira } from "@/lib/viz-jira";
 import { JiraBlock } from "./JiraBlock";
+import { JiraTicketBlock } from "./JiraTicket";
 
 /**
  * The output-visualizer router (docs/output-visualizers.md). Given a fenced block's language and
@@ -138,7 +139,7 @@ export function smartBlock(language: string, code: string, { open = false }: { o
     }
     case "jira": {
       const set = parseJira(src);
-      el = set && <JiraBlock set={set} source={src} />;
+      el = set && (isTicket(set) ? <JiraTicketBlock set={set} source={src} /> : <JiraBlock set={set} source={src} />);
       break;
     }
     case "score": {

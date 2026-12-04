@@ -2,8 +2,9 @@ import * as React from "react";
 import { AlertTriangle, Check, Zap } from "lucide-react";
 import { analyzeResult, mcpPayload, mcpSummary, serverHue, type McpCall, type McpResultView } from "@/lib/mcp";
 import type { TraceEvent } from "@/lib/trace";
-import { jiraFromPayload, type JiraSet } from "@/lib/viz-jira";
+import { isTicket, jiraFromPayload, type JiraSet } from "@/lib/viz-jira";
 import { JiraList } from "@/components/viz/JiraBlock";
+import { JiraTicket } from "@/components/viz/JiraTicket";
 import { PanelFold, TraceOutput } from "./TraceOutput";
 import { cn } from "@/lib/utils";
 
@@ -117,7 +118,7 @@ export function McpItem({ event, call, live, asText }: { event: ToolEvent; call:
         {jira && hasOutput && (
           // `dark` re-scopes the ink tokens: the panel's ground is the dark terminal in both schemes.
           <div className={cn("dark text-foreground", event.arg && "border-t border-white/8")} data-mcp-jira={jira.issues.length}>
-            <JiraList set={jira} />
+            {isTicket(jira) ? <JiraTicket set={jira} /> : <JiraList set={jira} />}
           </div>
         )}
         {hasOutput && open && (

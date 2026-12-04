@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adfText, agoLabel, dueLabel, initials, jiraCategory, jiraFromPayload, jiraTally, parseJira } from "../web/src/lib/viz-jira.ts";
+import { adfText, agoLabel, dueLabel, initials, isTicket, jiraCategory, jiraFromPayload, jiraTally, parseJira } from "../web/src/lib/viz-jira.ts";
 import { fenceIdentity } from "../web/src/lib/viz-identity.ts";
 import { parseLinks } from "../web/src/lib/viz-auto.ts";
 import { mcpPayload } from "../web/src/lib/mcp.ts";
@@ -189,5 +189,104 @@ test("jira dates: due labels by distance, done issues read 'was due', ago labels
 test("jira live slot: a titled fence is named by its title line, so a re-emitted list updates in place", () => {
   const f = (body: string) => ({ lang: "jira", meta: "", body, heading: undefined });
   assert.equal(fenceIdentity(f("title: Hypercare · this week\nSPC-1 | x | To Do")), "jira|t:hypercare · this week");
-  assert.equal(fenceIdentity(f("SPC-1 | x | To Do")), null, "an untitled list never merges");
+  assert.equal(fenceIdentity(f("SPC-1 | x | To Do\nSPC-2 | y | Done")), null, "an untitled list never merges");
+  assert.equal(fenceIdentity(f("site: x.atlassian.net\nSPC-1 | x | To Do\n> a description")), "jira|t:spc-1", "one issue is named by its key: a ticket read again updates in place");
+});
+
+test("jira ticket: a one-issue fence with > / sub: / link: / comment: / parent: lines is the ticket view", () => {
+  const set = parseJira(
+    [
+      "site: atom-insurance.atlassian.net",
+      "SPC-2474 | BE - Reports are missing on Reporting Group | In QA | bug | high | Ajeethkumar Ravichandran | due: 2026-12-10 | #reports",
+      "> The Reports column is empty for members whose LOB differs from the group's.",
+      "> Repro: Space › Reporting groups › Aviation.",
+      "parent: SPC-2400 | Reporting groups v2",
+      "components: Space, Reporting",
+      "fix: 3.1.0",
+      "created: 2026-11-28T09:00:00Z",
+      "attachments: 2",
+      "sub: SPC-2475 | Move the LOB join before the filter | Done | task | Akul Raina",
+      "sub: SPC-2476 | Add the regression test | To Do | task",
+      "link: blocks SPC-2480 | Reporting group tile shows Space | Blocked | bug",
+      "link: is blocked by MDM-118 | LOB mapping for members | In Progress",
+      "comment: Vinny Chawla (2026-12-03) — Reproduced on QA, the join order is the cause.",
+      "comment: me: Fix is in PR #311, waiting on QA.",
+    ].join("\n")
+  );
+  assert.ok(set);
+  assert.equal(set.single, true);
+  assert.equal(isTicket(set), true);
+  const t = set.issues[0];
+  assert.equal(t.description, "The Reports column is empty for members whose LOB differs from the group's. Repro: Space › Reporting groups › Aviation.");
+  assert.deepEqual(t.parent, { key: "SPC-2400", summary: "Reporting groups v2", url: "https://atom-insurance.atlassian.net/browse/SPC-2400" });
+  assert.deepEqual(t.components, ["Space", "Reporting"]);
+  assert.deepEqual(t.fixVersions, ["3.1.0"]);
+  assert.equal(t.createdAt, "2026-11-28T09:00:00Z");
+  assert.equal(t.attachments, 2);
+  assert.deepEqual(
+    t.subtasks?.map((s) => [s.key, s.category, s.assignee, s.url]),
+    [
+      ["SPC-2475", "done", "Akul Raina", "https://atom-insurance.atlassian.net/browse/SPC-2475"],
+      ["SPC-2476", "todo", undefined, "https://atom-insurance.atlassian.net/browse/SPC-2476"],
+    ]
+  );
+  assert.deepEqual(
+    t.links?.map((l) => [l.relation, l.key, l.category]),
+    [
+      ["blocks", "SPC-2480", "blocked"],
+      ["is blocked by", "MDM-118", "doing"],
+    ]
+  );
+  assert.deepEqual(t.commentList, [
+    { author: "Vinny Chawla", at: "2026-12-03", body: "Reproduced on QA, the join order is the cause." },
+    { author: "me", at: undefined, body: "Fix is in PR #311, waiting on QA." },
+  ]);
+  assert.equal(t.comments, 2);
+  // One bare row stays a row; a ticket needs something read in full.
+  assert.equal(isTicket(parseJira("SPC-1 | x | To Do")!), false);
+  assert.equal(isTicket(parseJira("SPC-1 | x | To Do\n> described")!), true);
+  assert.equal(isTicket(parseJira("SPC-1 | x\n> d\nSPC-2 | y\n> d")!), false, "two issues are a list");
+});
+
+test("jira ticket: a getJiraIssue result carries subtasks, links, comments, parent, components, versions", () => {
+  const sub = (key: string, summary: string, status: string, cat: string) => ({ key, fields: { summary, status: { name: status, statusCategory: { key: cat } } } });
+  const set = jiraFromPayload({
+    key: "SPC-2474",
+    self: "https://atom-insurance.atlassian.net/rest/api/3/issue/10001",
+    fields: {
+      summary: "BE - Reports are missing",
+      description: "Plain text.",
+      status: { name: "In QA", statusCategory: { key: "indeterminate" } },
+      parent: { key: "SPC-2400", fields: { summary: "Reporting groups v2" } },
+      components: [{ name: "Space" }],
+      fixVersions: [{ name: "3.1.0" }],
+      created: "2026-11-28T09:00:00Z",
+      resolution: null,
+      attachment: [{ id: 1 }, { id: 2 }],
+      subtasks: [sub("SPC-2475", "Move the join", "Done", "done")],
+      issuelinks: [
+        { type: { name: "Blocks", inward: "is blocked by", outward: "blocks" }, outwardIssue: sub("SPC-2480", "Tile shows Space", "Blocked", "indeterminate") },
+        { type: { name: "Blocks", inward: "is blocked by", outward: "blocks" }, inwardIssue: sub("MDM-118", "LOB mapping", "In Progress", "indeterminate") },
+      ],
+      comment: { total: 1, comments: [{ author: { displayName: "Vinny Chawla" }, created: "2026-12-03T10:00:00Z", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Reproduced." }] }] } }] },
+    },
+  });
+  assert.ok(set);
+  assert.equal(set.single, true);
+  assert.equal(isTicket(set), true);
+  const t = set.issues[0];
+  assert.deepEqual(t.parent, { key: "SPC-2400", summary: "Reporting groups v2", url: "https://atom-insurance.atlassian.net/browse/SPC-2400" });
+  assert.deepEqual(t.components, ["Space"]);
+  assert.deepEqual(t.fixVersions, ["3.1.0"]);
+  assert.equal(t.attachments, 2);
+  assert.equal(t.createdAt, "2026-11-28T09:00:00Z");
+  assert.deepEqual(t.subtasks?.map((s) => [s.key, s.category, s.url]), [["SPC-2475", "done", "https://atom-insurance.atlassian.net/browse/SPC-2475"]]);
+  assert.deepEqual(t.links?.map((l) => [l.relation, l.key]), [
+    ["blocks", "SPC-2480"],
+    ["is blocked by", "MDM-118"],
+  ]);
+  assert.deepEqual(t.commentList, [{ author: "Vinny Chawla", at: "2026-12-03T10:00:00Z", body: "Reproduced." }]);
+  // A search with one hit is still a list.
+  const one = jiraFromPayload({ issues: [{ key: "SPC-1", fields: { summary: "x", description: "d" } }] });
+  assert.equal(one && isTicket(one), false);
 });

@@ -28,7 +28,7 @@ import { Pill, type Tone } from "./tone";
  */
 
 const CATEGORY_TONE: Record<JiraCategory | "other", Tone> = { todo: "neutral", doing: "live", blocked: "warn", done: "ok", other: "neutral" };
-const CATEGORY_HUE: Record<JiraCategory | "other", string> = {
+export const CATEGORY_HUE: Record<JiraCategory | "other", string> = {
   todo: "var(--muted-foreground)",
   doing: "var(--live)",
   blocked: "var(--warn)",
@@ -41,7 +41,7 @@ export function compose(text: string) {
   window.dispatchEvent(new CustomEvent("asb:compose", { detail: { text } }));
 }
 
-function TypeGlyph({ type }: { type?: string }) {
+export function TypeGlyph({ type }: { type?: string }) {
   const t = (type ?? "").toLowerCase();
   const cls = "size-3.5 shrink-0";
   const sw = 1.75;
@@ -63,7 +63,7 @@ function TypeGlyph({ type }: { type?: string }) {
 }
 
 /** Priority as a chevron: the two high tiers in the amber text ink (a fact, DESIGN principle 2), the rest in muted or faint ink. */
-function PriorityGlyph({ priority }: { priority?: string }) {
+export function PriorityGlyph({ priority }: { priority?: string }) {
   if (!priority) return null;
   const p = priority.toLowerCase();
   const cls = "size-3.5";
@@ -82,9 +82,9 @@ function PriorityGlyph({ priority }: { priority?: string }) {
   );
 }
 
-const isMe = (name?: string) => !!name && /^(me|myself|you)$/i.test(name);
+export const isMe = (name?: string) => !!name && /^(me|myself|you)$/i.test(name);
 
-function Assignee({ name }: { name?: string }) {
+export function Assignee({ name, withName = false }: { name?: string; withName?: boolean }) {
   if (!name) return <span className="text-faint hidden shrink-0 text-micro md:inline">unassigned</span>;
   const label = isMe(name) ? "You" : name;
   return (
@@ -94,12 +94,12 @@ function Assignee({ name }: { name?: string }) {
       </span>
       {/* The disc alone on the row (the name is its tooltip and its sr text): the summary is the
           column that must stay readable, and the thread column is 768px at its widest. */}
-      <span className="sr-only">assigned to {label}</span>
+      {withName ? <span className="text-foreground truncate text-meta">{label}</span> : <span className="sr-only">assigned to {label}</span>}
     </span>
   );
 }
 
-function StatusChip({ issue }: { issue: JiraIssue }) {
+export function StatusChip({ issue }: { issue: JiraIssue }) {
   const cat = issue.category ?? "other";
   if (!issue.status) return null;
   return (
@@ -121,7 +121,7 @@ function StatusChip({ issue }: { issue: JiraIssue }) {
 }
 
 /** "due in 3d" in muted ink; overdue or today in the amber text ink (a fact about the work, not decoration). */
-function Due({ issue, className }: { issue: JiraIssue; className?: string }) {
+export function Due({ issue, className }: { issue: JiraIssue; className?: string }) {
   if (!issue.due) return null;
   const d = dueLabel(issue.due, issue.category === "done");
   if (!d) return null;
@@ -137,43 +137,46 @@ function hasDetail(i: JiraIssue): boolean {
   return !!(i.description || i.reporter || i.updated || i.comments !== undefined || i.labels.length > 0 || i.due || i.extra.length > 0);
 }
 
-/** The row's ⋯ menu: open and copy, then the sentences the agent can be asked for. */
-function RowActions({ issue, detail, open, onToggle }: { issue: JiraIssue; detail: boolean; open: boolean; onToggle: () => void }) {
+const copyText = async (text: string, what: string) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success(`Copied ${what}`);
+  } catch {
+    toast.error("Could not copy");
+  }
+};
+
+/**
+ * The ⋯ menu an issue carries everywhere (a row, the ticket's header): open and copy, then the
+ * sentences the agent can be asked for. `before` slots items between Open and Copy (a row's
+ * "Details"); `trigger` is the button (a row's quiet ⋯ by default).
+ */
+export function JiraMenu({ issue, before, trigger, align = "end" }: { issue: JiraIssue; before?: React.ReactNode; trigger?: React.ReactNode; align?: "start" | "end" }) {
   const cat = issue.category ?? "other";
-  const copy = async (text: string, what: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      toast.success(`Copied ${what}`);
-    } catch {
-      toast.error("Could not copy");
-    }
-  };
+  const copy = copyText;
   const ask = (text: string) => compose(text);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Actions for ${issue.key}`}
-          className="text-muted-foreground hover:text-foreground hover:bg-foreground/6 grid size-6 shrink-0 cursor-pointer place-items-center rounded-md opacity-0 transition-[opacity,color,background-color] duration-150 ease-(--viz-ease) group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none data-[state=open]:opacity-100 data-[state=open]:bg-foreground/6 [@media(hover:none)]:opacity-70"
-          data-jira-actions={issue.key}
-        >
-          <MoreHorizontal className="size-3.5" strokeWidth={2} aria-hidden />
-        </button>
+        {trigger ?? (
+          <button
+            type="button"
+            aria-label={`Actions for ${issue.key}`}
+            className="text-muted-foreground hover:text-foreground hover:bg-foreground/6 grid size-6 shrink-0 cursor-pointer place-items-center rounded-md opacity-0 transition-[opacity,color,background-color] duration-150 ease-(--viz-ease) group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:outline-none data-[state=open]:opacity-100 data-[state=open]:bg-foreground/6 [@media(hover:none)]:opacity-70"
+            data-jira-actions={issue.key}
+          >
+            <MoreHorizontal className="size-3.5" strokeWidth={2} aria-hidden />
+          </button>
+        )}
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-52">
+      <DropdownMenuContent align={align} className="min-w-52">
         {issue.url && (
           <DropdownMenuItem onSelect={() => window.open(issue.url, "_blank", "noopener,noreferrer")}>
             <ExternalLink />
             Open in Jira
           </DropdownMenuItem>
         )}
-        {detail && (
-          <DropdownMenuItem onSelect={onToggle}>
-            <MessageSquareText />
-            {open ? "Hide details" : "Details"}
-          </DropdownMenuItem>
-        )}
+        {before}
         <DropdownMenuItem onSelect={() => void copy(issue.key, issue.key)}>
           <Copy />
           Copy key
@@ -225,6 +228,23 @@ function RowActions({ issue, detail, open, onToggle }: { issue: JiraIssue; detai
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** A row's ⋯: the shared menu with "Details" when the row has some. */
+function RowActions({ issue, detail, open, onToggle }: { issue: JiraIssue; detail: boolean; open: boolean; onToggle: () => void }) {
+  return (
+    <JiraMenu
+      issue={issue}
+      before={
+        detail && (
+          <DropdownMenuItem onSelect={onToggle}>
+            <MessageSquareText />
+            {open ? "Hide details" : "Details"}
+          </DropdownMenuItem>
+        )
+      }
+    />
   );
 }
 
@@ -286,6 +306,7 @@ function JiraRows({ issues, className, open, onToggle }: { issues: JiraIssue[]; 
                 {...(i.url ? { href: i.url, target: "_blank", rel: "noopener noreferrer" } : {})}
                 className={cn("flex min-w-0 flex-1 items-baseline gap-2.5 no-underline outline-none", i.url && "group/link rounded-sm focus-visible:ring-2 focus-visible:ring-ring/60")}
               >
+                {i.relation && <span className="text-faint shrink-0 text-micro">{i.relation}</span>}
                 <span className={cn("text-muted-foreground shrink-0 font-mono text-code tabular-nums transition-colors duration-150 ease-(--viz-ease)", i.url && "group-hover/link:text-foreground")}>{i.key}</span>
                 <span className="text-foreground min-w-0 truncate text-meta" title={i.summary}>
                   {i.summary}
@@ -349,8 +370,8 @@ function JiraFoot({ set, className, filter, onFilter }: { set: JiraSet; classNam
   );
 }
 
-/** Rows + foot with their state (the filter, the open rows). */
-export function JiraList({ set, className }: { set: JiraSet; className?: string }) {
+/** Rows + foot with their state (the filter, the open rows); `foot={false}` for a short list inside a ticket. */
+export function JiraList({ set, className, foot = true }: { set: JiraSet; className?: string; foot?: boolean }) {
   const [filter, setFilter] = React.useState<JiraCategory | "other" | null>(null);
   const [open, setOpen] = React.useState<ReadonlySet<string>>(() => new Set());
   const toggle = React.useCallback((key: string) => {
@@ -367,7 +388,7 @@ export function JiraList({ set, className }: { set: JiraSet; className?: string 
   return (
     <div className={className} data-jira-filter={filter ?? undefined}>
       <JiraRows issues={live} open={open} onToggle={toggle} />
-      <JiraFoot set={set} filter={filter} onFilter={setFilter} />
+      {foot && <JiraFoot set={set} filter={filter} onFilter={setFilter} />}
     </div>
   );
 }

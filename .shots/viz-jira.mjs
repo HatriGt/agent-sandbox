@@ -71,6 +71,51 @@ L.push(at(6), "→ Bash: cd /workspace/atom-ui-spacerdb && gh pr list --state op
   "  https://atom-insurance.atlassian.net/browse/SPC-2474",
   "  https://github.com/atom-insurance/atom-ui-spacerdb/commit/9f3c2ab1e4d7c0b5a6f8e2d1c3b4a5f6e7d8c9b0");
 L.push(at(12), `→ mcp__atlassian__transitionJiraIssue: {"issueIdOrKey":"PT3-1924","transition":{"id":"71"}} ⟦#m2⟧`, at(13), `  ⟦#m2⟧ {"ok":true}`);
+if (has("ticket")) {
+  // One issue read in full (getJiraIssue): the panel draws the ticket, not a one-row list.
+  const sub = (key, summary, status, cat, assignee) => ({ key, fields: { summary, status: { name: status, statusCategory: { key: cat } }, issuetype: { name: "Sub-task" }, assignee: assignee ? { displayName: assignee } : null }, webUrl: `${SITE}/browse/${key}` });
+  const TICKET = {
+    key: "SPC-2474",
+    self: `${SITE}/rest/api/3/issue/10001`,
+    webUrl: `${SITE}/browse/SPC-2474`,
+    fields: {
+      summary: "BE - Reports are missing on Reporting Group",
+      issuetype: { name: "Bug" },
+      priority: { name: "High" },
+      status: { name: "In QA", statusCategory: { key: "indeterminate" } },
+      assignee: { displayName: "Ajeethkumar Ravichandran" },
+      reporter: { displayName: "Vinny Chawla" },
+      labels: ["reports", "space"],
+      components: [{ name: "Space" }, { name: "Reporting" }],
+      fixVersions: [{ name: "3.1.0" }],
+      duedate: iso(2),
+      created: new Date(Date.now() - 6 * 86_400_000).toISOString(),
+      updated: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+      parent: { key: "SPC-2400", fields: { summary: "Reporting groups v2" } },
+      attachment: [{ id: 1 }, { id: 2 }],
+      description: adf(
+        "The Reports column of a reporting group is empty for every member whose LOB differs from the group's. The join on LOB happens after the group filter, so the member rows never carry their reports.",
+        "Repro: open Space › Reporting groups › Aviation, pick any member whose LOB is Marine; the Reports column is blank although the member has four reports in the BP contact list.",
+        "Expected: the member's own reports, as on the BP contact list."
+      ),
+      subtasks: [sub("SPC-2475", "Move the LOB join before the group filter", "Done", "done", "Akul Raina"), sub("SPC-2476", "Regression test for mixed-LOB groups", "In Progress", "indeterminate", "Ajeethkumar Ravichandran"), sub("SPC-2477", "Backfill the Reports column for existing groups", "To Do", "new", null)],
+      issuelinks: [
+        { type: { name: "Blocks", inward: "is blocked by", outward: "blocks" }, outwardIssue: { key: "SPC-2480", fields: { summary: "Reporting group tile shows Space for Aviation members", status: { name: "Blocked", statusCategory: { key: "indeterminate" } }, issuetype: { name: "Bug" }, priority: { name: "Highest" } } } },
+        { type: { name: "Blocks", inward: "is blocked by", outward: "blocks" }, inwardIssue: { key: "MDM-118", fields: { summary: "LOB mapping for reporting group members", status: { name: "In Progress", statusCategory: { key: "indeterminate" } }, issuetype: { name: "Story" } } } },
+      ],
+      comment: {
+        total: 4,
+        comments: [
+          { author: { displayName: "Vinny Chawla" }, created: new Date(Date.now() - 5 * 86_400_000).toISOString(), body: adf("Reproduced on QA with the Aviation group. Every Marine member shows an empty Reports column.") },
+          { author: { displayName: "Akul Raina" }, created: new Date(Date.now() - 3 * 86_400_000).toISOString(), body: adf("Root cause: the LOB join runs after the group filter in ReportingGroupService.members(). Moving it before the filter fixes the Aviation case; checking the others.") },
+          { author: { displayName: "Ajeethkumar Ravichandran" }, created: new Date(Date.now() - 26 * 3_600_000).toISOString(), body: adf("Fix is in PR #311. Regression test covers Aviation and Marine; Energy still to do.") },
+          { author: { displayName: "Vinny Chawla" }, created: new Date(Date.now() - 2 * 3_600_000).toISOString(), body: adf("QA pass on Aviation and Marine. Leaving In QA until Energy is covered.") },
+        ],
+      },
+    },
+  };
+  L.push(at(13.5), `→ mcp__atlassian__getJiraIssue: {"issueIdOrKey":"SPC-2474","fields":"*all"} ⟦#m4⟧`, at(14), `  ⟦#m4⟧ ${JSON.stringify(TICKET)}`);
+}
 const FENCE_HEAD = [
   "```jira",
   "title: Space hypercare · this week",
@@ -101,6 +146,32 @@ L.push(at(15), [
   "",
   "Say the word and I will ping Vinny on APE-921.",
 ].join("\n"));
+if (has("ticket")) {
+  // The agent's own account of one issue: a one-issue fence with the ticket lines → the ticket card.
+  L.push(at(17), [
+    "SPC-2474 in full, since you asked what is holding it: QA has signed off two of the three subtasks, and the Energy regression is the last one before it can move.",
+    "",
+    "```jira",
+    "site: atom-insurance.atlassian.net",
+    `SPC-2474 | BE - Reports are missing on Reporting Group | In QA | bug | high | Ajeethkumar Ravichandran | due: ${iso(2)} | #reports #space`,
+    "> The Reports column of a reporting group is empty for every member whose LOB differs from the group's. The join on LOB happens after the group filter, so the member rows never carry their reports.",
+    "> Repro: open Space › Reporting groups › Aviation, pick any member whose LOB is Marine; the Reports column is blank although the member has four reports in the BP contact list.",
+    "parent: SPC-2400 | Reporting groups v2",
+    "components: Space, Reporting",
+    "fix: 3.1.0",
+    "attachments: 2",
+    "sub: SPC-2475 | Move the LOB join before the group filter | Done | sub-task | Akul Raina",
+    "sub: SPC-2476 | Regression test for mixed-LOB groups | In Progress | sub-task | me",
+    "sub: SPC-2477 | Backfill the Reports column for existing groups | To Do | sub-task | unassigned",
+    "link: blocks SPC-2480 | Reporting group tile shows Space for Aviation members | Blocked | bug | highest",
+    "link: is blocked by MDM-118 | LOB mapping for reporting group members | In Progress | story",
+    `comment: Vinny Chawla (${iso(-5)}) — Reproduced on QA with the Aviation group. Every Marine member shows an empty Reports column.`,
+    `comment: Akul Raina (${iso(-3)}) — Root cause: the LOB join runs after the group filter in ReportingGroupService.members(). Moving it before the filter fixes the Aviation case.`,
+    `comment: me (${iso(-1)}) — Fix is in PR #311. Regression test covers Aviation and Marine; Energy still to do.`,
+    `comment: Vinny Chawla (${iso(0)}) — QA pass on Aviation and Marine. Leaving In QA until Energy is covered.`,
+    "```",
+  ].join("\n"));
+}
 if (has("live")) {
   // A second turn re-emits the same titled list after the agent moved two issues and filed one.
   L.push(at(20), "→ mcp__atlassian__transitionJiraIssue: {\"issueIdOrKey\":\"SPC-2474\",\"transition\":{\"id\":\"31\"}} ⟦#m3⟧", at(21), "  ⟦#m3⟧ {\"ok\":true}");
@@ -176,9 +247,25 @@ const report = {
   liveCopies: await page.locator("[data-live-copy]").count(),
   linkRows: await texts("ul.divide-y > li > a[target=_blank]"),
   rawCode: await texts("main pre"),
+  tickets: await page.locator("[data-jira-ticket]").evaluateAll((els) => els.map((e) => `${e.dataset.jiraTicket}: ${e.querySelector("[data-jira-facts]")?.dataset.jiraFacts ?? 0} facts, ${e.querySelectorAll("[data-jira] > li").length} rows, ${e.querySelector("[data-jira-comments]")?.dataset.jiraComments ?? 0} comments shown`)),
+  ticketFacts: await texts("[data-jira-ticket] dl"),
 };
 console.log(JSON.stringify(report, null, 1));
 await page.screenshot({ path: `.shots/out/viz-jira${suffix}.png`, fullPage: true });
+if (has("ticket")) {
+  // Element shots: the card is taller than the viewport and the composer floats over the bottom.
+  const tcard = page.locator(".viz-card:has([data-jira-ticket])").first();
+  if (await tcard.count()) await tcard.screenshot({ path: `.shots/out/viz-jira-ticket${suffix}.png` });
+  // The panel sits in the work group's own scroller: bring it to the top of the viewport and clip.
+  const panel = page.locator("[data-mcp-jira]:has([data-jira-ticket])").first();
+  if (await panel.count()) {
+    await panel.evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.waitForTimeout(400);
+    const pb = await panel.boundingBox();
+    const vh = Number(flag("h", 1500));
+    if (pb) await page.screenshot({ path: `.shots/out/viz-jira-ticket-panel${suffix}.png`, clip: { x: Math.max(0, pb.x - 8), y: Math.max(0, pb.y - 8), width: Math.min(W, pb.width + 16), height: Math.min(vh - Math.max(0, pb.y - 8), pb.height + 16) } });
+  }
+}
 if (has("live")) {
   await card().scrollIntoViewIfNeeded();
   await page.waitForTimeout(300);

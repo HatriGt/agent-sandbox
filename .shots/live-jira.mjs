@@ -65,7 +65,31 @@ const DATA2 = [
   `SPC-2491 | Populate the Reports column for reporting groups | To Do | Task | Low | me | due: ${iso(9)}`,
   "+ SPC-2495 | Reports column: paginate past 200 members | To Do | Task | Medium | unassigned",
 ];
-const TASK = flags.includes("--mcp")
+const TICKET = [
+  "site: atom-insurance.atlassian.net",
+  `SPC-2474 | BE - Reports are missing on Reporting Group | In QA | Bug | High | Ajeethkumar Ravichandran | due: ${iso(2)} | #reports #space`,
+  "> The Reports column of a reporting group is empty for every member whose LOB differs from the group's. The join on LOB happens after the group filter, so the member rows never carry their reports.",
+  "> Repro: open Space › Reporting groups › Aviation, pick any member whose LOB is Marine; the Reports column is blank although the member has four reports in the BP contact list.",
+  "parent: SPC-2400 | Reporting groups v2",
+  "components: Space, Reporting",
+  "fix: 3.1.0",
+  "attachments: 2",
+  "sub: SPC-2475 | Move the LOB join before the group filter | Done | Sub-task | Akul Raina",
+  "sub: SPC-2476 | Regression test for mixed-LOB groups | In Progress | Sub-task | me",
+  "sub: SPC-2477 | Backfill the Reports column for existing groups | To Do | Sub-task | unassigned",
+  "link: blocks SPC-2480 | Reporting group tile shows Space for Aviation members | Blocked | Bug | Highest",
+  "link: is blocked by MDM-118 | LOB mapping for reporting group members | In Progress | Story",
+  `comment: Vinny Chawla (${iso(-5)}) — Reproduced on QA with the Aviation group. Every Marine member shows an empty Reports column.`,
+  `comment: Akul Raina (${iso(-3)}) — Root cause: the LOB join runs after the group filter in ReportingGroupService.members(). Moving it before the filter fixes the Aviation case.`,
+  `comment: me (${iso(-1)}) — Fix is in PR #311. Regression test covers Aviation and Marine; Energy still to do.`,
+  `comment: Vinny Chawla (${iso(0)}) — QA pass on Aviation and Marine. Leaving In QA until Energy is covered.`,
+];
+const TASK = flags.includes("--ticket")
+  ? // One issue in full: the one-issue fence with the ticket lines → the ticket card.
+    "Do not call any tool and do not query Jira. Reply with ONE short sentence saying here is SPC-2474 in full, then a " +
+    "```jira fence whose lines are exactly these, verbatim, in this order (every line, including the '>' lines, the " +
+    "sub:, link: and comment: lines, each on its own line):\n" + TICKET.join("\n") + "\nNo other output. (jira viz live proof)"
+  : flags.includes("--mcp")
   ? "Using the Atlassian MCP, search Jira for the five issues assigned to me that were updated most recently " +
     "(JQL: assignee = currentUser() ORDER BY updated DESC, maxResults 5, compact view). Then reply with ONE short " +
     "sentence, a ```jira fence listing those issues (site: atom-insurance.atlassian.net as the first line, then one " +
@@ -99,7 +123,7 @@ if (!box) {
   log(r.status === 200 && box ? "PASS" : "FAIL", `delegate started (${Math.round((Date.now() - t0) / 1000)}s)`, JSON.stringify({ status: r.status, box, error: r.json?.error }));
   if (!box) process.exit(1);
   const v1 = await waitRun(box, t0, "run finished");
-  if (v1?.runState === "done" && !flags.includes("--one") && !flags.includes("--twice")) {
+  if (v1?.runState === "done" && !flags.includes("--one") && !flags.includes("--twice") && !flags.includes("--ticket")) {
     const t1 = Date.now();
     const r2 = await call("POST", "/resume.json", { session: box, message: TURN2 });
     log(r2.status === 200 ? "PASS" : "FAIL", "second turn sent", r2.status, (r2.text || "").slice(0, 100));
@@ -156,6 +180,12 @@ for (const dark of [false, true]) {
   await page.waitForTimeout(500);
   await page.screenshot({ path: `.shots/out/live-jira${sfx}.png` });
   log("saved", `.shots/out/live-jira${sfx}.png`);
+  const ticket = page.locator(".viz-card:has([data-jira-ticket])").first();
+  if (await ticket.count()) {
+    log("ticket", JSON.stringify({ facts: await texts("[data-jira-ticket] dl"), rows: await texts("[data-jira-ticket] [data-jira] > li"), comments: await page.locator("[data-jira-ticket] [data-jira-comments] > li").count() }));
+    await ticket.screenshot({ path: `.shots/out/live-jira-ticket${sfx}.png` });
+    log("saved", `.shots/out/live-jira-ticket${sfx}.png`);
+  }
   const shotCard = async (name, extra) => {
     const b = await card.boundingBox();
     if (!b) return;

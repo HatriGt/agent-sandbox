@@ -2393,3 +2393,36 @@ what the agent can do, from the row, without leaving the thread.
 - Proof: `node .shots/viz-jira.mjs [--dark] [--menu] [--detail] [--filter] [--live]` (the ⋯ menu
   open, a row expanded, a tally pressed, the re-emitted fence updating the first card);
   `test/viz-jira.test.ts` (dates, labels, descriptions, ADF, the live-slot name).
+## Round: the ticket (2026-12-04, Jira round three)
+
+"How about one Jira ticket detailed view component." When the agent reads one issue in full (the
+Atlassian MCP's getJiraIssue, or its own one-issue ```jira fence with the ticket lines), a one-row
+list hid everything that mattered. The card is now the ticket (`viz/JiraTicket.tsx`).
+
+- **Shape, top to bottom.** One faint line that says what it is (type glyph and word, the priority
+  chevron and word, the project key), the status chip at the far end: the only colour on the card.
+  The summary as the title (15px medium, balanced). The description as prose in muted ink, folded
+  past twelve lines with a "Show more" seam. Then a borderless key-value list of the recorded facts
+  (`<dl>` as the run pill's details: faint label, ink value) — assignee with the initials disc,
+  reporter, due (amber only when late), sprint, labels, components, fix version, parent (mono key,
+  faint summary), resolution, created, updated — and nothing for an empty one: no "—" rows. Then
+  the lists the ticket owns, each a sentence-case section label over the same rows the board uses:
+  subtasks (with their own ⋯, detail and status), linked issues (the relation faint before the
+  key: "blocks SPC-2480", "is blocked by MDM-118"), and the comments as rows (18px initials disc,
+  the author in ink, when faint, the text in muted ink clamped to four lines; the newest three, the
+  rest behind "N earlier"). A foot of counts: "1 of 3 subtasks done · 2 linked issues · 2
+  attachments".
+- **Header.** The key in the frame's title, Open in Jira and the issue's ⋯ beside it — the same
+  menu a row carries (open, copy, ask the agent to start / finish / assign / comment). No second
+  toolbar, no tabs.
+- **One component, two feeds.** The MCP result's fields (subtasks[], issuelinks[] with
+  inward/outward, comment.comments[] as ADF, parent, components[], fixVersions[], attachment[])
+  and the fence's `sub:` / `link:` / `parent:` / `comment:` / `components:` / `fix:` lines land on
+  the same JiraIssue; the panel draws the ticket on its dark ground, the reply draws it on the card.
+- **Live.** A one-issue fence is named by its key, so a ticket the agent reads again (after a
+  comment, after a move) updates in place like a titled list.
+- **Left out.** Jira's own layout (two columns with a sidebar of fields: the thread column is
+  768px and the facts read better as one list), tabs for activity/history, the editor, avatars.
+- Proof: `node .shots/viz-jira.mjs --ticket [--dark]` (the panel ticket from getJiraIssue and the
+  fence ticket in one thread); `test/viz-jira.test.ts` (the ticket lines, the result fields, the
+  one-issue rule: a bare row stays a row, a search with one hit stays a list).

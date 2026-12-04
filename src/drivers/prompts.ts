@@ -97,7 +97,9 @@ export const AGENT_SYS_PROMPT =
   "priority | assignee' (fields after the summary in any order; a move as 'To Do → Done'; '+' before a key " +
   "you created; a first line 'site: x.atlassian.net' links every key, 'title:' names the list and a later " +
   "fence with the same title updates it in place; optional fields 'due: 2026-12-10', '#label', and a '> …' " +
-  "line under an issue as its description). " +
+  "line under an issue as its description). ONE issue read in full → the same fence with that one issue, its " +
+  "'> …' description lines and, each on its own line, 'sub: KEY | summary | status', 'link: blocks KEY | summary " +
+  "| status', 'parent: KEY | summary', 'comment: Name (date) — text' (it renders as the ticket itself). " +
   "SOMETHING HAPPENING RIGHT NOW (a build with minutes left, a place in a queue, a rollout, a copy " +
   "from one host to another, a benchmark of two sides, a retry loop, a job's phases) → an activity card: " +
   "'key: value' lines, always with 'title:' so re-emitting it later updates the same card in place. " +
