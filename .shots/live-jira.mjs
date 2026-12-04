@@ -183,7 +183,10 @@ for (const dark of [false, true]) {
     if (await scroller.count()) await scroller.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
     await page.waitForTimeout(700);
   }
-  await card.scrollIntoViewIfNeeded();
+  // A thread whose reply has no card (the run that answered in prose) still has the panel: the
+  // card steps are skipped, the panel shot below still lands.
+  const hasCard = (await card.count()) > 0;
+  if (hasCard) await card.scrollIntoViewIfNeeded();
   await page.waitForTimeout(500);
   await page.screenshot({ path: `.shots/out/live-jira${sfx}.png` });
   log("saved", `.shots/out/live-jira${sfx}.png`);
@@ -198,6 +201,7 @@ for (const dark of [false, true]) {
     log("saved", `.shots/out/live-jira-panel${sfx}.png`);
   }
   const ticket = page.locator(".viz-card:has([data-jira-ticket])").first();
+  if (!hasCard) continue;
   if (await ticket.count()) {
     log("ticket", JSON.stringify({ facts: await texts("[data-jira-ticket] dl"), rows: await texts("[data-jira-ticket] [data-jira] > li"), comments: await page.locator("[data-jira-ticket] [data-jira-comments] > li").count() }));
     await ticket.screenshot({ path: `.shots/out/live-jira-ticket${sfx}.png` });
