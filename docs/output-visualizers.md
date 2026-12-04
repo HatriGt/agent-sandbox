@@ -183,6 +183,12 @@ away — the beautifier is presentation, never authority.
   same lines ADF does (`htmlText`). The log keeps a one-line JSON result up to 32KB
   (`RESULT_MAX_JSON_LINE_CHARS`, a prose line still ends at 4000); a copy an older log cut with
   " …" is closed again by `lib/mcp.ts` `salvageJson`, so the fields before the cut still draw.
+  A reply that gives an issue as a bold `**KEY: summary**` line over a ```kv fence of its fields
+  (Status plus two of type / priority / assignee / reporter / labels / due / created / updated …)
+  is lifted into the one-issue ```jira fence before markdown sees it (`liftJiraKv`, called from
+  `lib/markdown-normalize.ts`): the heading folds into the fence, the facts land on the ticket
+  (a labelled fact nobody lists, "Development: 1 open PR", is a row of its own), prose around the
+  fence stays prose. A kv fence that is not an issue is left alone.
   Parser `web/src/lib/viz-jira.ts`, renderers `web/src/components/viz/JiraBlock.tsx` and
   `JiraTicket.tsx`; fixture `node .shots/viz-jira.mjs [--dark] [--hover] [--menu] [--detail]
   [--filter] [--live] [--ticket]`.

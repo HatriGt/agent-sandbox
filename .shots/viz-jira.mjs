@@ -147,6 +147,31 @@ L.push(at(15), [
   "Say the word and I will ping Vinny on APE-921.",
 ].join("\n"));
 if (has("ticket")) {
+  // The reply the operator's real run gave (2026-12-04): a bold KEY line over a kv fence. The
+  // console lifts the pair into the ticket (liftJiraKv) — no kv card for an issue.
+  L.push(at(16), [
+    "**SPC-2480: Reporting group tile shows Space for Aviation members**",
+    "",
+    "```kv",
+    "Type: Bug",
+    "Status: Blocked",
+    "Priority: Highest",
+    "Assignee: Unassigned",
+    "Reporter: Joshua AndersonThomas",
+    `Created: ${iso(-4)}`,
+    `Updated: ${iso(0)}`,
+    `Due: ${iso(-3)}`,
+    "Labels: Spacehypercare, reports",
+    "Comments: 1",
+    "Development: 1 open GitHub PR, 1 successful build",
+    "```",
+    "",
+    "**Impact:** The tile reads the group's LOB, not the member's, so an Aviation member who is not on Space shows LOB as \"Space\".",
+    "",
+    "**Blocked on:** the LOB mapping from MDM (MDM-118).",
+  ].join("\n"));
+}
+if (has("ticket")) {
   // The agent's own account of one issue: a one-issue fence with the ticket lines → the ticket card.
   L.push(at(17), [
     "SPC-2474 in full, since you asked what is holding it: QA has signed off two of the three subtasks, and the Energy regression is the last one before it can move.",
@@ -239,6 +264,8 @@ const shotCard = async (name, pad = 60) => {
   await page.screenshot({ path: `.shots/out/viz-jira-${name}${suffix}.png`, clip: { x: Math.max(0, box.x - 24), y: Math.max(0, box.y - pad), width: Math.min(W, box.width + 48), height: box.height + pad + 60 } });
 };
 const report = {
+  // A kv card in a thread about Jira is the miss (liftJiraKv): the count must stay 0.
+  kvCards: await page.locator(".viz-card:has(dl.grid-cols-\\[auto_1fr\\])").count(),
   jiraCards: await page.locator("[data-jira]").evaluateAll((els) => els.map((e) => `${e.dataset.jira} rows`)),
   mcpJira: await page.locator("[data-mcp-jira]").evaluateAll((els) => els.map((e) => `${e.dataset.mcpJira} rows`)),
   issueRows: await texts("[data-jira] > li"),
@@ -254,8 +281,15 @@ console.log(JSON.stringify(report, null, 1));
 await page.screenshot({ path: `.shots/out/viz-jira${suffix}.png`, fullPage: true });
 if (has("ticket")) {
   // Element shots: the card is taller than the viewport and the composer floats over the bottom.
-  const tcard = page.locator(".viz-card:has([data-jira-ticket])").first();
+  const tcard = page.locator(".viz-card:has([data-jira-ticket])").last();
   if (await tcard.count()) await tcard.screenshot({ path: `.shots/out/viz-jira-ticket${suffix}.png` });
+  // The lifted kv reply: the first ticket card in the thread, with the prose that followed it.
+  const lifted = page.locator(".viz-card:has([data-jira-ticket])").first();
+  if ((await lifted.count()) && (await page.locator(".viz-card:has([data-jira-ticket])").count()) > 1) {
+    await lifted.scrollIntoViewIfNeeded();
+    const lb = await lifted.boundingBox();
+    if (lb) await page.screenshot({ path: `.shots/out/viz-jira-ticket-kv${suffix}.png`, clip: { x: Math.max(0, lb.x - 8), y: Math.max(0, lb.y - 8), width: Math.min(W, lb.width + 16), height: Math.min(Number(flag("h", 1500)) - Math.max(0, lb.y - 8), lb.height + 140) } });
+  }
   // The panel sits in the work group's own scroller: bring it to the top of the viewport and clip.
   const panel = page.locator("[data-mcp-jira]:has([data-jira-ticket])").first();
   if (await panel.count()) {

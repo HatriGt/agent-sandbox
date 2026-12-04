@@ -12,12 +12,16 @@
  * Pure and dependency-free so the server's `node:test` suite can cover it directly.
  */
 
+import { liftJiraKv } from "./viz-jira";
+
 const HEADING_RE = /^\s{0,3}#{1,6}\s/;
 const TABLE_ROW_RE = /^\s*\|.*\|\s*$/;
 const FENCE_RE = /^\s*(?:```|~~~)/;
 
 export function normalizeBlocks(markdown: string): string {
-  const lines = String(markdown ?? "").split("\n");
+  // A `**KEY: summary**` line over a ```kv fence of Jira fields is the ticket, whatever the agent
+  // called the fence (lib/viz-jira liftJiraKv).
+  const lines = liftJiraKv(String(markdown ?? "")).split("\n");
   const out: string[] = [];
   let inFence = false;
   const blank = (l: string | undefined) => l === undefined || l.trim() === "";

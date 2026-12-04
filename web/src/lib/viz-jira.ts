@@ -89,7 +89,7 @@ const CATEGORY_WORDS: Array<[RegExp, JiraCategory]> = [
     "done",
   ],
   [
-    /^(in progress|in-progress|doing|started|active|in development|in dev|development|in review|review|reviewing|code review|in qa|qa|testing|in test|in testing|verifying|ready for qa|ready for review|ready to test|ready for test)$/i,
+    /^(in progress|in-progress|doing|started|active|in development|in dev|development|in review|review|reviewing|code review|in qa|qa|testing|in test|in testing|verifying|ready for qa|ready for review|ready to test|ready for test|ready for deployment|ready for release|ready to deploy|deploying|uat|in uat|staged|staging)$/i,
     "doing",
   ],
   [
@@ -240,6 +240,10 @@ function placeField(issue: JiraIssue, f: string) {
     issue.reporter = t[2].trim();
   } else if ((t = f.match(/^(points|sp|estimate)\s*:\s*(.+)$/i))) {
     issue.extra.push(`${t[2].trim()} pts`);
+  } else if ((t = f.match(/^comments?\s*:\s*(\d+)$/i))) {
+    issue.comments = Number(t[1]);
+  } else if ((t = f.match(/^(sprint)\s*:\s*(.+)$/i))) {
+    issue.sprint = t[2].trim();
   } else if ((t = f.match(DATE_RE)) && !issue.due) {
     issue.due = t[1];
   } else if (/^#[\w-]+(?:\s+#[\w-]+)*$/.test(f)) {
@@ -263,6 +267,10 @@ function placeField(issue: JiraIssue, f: string) {
     issue.assignee = f.slice(1).trim();
   } else if (lower === "unassigned") {
     issue.assignee = undefined;
+  } else if (/^[A-Za-z][\w /-]{0,24}:\s*\S/.test(f)) {
+    // "Development: 1 open PR", "Watchers: 2" — a labelled fact nobody listed above is a fact
+    // on the ticket, never a person
+    issue.extra.push(f.replace(/\s*:\s*/, ": "));
   } else if (!issue.assignee && f.length <= 40 && !/\s{2,}/.test(f)) {
     issue.assignee = f;
   } else {
@@ -531,7 +539,12 @@ export function isTicket(set: JiraSet): boolean {
     i.links?.length ||
     i.parent ||
     i.components?.length ||
-    i.fixVersions?.length
+    i.fixVersions?.length ||
+    // the facts only a full read carries (a lifted kv fence, a fence with reporter/created lines)
+    i.reporter ||
+    i.createdAt ||
+    i.resolution ||
+    i.extra.length
   );
 }
 
@@ -769,4 +782,138 @@ export function agoLabel(iso: string, now = new Date()): string | undefined {
   if (d === 1) return "yesterday";
   if (d < 14) return `${d}d ago`;
   return shortDate(iso.slice(0, 10), now);
+}
+
+// ---------------------------------------------------------------- a kv fence that is an issue
+
+// The live rewrite (viz/live-blocks) tags a fence under a heading `kv__live<n>`: the tag rides
+// along to the jira fence so the slot keeps its place.
+const KV_FENCE_RE = /^\s*```\s*kv(__live\d+)?\s*$/i;
+const FENCE_END_RE = /^\s*```\s*$/;
+const KV_ROW_RE = /^\s*([A-Za-z][\w /-]{0,24}?)\s*:\s*(.+?)\s*$/;
+const KEY_IN_TEXT_RE = /\b([A-Z][A-Z0-9_]{1,9}-\d{1,7})\b/;
+/** The facts a Jira issue has; a kv fence with Status and two of these is an issue, whatever the agent called the fence. */
+const JIRA_FACT_KEYS = new Set([
+  "type", "issue type", "issuetype", "priority", "assignee", "reporter", "project", "labels", "label",
+  "sprint", "due", "due date", "created", "updated", "resolution", "components", "component",
+  "fix version", "fix versions", "parent", "epic", "key", "issue", "ticket",
+]);
+
+/**
+ * Agents keep answering "the details of SPC-2474" with a bold `**KEY: summary**` line and a
+ * ```kv fence of its fields, whatever the prompt says. The console lifts that pair into the one
+ * thing it is — a one-issue ```jira fence, so the ticket draws — before markdown sees it. The
+ * heading line is folded into the fence (the ticket's header carries the key and the title);
+ * prose around the fence stays prose. A kv fence that is not an issue is left alone.
+ */
+export function liftJiraKv(markdown: string): string {
+  if (!/```\s*kv/i.test(markdown)) return markdown;
+  const lines = markdown.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const open = KV_FENCE_RE.exec(line);
+    if (open) {
+      let end = -1;
+      for (let j = i + 1; j < lines.length; j++)
+        if (FENCE_END_RE.test(lines[j])) {
+          end = j;
+          break;
+        }
+      const lifted = end > 0 ? liftKv(lines.slice(i + 1, end), out) : null;
+      if (lifted) {
+        out.push("```jira" + (open[1] ?? ""), ...lifted, "```");
+        i = end;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join("\n");
+}
+
+/** The ```jira lines for a kv body that is an issue (the heading above it, if that is where the key is, is taken off `out`), else null. */
+function liftKv(body: string[], out: string[]): string[] | null {
+  const rows: Array<[string, string]> = [];
+  for (const l of body) {
+    if (!l.trim()) continue;
+    const m = l.match(KV_ROW_RE);
+    if (!m) return null;
+    rows.push([m[1].toLowerCase().trim(), m[2]]);
+  }
+  if (rows.length < 3) return null;
+  const keys = new Set(rows.map(([k]) => k));
+  if (!keys.has("status") && !keys.has("state")) return null;
+  let facts = 0;
+  for (const k of keys) if (JIRA_FACT_KEYS.has(k)) facts++;
+  if (facts < 2) return null;
+  const get = (...names: string[]) => rows.find(([k]) => names.includes(k))?.[1];
+  // The key: a Key / Issue / Ticket row, else the nearest line above the fence that names one.
+  let key = KEY_IN_TEXT_RE.exec(get("key", "issue", "ticket") ?? "")?.[1];
+  let summary = get("summary", "title");
+  let headingAt = -1;
+  if (!key) {
+    for (let j = out.length - 1, seen = 0; j >= 0 && seen < 3; j--) {
+      // the streaming reveal's zero-width sentinel may sit in the heading: not a character
+      const l = out[j].replace(/[​‌‍﻿]/g, "");
+      if (!l.trim()) continue;
+      seen++;
+      const m = KEY_IN_TEXT_RE.exec(l);
+      if (m) {
+        key = m[1];
+        headingAt = j;
+        if (!summary) {
+          summary = l
+            .replace(/[*_`#]/g, "")
+            .replace(KEY_IN_TEXT_RE, "")
+            .replace(/^\s*[:\-–—|]\s*/, "")
+            .replace(/\s*[:\-–—|]\s*$/, "")
+            .trim();
+        }
+        break;
+      }
+      break; // only the line right above the fence names it
+    }
+  }
+  if (!key) return null;
+  if (headingAt >= 0) {
+    out.splice(headingAt, 1);
+    while (out.length && !out[out.length - 1].trim()) out.pop();
+  }
+  const head: string[] = [];
+  const fields: string[] = [];
+  const tail: string[] = [];
+  const used = new Set(["key", "issue", "ticket", "summary", "title", "project"]);
+  const take = (names: string[], put: (v: string) => void) => {
+    for (const [k, v] of rows)
+      if (names.includes(k) && !used.has(k)) {
+        used.add(k);
+        put(v);
+      }
+  };
+  take(["status", "state"], (v) => fields.push(`status: ${v}`));
+  take(["type", "issue type", "issuetype"], (v) => fields.push(`type: ${v}`));
+  take(["priority"], (v) => fields.push(`priority: ${v}`));
+  take(["assignee"], (v) => fields.push(/^(unassigned|none|—|-)$/i.test(v) ? "unassigned" : `assignee: ${v}`));
+  take(["reporter"], (v) => fields.push(`reporter: ${v}`));
+  take(["due", "due date"], (v) => fields.push(DATE_RE.test(v) ? `due: ${v.slice(0, 10)}` : `Due: ${v}`));
+  take(["updated"], (v) => fields.push(`updated: ${v}`));
+  take(["labels", "label"], (v) => fields.push(`labels: ${v}`));
+  take(["sprint"], (v) => fields.push(`sprint: ${v}`));
+  take(["url", "link"], (v) => fields.push(v));
+  take(["created"], (v) => tail.push(`created: ${v}`));
+  take(["resolution"], (v) => tail.push(`resolution: ${v}`));
+  take(["components", "component"], (v) => tail.push(`components: ${v}`));
+  take(["fix version", "fix versions"], (v) => tail.push(`fix: ${v}`));
+  take(["parent", "epic"], (v) => tail.push(`parent: ${v}`));
+  take(["attachments"], (v) => (/^\d+$/.test(v) ? tail.push(`attachments: ${v}`) : fields.push(`Attachments: ${v}`)));
+  take(["description"], (v) => tail.push(`> ${v}`));
+  for (const [k, v] of rows) {
+    if (used.has(k)) continue;
+    used.add(k);
+    const label = k.replace(/\b\w/g, (c) => c.toUpperCase());
+    fields.push(`${label}: ${v}`);
+  }
+  head.push([key, summary || key, ...fields].join(" | "));
+  return [...head, ...tail];
 }

@@ -90,7 +90,7 @@ export const AGENT_SYS_PROMPT =
   '{"type":"bar"|"line"|"area"|"donut","title","labels":[…],"values":[…]} (or "series":[{"name","data"}], ' +
   "max 8). Line-per-item fences: ```stats 'Label: value | +12% | note' ('!' after the delta when down " +
   "is good); ```tree paths or tree glyphs; ```flow 'build ✓ -> test ✗' ('…' = running); ```timeline " +
-  "'time | event ✓'; ```steps '1. Title ✓'; ```progress 'label: 72%'; ```kv 'key: value'; ```badges " +
+  "'time | event ✓'; ```steps '1. Title ✓'; ```progress 'label: 72%'; ```kv 'key: value' (never for a Jira issue: that is ```jira); ```badges " +
   "'label: healthy|down'; ```http 'GET /path → 200 OK · 48ms'; ```deps 'pkg 1.2.3 → 2.0.0'; ```funnel " +
   "'stage: value'; ```gantt 'label | start | end'. Callouts: '> [!NOTE]'. " +
   "JIRA ISSUES you read, create or move → ```jira, one issue per line 'KEY-123 | summary | status | type | " +

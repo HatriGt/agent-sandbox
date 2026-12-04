@@ -47,6 +47,12 @@ function Facts({ issue }: { issue: JiraIssue }) {
     const ago = agoLabel(issue.updated);
     if (ago) rows.push(["Updated", <span key="u" title={issue.updated}>{ago}</span>]);
   }
+  if (issue.comments !== undefined && !issue.commentList?.length) rows.push(["Comments", String(issue.comments)]);
+  // The facts nobody listed above ("Development: 1 open PR"): the label is the row's label.
+  for (const x of issue.extra) {
+    const m = x.match(/^([^:]{1,25}):\s*(.+)$/);
+    rows.push(m ? [m[1], m[2]] : ["Also", x]);
+  }
   if (rows.length === 0) return null;
   return (
     <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] gap-x-6 gap-y-1 px-4 pt-1 pb-3 text-meta" data-jira-facts={rows.length}>
@@ -180,7 +186,7 @@ export function JiraTicket({ set, className }: { set: JiraSet; className?: strin
           </h3>
         )}
       </div>
-      {issue.description ? <Description text={issue.description} /> : <p className="text-faint m-0 px-4 pb-3 text-micro">No description.</p>}
+      {issue.description && <Description text={issue.description} />}
       <Facts issue={issue} />
       {subs.length > 0 && (
         <>

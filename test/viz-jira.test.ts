@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adfText, agoLabel, dueLabel, initials, isTicket, jiraCategory, jiraFromPayload, jiraTally, parseJira } from "../web/src/lib/viz-jira.ts";
+import { adfText, agoLabel, dueLabel, initials, isTicket, jiraCategory, jiraFromPayload, jiraTally, liftJiraKv, parseJira } from "../web/src/lib/viz-jira.ts";
+import { normalizeBlocks } from "../web/src/lib/markdown-normalize.ts";
 import { fenceIdentity } from "../web/src/lib/viz-identity.ts";
 import { parseLinks } from "../web/src/lib/viz-auto.ts";
 import { mcpPayload } from "../web/src/lib/mcp.ts";
@@ -356,4 +357,66 @@ test("jira mcp real shape: the rovo server's data envelope, an HTML description,
   const s2 = p2 && "value" in p2 ? jiraFromPayload(p2.value) : null;
   assert.equal(s2?.issues[0].key, "SPC-2474");
   assert.equal(s2?.issues[0].summary, "");
+});
+
+test("jira lift: a **KEY: summary** line over a kv fence of Jira fields becomes the one-issue fence, the ticket", () => {
+  const reply = [
+    "**SPC-2474: BE - Reports are missing on Reporting Group**",
+    "",
+    "```kv",
+    "Type: Bug",
+    "Status: Ready for Deployment",
+    "Priority: Medium",
+    "Assignee: Ajeethkumar Ravichandran",
+    "Reporter: Joshua AndersonThomas",
+    "Created: 2026-12-01",
+    "Updated: 2026-12-04",
+    "Due: 2026-12-04",
+    "Labels: Spacehypercare",
+    "Comments: 2",
+    "Development: 1 open GitHub PR, 1 successful build",
+    "```",
+    "",
+    "**Impact:** Reports are missing in the Reporting group tile.",
+  ].join("\n");
+  const lifted = liftJiraKv(reply);
+  assert.doesNotMatch(lifted, /```kv/);
+  assert.doesNotMatch(lifted, /\*\*SPC-2474/, "the heading folds into the fence");
+  assert.match(lifted, /\*\*Impact:\*\* Reports are missing/, "prose around the fence stays prose");
+  const fence = lifted.match(/```jira\n([\s\S]*?)\n```/)?.[1] ?? "";
+  const set = parseJira(fence);
+  assert.ok(set);
+  assert.equal(isTicket(set), true);
+  const t = set.issues[0];
+  assert.equal(t.key, "SPC-2474");
+  assert.equal(t.summary, "BE - Reports are missing on Reporting Group");
+  assert.equal(t.status, "Ready for Deployment");
+  assert.equal(t.category, "doing");
+  assert.equal(t.type, "Bug");
+  assert.equal(t.priority, "Medium");
+  assert.equal(t.assignee, "Ajeethkumar Ravichandran");
+  assert.equal(t.reporter, "Joshua AndersonThomas");
+  assert.equal(t.due, "2026-12-04");
+  assert.equal(t.createdAt, "2026-12-01");
+  assert.equal(t.comments, 2);
+  assert.deepEqual(t.labels, ["Spacehypercare"]);
+  assert.deepEqual(t.extra, ["Development: 1 open GitHub PR, 1 successful build"], "a labelled fact is a fact, never the assignee");
+  // The same through the markdown normaliser.
+  assert.match(normalizeBlocks(reply), /```jira\nSPC-2474 \| BE - Reports/);
+  // A Key row names the issue when there is no heading; a kv fence that is not an issue is left alone.
+  const keyed = liftJiraKv("```kv\nKey: APE-921\nSummary: Configure API Gateway\nStatus: To Do\nAssignee: Vinny Chawla\nPriority: Medium\n```");
+  assert.match(keyed, /```jira\nAPE-921 \| Configure API Gateway \| status: To Do/);
+  const plain = "```kv\nHost: a\nPort: 80\nStatus: up\n```";
+  assert.equal(liftJiraKv(plain), plain);
+  const noKey = "Some facts:\n\n```kv\nStatus: Done\nAssignee: me\nPriority: Low\n```";
+  assert.equal(liftJiraKv(noKey), noKey, "without a key there is no issue to draw");
+});
+
+test("jira lift: a live-tagged kv fence (kv__live1, the fence under a heading) lifts and keeps its tag", () => {
+  const md = "**SPC-2480: Tile shows Space**\n\n```kv__live1\nStatus: Blocked\nPriority: Highest\nReporter: Joshua\n```";
+  const lifted = liftJiraKv(md);
+  assert.match(lifted, /^```jira__live1\nSPC-2480 \| Tile shows Space \| status: Blocked/);
+  // Still open while streaming (no closing fence): left alone until it closes.
+  const open = "**SPC-2480: Tile shows Space**\n\n```kv__live1__open\nStatus: Blocked\nPriority: Highest";
+  assert.equal(liftJiraKv(open), open);
 });
