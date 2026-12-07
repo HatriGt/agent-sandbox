@@ -19,6 +19,7 @@ import {
   renderTemplate,
   safeEqual,
   templateContext,
+  unattendedPreamble,
   verifyGithubSignature,
   MAX_FIRES_PER_HOUR,
   shouldDestroyBox,
@@ -190,6 +191,7 @@ test("dispatcher: fires through startRun with trigger provenance; overlapping ev
   const r1 = await d.fire(row, { payload, event: "issues", match });
   assert.equal(r1.outcome, "started");
   assert.ok(calls[0].task.startsWith("Fix #12"));
+  assert.match(calls[0].task, /without asking for permission/, "the preamble tells the run the task is already approved");
   assert.equal(calls[0].startedBy.kind, "trigger");
   assert.equal(calls[0].startedBy.subject.number, 12);
   assert.deepEqual(calls[0].repos, [{ repo: "o/r" }]);
@@ -306,6 +308,20 @@ test("dispatcher: an event over the storm cap waits and starts when the window f
   const dropped = listDeliveries(db, "u1", row.id)[0];
   assert.deepEqual([dropped.outcome, dropped.facts?.subject?.number], ["skipped", 300]);
   assert.match(dropped.detail ?? "", /paused/);
+});
+
+test("unattended preamble: the approved task outranks the PR-only default; permission is never a question", () => {
+  const p = unattendedPreamble({ name: "Force-merge PR #196", kind: "schedule", prOnly: true });
+  assert.match(p, /written and approved when this automation was created/);
+  assert.match(p, /without asking for permission or confirmation first/);
+  assert.match(p, /Unless the task says otherwise/);
+  assert.match(p, /gh pr merge/);
+  assert.doesNotMatch(p, /never merge/, "a scheduled merge must not be told never to merge");
+  assert.doesNotMatch(p, /ask instead of guessing/);
+  assert.match(p, /stop and report exactly what you found/);
+  const q = unattendedPreamble({ name: "Review", kind: "watch", prOnly: false });
+  assert.doesNotMatch(q, /default branch/);
+  assert.match(q, /Do not ask a question to get permission/);
 });
 
 test("box policy: destroy only finished runs, per the automation's setting; normalize keeps it", async () => {
