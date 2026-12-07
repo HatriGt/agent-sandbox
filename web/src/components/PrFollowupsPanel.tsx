@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
  * webhook makes it instant — and "Install on GitHub" puts it on an org or a repo in one click.
  * Automations can override the first two per automation.
  */
-export function PrFollowupsPanel() {
+export function PrFollowupsPanel({ bare = false }: { bare?: boolean } = {}) {
   const [prefs, setPrefs] = React.useState<PrFollowupPrefs | null>(null);
   const [hook, setHook] = React.useState<{ id: string; events: string[] } | null>(null);
   const [fresh, setFresh] = React.useState<{ hookUrl: string; secret: string } | null>(null);
@@ -92,11 +92,13 @@ export function PrFollowupsPanel() {
 
   if (!prefs) return null;
   return (
-    <section aria-label="PR follow-ups" className="bg-card mt-8 rounded-xl border px-4 py-4 @7xl:mt-0">
-      <div className="mb-3 flex items-center gap-2">
-        <GitPullRequest className="text-muted-foreground size-4" aria-hidden />
-        <h2 className="text-foreground text-meta font-medium">After a PR is opened</h2>
-      </div>
+    <section aria-label="PR follow-ups" className={bare ? undefined : "bg-card mt-8 rounded-xl border px-4 py-4 @7xl:mt-0"}>
+      {!bare && (
+        <div className="mb-3 flex items-center gap-2">
+          <GitPullRequest className="text-muted-foreground size-4" aria-hidden />
+          <h2 className="text-foreground text-meta font-medium">After a PR is opened</h2>
+        </div>
+      )}
       <div className="flex flex-col gap-3">
         <label className="flex items-center justify-between gap-3">
           <span className="text-meta">

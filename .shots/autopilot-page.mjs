@@ -317,6 +317,15 @@ console.log("sheet:", JSON.stringify(sheet));
 await page.keyboard.press("Escape");
 await page.waitForTimeout(500);
 
+// The PR rules (keep green, address reviews, /agent anywhere, the webhook) live in a sheet off one quiet button; the page itself is the grid.
+console.log("page sections:", JSON.stringify(await page.evaluate(() => [...document.querySelectorAll("main section, main h2")].map((el) => (el.getAttribute("aria-label") ?? el.textContent).replace(/\s+/g, " ").trim().slice(0, 40)))));
+await page.getByRole("button", { name: "PR rules", exact: true }).click();
+await page.waitForSelector("[role=dialog]", { timeout: 10000 });
+await page.waitForTimeout(900);
+await page.locator("[role=dialog]").screenshot({ path: out("pr-rules") });
+await page.keyboard.press("Escape");
+await page.waitForTimeout(500);
+
 // The archive: one-time tasks finished more than ten days ago sit behind one line under the grid.
 const archiveBtn = page.getByRole("button", { name: /^Archived/ });
 console.log("archive line:", JSON.stringify((await archiveBtn.innerText()).replace(/\s+/g, " ").trim()), "open:", await archiveBtn.getAttribute("aria-expanded"));

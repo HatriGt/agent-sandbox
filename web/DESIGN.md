@@ -1972,6 +1972,19 @@ button. Two toasts narrated it on top.
   `.shots/interrupt-<n>-<state>-<scheme>.png`, with a per-step readout of bubble label, state pill
   and seams.
 
+## Round: the Automations page is the grid (2026-12-07)
+
+"Why show these on the main automation page? Keep it clean." The list page carried, under the grid,
+an "Add another from a recipe" gallery (six cards, whenever fewer than four rules existed) and a
+sticky "After a PR is opened" settings panel beside it from 120rem. Both are gone from the page: it
+is the one intro line, the grid, and two buttons on the right — a ghost *PR rules* that opens the
+follow-up settings (keep green, address reviews, `/agent` anywhere, the webhook install) in a sheet
+titled "After a PR is opened", and the filled *New automation*. Recipes appear only on the empty
+state, where they teach what the kinds are for; a page with rows never shows them. The rule: a
+page with a grid shows the grid; settings open from a quiet control, and teaching material belongs
+to the empty state, not beside live work. Proof: `.shots/autopilot-page.mjs` shoots
+`autopilot-pr-rules-{light,dark}.png` from the button.
+
 ## Round: what starts an automation, as four needs (2026-12-07)
 
 The editor's "Starts on" was a five-way segmented strip of mechanisms — Schedule · Webhook · GitHub ·

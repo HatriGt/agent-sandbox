@@ -276,6 +276,7 @@ export function Automations({ onOpenBox, onOpenPlaybooks, onOpenRuns }: { onOpen
   const [attempt, setAttempt] = React.useState(0);
   // `key` pins the editor instance across create → edit, so the shown-once webhook URL survives the save.
   const [editing, setEditing] = React.useState<{ id: string | null; draft: AutomationDraft; key?: string } | null>(null);
+  const [prRules, setPrRules] = React.useState(false);
   // Keep the last draft while the sheet slides shut so its content doesn't vanish mid-exit.
   const lastEditing = React.useRef<typeof editing>(null);
   if (editing) lastEditing.current = editing;
@@ -346,15 +347,18 @@ export function Automations({ onOpenBox, onOpenPlaybooks, onOpenRuns }: { onOpen
       {/* On a wide page the list and the PR rules sit side by side: the rules are settings you
           glance at, not something to scroll past the whole list to reach. From 120rem, so the
           ten-column table keeps its full width beside the panel. */}
-      <div className="@min-[120rem]:grid @min-[120rem]:grid-cols-[minmax(0,1fr)_24rem] @min-[120rem]:items-start @min-[120rem]:gap-x-10">
-       <div className="min-w-0">
+      <div className="min-w-0">
         <div className="mb-4 flex flex-wrap items-center gap-3">
           <p className="text-muted-foreground min-w-0 flex-[1_1_20rem] text-meta">
             <span className="text-foreground">When</span> work starts on its own — a schedule, a webhook, a GitHub event, or after another run. Each opens a PR at most and leaves a receipt.
           </p>
           <AnimatePresence initial={false}>
             {rows && rows.length > 0 && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}>
+              <motion.div className="flex items-center gap-1.5" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}>
+                <Button size="sm" variant="ghost" onClick={() => setPrRules(true)}>
+                  <GitPullRequest />
+                  PR rules
+                </Button>
                 <Button size="sm" onClick={() => setEditing({ id: null, draft: blank() })}>
                   <Plus />
                   New automation
@@ -421,12 +425,14 @@ export function Automations({ onOpenBox, onOpenPlaybooks, onOpenRuns }: { onOpen
             />
           )}
         </Swap>
-        {rows && rows.length > 0 && rows.filter((a) => !isOnce(a)).length < 4 && <RecipeGallery recipes={RECIPES} onPick={pickRecipe} heading="Add another from a recipe" className="mt-8" />}
-       </div>
-        <div className="min-w-0 @min-[120rem]:sticky @min-[120rem]:top-6">
-          <PrFollowupsPanel />
-        </div>
       </div>
+
+      {/* What happens after any PR an agent opened: settings, not a row, so they live in a sheet off one quiet button. */}
+      <Sheet open={prRules} onOpenChange={setPrRules}>
+        <SheetContent title="After a PR is opened" description="Rules for every PR an agent opens, and the /agent command on any PR." className="w-[min(34rem,calc(100vw-1rem))]">
+          <PrFollowupsPanel bare />
+        </SheetContent>
+      </Sheet>
 
       <Sheet open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         {shown && (
