@@ -5,13 +5,14 @@ import type { Principal } from "./identity.js";
 import type { Dispatcher } from "./trigger-dispatch.js";
 import type { FollowupEngine } from "./pr-followup-engine.js";
 import { OPERATOR_OWNER } from "./user-store.js";
-import { deliveryKeys, matchGithub, normalizeTrigger, renderTemplate, templateContext, verifyGithubSignature, type AutomateReject } from "./triggers.js";
+import { deliveryKeys, matchGithub, normalizeTrigger, renderTemplate, templateContext, verifyGithubSignature, type AutomateReject, type TriggerKind } from "./triggers.js";
 import {
   claimDelivery, createTrigger, deleteTrigger, getTrigger, getTriggerById, lastPayload, listDeliveries, listTriggers, logDelivery, markDeliveryTest,
   revealSecret, revealSigningSecret, rotateSecret as rotateTriggerSecret, savePayload, setEnabled, setSigningSecret, updateTrigger, viewTrigger,
   type DeliveryReason, type TriggerRow,
 } from "./trigger-store.js";
 import { normalizeAlert, testPayload, verifyPreset } from "./alert-presets.js";
+import { samplePayload, sampleSpecOf } from "./trigger-samples.js";
 import crypto from "node:crypto";
 import { startedByOf } from "./started-by.js";
 import { threadSchedule } from "./thread-schedule.js";
@@ -118,17 +119,23 @@ export function registerTriggerRoutes(app: Express, c: TriggerRouteCtx): void {
     }
   });
 
-  // Live template preview: render a draft template against the trigger's last real payload (or a
-  // sample the editor supplies). Pure — nothing is started. Registered before
-  // /triggers/:id.json, which would otherwise match "preview.json".
+  // Live template preview: render a draft template against the trigger's last real payload, or —
+  // until one arrives — a sample of the event the draft listens for (src/trigger-samples.ts), so a
+  // new automation previews as the prose a run will see instead of hollow placeholders. Pure —
+  // nothing is started. Registered before /triggers/:id.json, which would otherwise match
+  // "preview.json".
   app.post("/triggers/preview.json", (req, res) => {
     if (!c.dashAuthed(req, res)) return;
-    const b = (req.body ?? {}) as { taskTemplate?: unknown; id?: unknown; name?: unknown };
+    const b = (req.body ?? {}) as { taskTemplate?: unknown; id?: unknown; name?: unknown; kind?: unknown; spec?: unknown };
     if (typeof b.taskTemplate !== "string") return void res.status(400).json({ error: "taskTemplate is required" });
     const owner = ownerOfP(c.principalOf(res), typeof b.id === "string" ? b.id : undefined);
-    const payload = typeof b.id === "string" ? lastPayload(c.db, owner, b.id) : undefined;
-    const r = renderTemplate(b.taskTemplate, templateContext(payload, { trigger: { name: typeof b.name === "string" ? b.name : "" }, now: new Date().toISOString() }));
-    res.json({ ...r, hasPayload: payload !== undefined });
+    const real = typeof b.id === "string" ? lastPayload(c.db, owner, b.id) : undefined;
+    const kind = typeof b.kind === "string" ? (b.kind as TriggerKind) : undefined;
+    const sample = real === undefined && kind ? samplePayload(kind, sampleSpecOf(b.spec)) : undefined;
+    const extra = { trigger: { name: typeof b.name === "string" ? b.name : "" }, now: new Date().toISOString(), ...(sample?.extra ?? {}) };
+    const r = renderTemplate(b.taskTemplate, templateContext(real ?? sample?.payload, extra));
+    const source: "payload" | "sample" | "none" = real !== undefined ? "payload" : sample ? "sample" : "none";
+    res.json({ ...r, hasPayload: real !== undefined, source, ...(sample ? { sampleLabel: sample.label } : {}) });
   });
 
   app.post("/triggers/:id.json", (req, res) => {

@@ -250,7 +250,8 @@ a "Post to PR" action.
 **Automations.** A list, not a canvas. Row = name · trigger glyph (clock / webhook / GitHub / chain)
 · "when" in words ("Weekdays 02:00", "issue labelled `agent`") · harness · last run receipt chip ·
 next fire · switch. Create/edit in a right-hand sheet: source, filter, task template with a
-live-rendered preview against the last real payload, harness pick, budget, PR-comment toggle. A
+live-rendered preview against the last real payload (until one arrives, against a sample of the
+event the draft listens for: src/trigger-samples.ts), harness pick, budget, PR-comment toggle. A
 "Run now" button is the test path. Chains are drawn as a two-node row, never a graph.
 
 **Harnesses.** Tabs: Drivers (cards with capability badges: gate / side question / plan / resume,

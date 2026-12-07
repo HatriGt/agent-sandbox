@@ -3,7 +3,7 @@ import { AlarmClock, ArrowUpRight, CalendarClock, ChevronRight, Copy, FlaskConic
 import type { LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { api, type AlertPreset, type Automation, type AutomationDelivery, type AutomationDraft, type AutomationKind, type GithubEvent, type PrFollow, type TaskFacts, type WatchEvent } from "@/lib/api";
+import { api, type AlertPreset, type Automation, type AutomationDelivery, type AutomationDraft, type AutomationKind, type GithubEvent, type PrFollow, type TaskFacts, type TriggerPreview, type WatchEvent } from "@/lib/api";
 import { fmtAgo, friendlyName } from "@/lib/format";
 import { useCached, writeCache } from "@/lib/cache";
 import { Button } from "@/components/ui/button";
@@ -1075,20 +1075,24 @@ function Editor({
   const [saving, setSaving] = React.useState(false);
   const [running, setRunning] = React.useState(false);
   const [hook, setHook] = React.useState<{ url: string; secret: string } | null>(null);
-  const [preview, setPreview] = React.useState<{ text: string; missing: string[]; hasPayload: boolean } | null>(null);
+  const [preview, setPreview] = React.useState<TriggerPreview | null>(null);
   const set = (patch: Partial<AutomationDraft>) => setD((cur) => ({ ...cur, ...patch }));
   const setSpec = (patch: Partial<AutomationDraft["spec"]>) => setD((cur) => ({ ...cur, spec: { ...cur.spec, ...patch } }));
 
-  // Live preview, debounced: the controller renders the template against the last real payload.
+  // Live preview, debounced: the controller renders the template against the last real payload, or
+  // until one arrives a sample of the event the draft listens for (so the sample follows the event,
+  // label, command, preset and watch choices as they change).
+  const sampleKey = JSON.stringify([d.kind, d.spec.event, d.spec.label, d.spec.command, d.spec.watch, d.spec.branch, d.spec.preset]);
   React.useEffect(() => {
     const t = setTimeout(() => {
       api
-        .previewTrigger(d.taskTemplate, id ?? undefined, d.name)
+        .previewTrigger(d.taskTemplate, id ?? undefined, d.name, d.kind, d.spec)
         .then(setPreview)
         .catch(() => setPreview(null));
     }, 250);
     return () => clearTimeout(t);
-  }, [d.taskTemplate, d.name, id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- d.spec is read through sampleKey
+  }, [d.taskTemplate, d.name, id, sampleKey]);
 
   const save = async () => {
     setSaving(true);
@@ -1436,12 +1440,20 @@ function Editor({
         <Textarea className="min-h-28 font-mono text-meta" value={d.taskTemplate} onChange={(e) => set({ taskTemplate: e.target.value })} />
         <div className="bg-muted/40 mt-2 rounded-lg border px-3 py-2.5">
           <p className="label text-faint mb-1">
-            Preview {preview?.hasPayload ? "· against the last real payload" : id ? "· no payload received yet" : ""}
+            Preview{" "}
+            {preview?.source === "payload"
+              ? "· against the last real payload"
+              : preview?.source === "sample"
+                ? `· against a sample ${preview.sampleLabel ?? "event"}, until the first real one arrives`
+                : id
+                  ? "· no payload received yet"
+                  : ""}
           </p>
           <p className="text-foreground text-meta whitespace-pre-wrap break-words">{preview ? preview.text || <span className="text-faint">empty</span> : "…"}</p>
           {preview && preview.missing.length > 0 && (
             <p className="text-attention-text mt-1.5 text-micro">
-              Empty until a payload has: {preview.missing.map((m) => `{{${m}}}`).join(", ")}
+              {preview.source === "sample" ? `Not in a ${preview.sampleLabel ?? "sample"}: ` : "Empty until a payload has: "}
+              {preview.missing.map((m) => `{{${m}}}`).join(", ")}
             </p>
           )}
         </div>

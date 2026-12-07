@@ -471,3 +471,66 @@ test("parseAutomateRejects names the markers that could not be scheduled", () =>
   assert.match(r[0].reason, /not a time/);
   assert.match(r[1].reason, /repeating/);
 });
+
+/* ───────────────────────────── preview samples ───────────────────────────── */
+
+test("samplePayload: every GitHub event fills the template it is for, nothing missing", async () => {
+  const { samplePayload, sampleSpecOf } = await import("../src/trigger-samples.ts");
+  const pr = samplePayload("github", { event: "pr_opened" })!;
+  const r = renderTemplate('Review PR #{{pr.number}} "{{pr.title}}" in {{repo.full_name}} ({{pr.html_url}}) by {{pr.user.login}}.', templateContext(pr.payload, pr.extra));
+  assert.deepEqual(r.missing, []);
+  assert.equal(r.text, 'Review PR #42 "Add a retry to the nightly sync job" in octocat/hello-world (https://github.com/octocat/hello-world/pull/42) by monalisa.');
+  assert.equal(pr.label, "PR opened event");
+
+  const lab = samplePayload("github", { event: "issue_labeled", label: "needs-agent" })!;
+  const r2 = renderTemplate("{{label.name}} on #{{issue.number}} {{issue.title}}", templateContext(lab.payload));
+  assert.deepEqual(r2.missing, []);
+  assert.match(r2.text, /^needs-agent on #17 /);
+
+  const cmd = samplePayload("github", { event: "issue_comment", command: "/fix" })!;
+  const r3 = renderTemplate("{{comment.body}} — {{comment.user.login}} on {{issue.html_url}}", templateContext(cmd.payload));
+  assert.deepEqual(r3.missing, []);
+  assert.match(r3.text, /^\/fix /);
+
+  // A placeholder the event does not carry is still reported missing, so a typo shows.
+  const r4 = renderTemplate("{{pr.titel}} {{issue.title}}", templateContext(pr.payload));
+  assert.deepEqual(r4.missing, ["pr.titel", "issue.title"]);
+
+  // The untrusted draft spec is read defensively.
+  assert.deepEqual(sampleSpecOf({ event: "pr_opened", label: 7, watch: ["push", 3], extra: 1 }), { event: "pr_opened", label: undefined, command: undefined, watch: ["push"], branch: undefined, preset: undefined });
+  assert.deepEqual(sampleSpecOf(null).watch, undefined);
+});
+
+test("samplePayload: every watch event carries asb_event and the subject its template names", async () => {
+  const { samplePayload } = await import("../src/trigger-samples.ts");
+  const events = ["pr_opened", "pr_pushed", "pr_ready", "pr_merged", "pr_closed", "pr_reopened", "issue_opened", "issue_closed", "issue_reopened", "issue_labeled", "comment_created", "review_comment_created", "push", "run_failed", "run_succeeded", "release_published"] as const;
+  for (const ev of events) {
+    const s = samplePayload("watch", { watch: [ev] })!;
+    const ctx = templateContext(s.payload);
+    assert.equal(renderTemplate("{{event}} {{repo.full_name}}", ctx).text, `${ev} octocat/hello-world`, ev);
+    const need = ev.startsWith("pr_") || ev === "review_comment_created" ? "{{pr.number}} {{pr.title}}" : ev.startsWith("issue_") || ev === "comment_created" ? "{{issue.number}} {{issue.title}}" : ev === "push" ? "{{payload.ref}} {{payload.head_commit.message}}" : ev.startsWith("run_") ? "{{payload.workflow_run.name}} {{payload.workflow_run.conclusion}}" : "{{payload.release.tag_name}}";
+    assert.deepEqual(renderTemplate(need, ctx).missing, [], ev);
+  }
+  assert.equal(renderTemplate("{{pr.merged}}", templateContext(samplePayload("watch", { watch: ["pr_merged"] })!.payload)).text, "true");
+  assert.equal(renderTemplate("{{payload.ref}}", templateContext(samplePayload("watch", { watch: ["push"], branch: "release" })!.payload)).text, "refs/heads/release");
+  // The first chosen event is the one sampled.
+  assert.equal(samplePayload("watch", { watch: ["issue_opened", "pr_opened"] })!.label, "Issue opened event");
+});
+
+test("samplePayload: a preset webhook fills the default alert template, a plain webhook has payload.*, a chain has parent.*, a schedule none", async () => {
+  const { samplePayload } = await import("../src/trigger-samples.ts");
+  const { DEFAULT_ALERT_TEMPLATE } = await import("../src/alert-presets.ts");
+  for (const preset of ["sentry", "datadog", "pagerduty"] as const) {
+    const s = samplePayload("webhook", { preset })!;
+    const r = renderTemplate(DEFAULT_ALERT_TEMPLATE, templateContext(s.payload));
+    assert.deepEqual(r.missing, [], preset);
+    assert.match(s.label, /alert$/);
+  }
+  const w = samplePayload("webhook", {})!;
+  assert.deepEqual(renderTemplate("{{payload.event}} {{payload.service}}", templateContext(w.payload)).missing, []);
+  const c = samplePayload("chain", {})!;
+  const r = renderTemplate("After {{parent.headline}} ({{parent.state}})", templateContext(c.payload, c.extra));
+  assert.deepEqual(r.missing, []);
+  assert.match(r.text, /^After Opened PR #42/);
+  assert.equal(samplePayload("schedule", {}), undefined);
+});

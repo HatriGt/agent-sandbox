@@ -1578,11 +1578,22 @@ export const api = {
   runTrigger: (id: string) => post<{ result: AutomationResult }>(`/triggers/${encodeURIComponent(id)}/run.json`, {}),
   testTrigger: (id: string) => post<{ ok: boolean; test: true; result?: AutomationResult; skipped?: string; ignored?: string }>(`/triggers/${encodeURIComponent(id)}/test.json`, {}),
   triggerDeliveries: (id: string) => fetch(url(`/triggers/${encodeURIComponent(id)}/deliveries.json`), { headers: authHeaders }).then(parse<{ deliveries: AutomationDelivery[] }>),
-  previewTrigger: (taskTemplate: string, id?: string, name?: string) =>
-    post<{ text: string; missing: string[]; hasPayload: boolean }>("/triggers/preview.json", { taskTemplate, id, name }),
+  /** Live preview of a task template: against the automation's last real payload, else a sample of the draft's event. */
+  previewTrigger: (taskTemplate: string, id: string | undefined, name: string, kind: AutomationKind, spec: AutomationSpec) =>
+    post<TriggerPreview>("/triggers/preview.json", { taskTemplate, id, name, kind, spec }),
 };
 
 export type AutomationKind = "schedule" | "webhook" | "github" | "chain" | "watch";
+export interface TriggerPreview {
+  text: string;
+  /** Placeholders the payload (or sample) did not have; rendered as "". */
+  missing: string[];
+  hasPayload: boolean;
+  /** What the text was rendered against: a real payload, a sample of the draft's event, or nothing (a schedule). */
+  source: "payload" | "sample" | "none";
+  /** "PR opened", "Sentry alert", … when source is "sample". */
+  sampleLabel?: string;
+}
 export type GithubEvent = "issue_labeled" | "issue_comment" | "pr_opened";
 /** Repo-activity events the controller polls GitHub for (kind "watch"); no webhook involved. */
 export type WatchEvent =
