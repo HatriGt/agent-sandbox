@@ -710,11 +710,11 @@ export function diskFullFromLaunch(stdout: string): { freeKb: number; totalKb: n
  * Every run box (pool and session; never a package-store box) with its msb lifecycle status, from
  * `msb ls --format json` (robust to the variable-width text table). Newest-name order not guaranteed.
  */
-async function allRunBoxes(cfg: Config): Promise<Array<{ name: string; status: string }>> {
+async function allRunBoxes(cfg: Config): Promise<Array<{ name: string; status: string; image?: string }>> {
   const r = await msb(cfg, ["ls", "--format", "json"], false);
   return parseLsJson(r.stdout)
     .filter((e) => !isStoreBox(e.name))
-    .map((e) => ({ name: e.name, status: e.status }));
+    .map((e) => ({ name: e.name, status: e.status, image: e.image }));
 }
 
 /**
@@ -779,9 +779,9 @@ export async function forceRemoveBox(cfg: Config, box: string): Promise<void> {
  * msb's stale state so a later refill can recreate them cleanly instead of hitting "cannot start:
  * already running".
  */
-export async function reapDeadPoolBoxes(cfg: Config): Promise<string[]> {
+export async function reapDeadPoolBoxes(cfg: Config): Promise<Array<{ name: string; image?: string }>> {
   const boxes = await allRunBoxes(cfg);
-  const live: string[] = [];
+  const live: Array<{ name: string; image?: string }> = [];
   let claims: Map<string, number> | null = null;
   let kept: Set<string> | null = null;
   let parked: Set<string> | null = null;
@@ -789,7 +789,7 @@ export async function reapDeadPoolBoxes(cfg: Config): Promise<string[]> {
   for (const b of boxes) {
     const pool = b.name.startsWith(POOL_PREFIX);
     if (isRunning(b.status)) {
-      if (pool) live.push(b.name);
+      if (pool) live.push({ name: b.name, image: b.image });
       continue;
     }
     // A stopped box is either dead capacity (a pool box never claimed) or a SLEEPING RUN: idle-stopped,
@@ -850,6 +850,9 @@ export async function listPoolBoxes(cfg: Config): Promise<string[]> {
 export interface WarmBox {
   name: string;
   owner: string;
+  /** The image it booted from (`msb ls`), when the host reports one: the pool retires a box
+   *  from an older image instead of upgrading Claude Code inside it (src/pool.ts). */
+  image?: string;
 }
 
 /** Read the free-probe's last line: `claimed`, `warming`, or `free <owner>`. Pure. */
@@ -904,7 +907,7 @@ export async function listWarmBoxes(cfg: Config): Promise<WarmBox[]> {
   const carriesRun = (box: string) => !!(claims?.has(box) || kept?.has(box) || parked?.has(box));
   const sinceWakeMs = Date.now() - sleepFor(cfg).wokeAt();
   const available: WarmBox[] = [];
-  for (const box of live) {
+  for (const { name: box, image } of live) {
     // A run's box is skipped outright: no probe (one SSH round trip saved per run per sweep) and no
     // chance of being mistaken for wedged capacity.
     if (carriesRun(box)) continue;
@@ -943,7 +946,7 @@ export async function listWarmBoxes(cfg: Config): Promise<WarmBox[]> {
       }
     }
     const { state, owner } = probe!;
-    if (state === "free") available.push({ name: box, owner });
+    if (state === "free") available.push({ name: box, owner, image });
     else if (state === "claimed") {
       // Claimed in-box but no host marker (a claim whose host write failed): record it now, so the
       // stopped-box reaper and this one both know it is a run.

@@ -31,6 +31,28 @@ export function poolBoxAgeMs(name: string, nowMs = Date.now()): number | undefin
   return Number.isFinite(t) && t > 0 ? nowMs - t : undefined;
 }
 
+/**
+ * The image a warm box of this flavor boots from today, or "" when the flavor boots a snapshot
+ * (whose boxes report the base image, so nothing can be compared).
+ */
+export function poolImageOf(cfg: Config, agent: AgentKind): string {
+  const src = agent === "omp" ? ompRootSource(cfg) : claudeRootSource(cfg);
+  return src.snapshot ? "" : src.image;
+}
+
+/**
+ * Is this warm box from an image the pool no longer boots? A box born before an image update
+ * (src/image-update.ts) carries the previous Claude Code; the bootstrap used to upgrade it in place
+ * at claim time, and since the CLI became a ~410 MB native binary that upgrade fills a 1G root disk
+ * and leaves no claude at all (seen 2026-12-07: "claude native binary not installed" as the run's
+ * only words). Such a box is never handed out and the refill replaces it. A box whose image the
+ * host does not report, or a flavor on a snapshot, is not judged.
+ */
+export function staleImageBox(box: WarmBox, imageOf: (agent: AgentKind) => string): boolean {
+  const want = imageOf(poolBoxFlavor(box.name));
+  return !!box.image && !!want && box.image !== want;
+}
+
 /** Only boxes young enough that a full run still fits before their own max-duration kill. An
  *  undatable name is treated as stale — handing it out risks a mid-run kill. */
 export function freshPoolBoxes(available: readonly string[], maxAgeMs: number, nowMs = Date.now()): string[] {
@@ -141,7 +163,8 @@ export async function acquireBox(
     const maxAgeMs = (parseDurationSec(cfg.poolIdleTimeout) ?? 0) * 1000;
     // Only THIS delegation's flavor: a claude task must never claim an omp box and vice versa —
     // wrong toolchain, wrong memory tier, wrong snapshot.
-    const listed = (await listWarmBoxes(cfg)).filter((b) => poolBoxFlavor(b.name) === agent);
+    const imageOf = (a: AgentKind) => poolImageOf(cfg, a);
+    const listed = (await listWarmBoxes(cfg)).filter((b) => poolBoxFlavor(b.name) === agent && !staleImageBox(b, imageOf));
     const available = freshPoolBoxes(claimableBoxes(listed, owner), maxAgeMs);
     const warm = pickFreeBox(available);
     if (warm) {
@@ -279,8 +302,15 @@ export function refillPool(
         .map((owner) => ({ owner, tag: ownerTag(owner), agent: flavorOf(owner) }))
         .filter((o) => (o.agent === "omp" ? ompOn : claudeOn));
       const agentOfTag = new Map(holders.map((o) => [o.tag, o.agent]));
+      const imageOf = (a: AgentKind) => poolImageOf(cfg, a);
       const pool: WarmBox[] = [];
       for (const b of listed) {
+        // A box from an image the pool no longer boots is replaced, not upgraded in place.
+        if (!claiming.has(b.name) && staleImageBox(b, imageOf)) {
+          console.error(`[pool] removing warm box ${b.name}: it booted from ${b.image}, the pool now boots ${imageOf(poolBoxFlavor(b.name))}`);
+          await io.removeBox(cfg, b.name);
+          continue;
+        }
         // A box nobody may claim is only RAM: one whose owner left the list, one in a flavor its
         // owner no longer uses, or one warmed before boxes had owners.
         const keep = b.owner === BLANK_OWNER || agentOfTag.get(b.owner) === poolBoxFlavor(b.name);

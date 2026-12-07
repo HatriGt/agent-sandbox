@@ -52,11 +52,28 @@ import { CODE_MODE_PROMPT_PATH, CODE_MODE_SERVER } from "../code-mode/index.js";
  * consulted against `claude --version` (whose output is "X.Y.Z (Claude Code)") every time. The
  * version string is validated here because it lands inside a shell command.
  */
+/**
+ * Free KB the root disk must have before a WORKING Claude Code is upgraded in place. Since 2.1.3xx
+ * the npm package is a thin wrapper over a platform-native optional dependency of ~410 MB on disk,
+ * and npm keeps a cache copy of its tarball while it reifies. Measured 2026-12-07 on a 1G warm box
+ * born from the previous day's image: the upgrade filled the disk to 96 %, npm died, and the box
+ * was left with the wrapper alone ("claude native binary not installed") — the run failed before
+ * its first word. A box this small keeps the version it has; the pinned one reaches it through
+ * the image (src/image-update.ts), and the pool retires warm boxes from an older image.
+ */
+export const CLAUDE_UPGRADE_MIN_FREE_KB = 1_200_000;
+
 export function claudeInstallSh(version: string): string {
   if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) throw new Error(`invalid Claude Code version: ${JSON.stringify(version)}`);
+  // `claude --version` prints "X.Y.Z (Claude Code)"; it is EMPTY when claude is missing or when
+  // the wrapper is there without its native binary (the error goes to stderr, exit 1) — either way
+  // the install runs, loudly (set -e) if it cannot. A working other version is upgraded only when
+  // the disk can take it.
   return (
-    `[ "$(claude --version 2>/dev/null | cut -d' ' -f1)" = "${version}" ] || ` +
-    `npm i -g @anthropic-ai/claude-code@${version}`
+    `V=$(claude --version 2>/dev/null | cut -d' ' -f1); if [ "$V" != "${version}" ]; then ` +
+    `if [ -z "$V" ] || [ "$(df -Pk / 2>/dev/null | awk 'NR==2{print $4}')" -ge ${CLAUDE_UPGRADE_MIN_FREE_KB} ]; then ` +
+    `npm i -g @anthropic-ai/claude-code@${version}; ` +
+    `else echo "[claude] keeping Claude Code $V: the root disk cannot take an in-place upgrade to ${version} (a box from the current image carries it)"; fi; fi`
   );
 }
 

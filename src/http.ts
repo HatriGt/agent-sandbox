@@ -6432,6 +6432,9 @@ const imageUpdater = makeImageUpdater({
     hostPool.reload();
     forgetImages();
     void syncImagesToHosts(next ? `image update to ${next.claudeImage}` : "image rolled back");
+    // The warm boxes on every host were born from the previous image; the refill retires them
+    // (src/pool.ts staleImageBox) and seeds the new one now, not at the next maintainer tick.
+    for (const c of hostPool.warmCfgs()) void refillPool(c);
   },
   verify: async () => {
     const r = await canary.runNow();

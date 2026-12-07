@@ -83,3 +83,49 @@ test("refill failures are swallowed (a broken boot never breaks the caller) and 
   await refillPool(cfg, io);
   assert.equal(calls, 2);
 });
+
+test("a warm box from an image the pool no longer boots is removed and replaced, never handed out", async () => {
+  // 2026-12-07: the image update rebaked agent-claude with Claude Code 2.1.337; the warm box born
+  // hours earlier from the previous image was claimed and upgraded in place, and the ~410 MB native
+  // binary filled its 1G disk — the run's only words were "claude native binary not installed".
+  const removed: string[] = [];
+  let boots = 0;
+  const c = { ...cfg, snapshot: "", claudeImage: "agent-claude:202612070526" } as unknown as Config;
+  const io = {
+    listPoolBoxes: async () => ["pool-2000-old"],
+    listWarmBoxes: async () => [{ name: "pool-2000-old", owner: "blank", image: "agent-claude:202612040521" }],
+    bootWarmBox: async () => {
+      boots++;
+      return "pool-3000-new";
+    },
+    removeBox: async (_cfg: Config, box: string) => {
+      removed.push(box);
+    },
+  };
+  await refillPool(c, io);
+  assert.deepEqual(removed, ["pool-2000-old"]);
+  assert.equal(boots, 1);
+});
+
+test("a warm box from the current image, or one whose image the host does not report, stays", async () => {
+  const removed: string[] = [];
+  let boots = 0;
+  const c = { ...cfg, poolSize: 2, snapshot: "", claudeImage: "agent-claude:202612070526" } as unknown as Config;
+  const io = {
+    listPoolBoxes: async () => ["pool-2000-a", "pool-1000-b"],
+    listWarmBoxes: async () => [
+      { name: "pool-2000-a", owner: "blank", image: "agent-claude:202612070526" },
+      { name: "pool-1000-b", owner: "blank" },
+    ],
+    bootWarmBox: async () => {
+      boots++;
+      return "x";
+    },
+    removeBox: async (_cfg: Config, box: string) => {
+      removed.push(box);
+    },
+  };
+  await refillPool(c, io);
+  assert.deepEqual(removed, []);
+  assert.equal(boots, 0);
+});

@@ -594,7 +594,14 @@ image" with an **Update image** button (admins only; other users are sent no ope
    package is pinned at its current version, Claude Code included;
 2. bakes `agent-claude:<yyyymmddhhmm>`;
 3. switches new sandboxes to it by writing `DATA_DIR/image-override.json` (no `.env` edit, no
-   restart; running sandboxes are not touched, the warm pool turns over within its max age);
+   restart; running sandboxes are not touched). The warm boxes on every host were born from the
+   previous image, so the refill retires them at once and seeds the new one (`staleImageBox` in
+   `src/pool.ts`; the maintainer applies the same rule every tick). They are never upgraded in
+   place: since Claude Code became a ~410 MB native binary, `npm i -g` of the new pin inside a
+   1G box filled its disk and left a wrapper with no binary (2026-12-07, the run's only words were
+   "claude native binary not installed"). The bootstrap upgrades a working older Claude Code only
+   when the root disk has room (`CLAUDE_UPGRADE_MIN_FREE_KB`, `src/drivers/claude.ts`); a sleeping
+   thread woken after an image update keeps the version it has;
 4. runs the canary. If it fails, the previous image and Claude Code version come back.
 
 The override only applies on top of the settings it was made on: change `MSB_CLAUDE_IMAGE` or

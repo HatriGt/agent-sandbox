@@ -7,7 +7,8 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { poolBoxAgeMs, freshPoolBoxes, warmMaxDuration } from "../src/pool.ts";
+import { poolBoxAgeMs, freshPoolBoxes, warmMaxDuration, staleImageBox, poolImageOf } from "../src/pool.ts";
+import type { Config } from "../src/config.ts";
 
 test("poolBoxAgeMs reads the boot time embedded in the pool name", () => {
   assert.equal(poolBoxAgeMs("pool-1789619040775-7knf4i", 1789619040775 + 60_000), 60_000);
@@ -41,4 +42,23 @@ test("warmMaxDuration budgets a full run on top of the whole pool idle window", 
   assert.equal(warmMaxDuration("15m", "1h"), "4500s");
   // Unparseable inputs fall back to the plain max duration (never a broken flag value).
   assert.equal(warmMaxDuration("junk", "1h"), "1h");
+});
+
+test("staleImageBox: a box from another image than the one its flavor boots today is stale", () => {
+  const imageOf = (agent: "claude" | "omp") => (agent === "omp" ? "agent-omp:2" : "agent-claude:2");
+  assert.equal(staleImageBox({ name: "pool-1-a", owner: "blank", image: "agent-claude:1" }, imageOf), true);
+  assert.equal(staleImageBox({ name: "pool-1-a", owner: "blank", image: "agent-claude:2" }, imageOf), false);
+  assert.equal(staleImageBox({ name: "pool-1-omp-a", owner: "blank", image: "agent-omp:1" }, imageOf), true);
+  assert.equal(staleImageBox({ name: "pool-1-omp-a", owner: "blank", image: "agent-omp:2" }, imageOf), false);
+  // Not judged: the host reported no image, or the flavor boots a snapshot (imageOf "").
+  assert.equal(staleImageBox({ name: "pool-1-a", owner: "blank" }, imageOf), false);
+  assert.equal(staleImageBox({ name: "pool-1-a", owner: "blank", image: "agent-claude:1" }, () => ""), false);
+});
+
+test("poolImageOf: the configured image per flavor, nothing when the flavor boots a snapshot", () => {
+  const base = { image: "node", snapshot: "", ompSnapshot: "" } as unknown as Config;
+  assert.equal(poolImageOf({ ...base, claudeImage: "agent-claude:2" } as Config, "claude"), "agent-claude:2");
+  assert.equal(poolImageOf({ ...base, claudeImage: "", snapshot: "agent-base" } as Config, "claude"), "");
+  assert.equal(poolImageOf({ ...base, ompImage: "agent-omp:2" } as Config, "omp"), "agent-omp:2");
+  assert.equal(poolImageOf({ ...base, ompImage: "", ompSnapshot: "agent-omp" } as Config, "omp"), "");
 });
