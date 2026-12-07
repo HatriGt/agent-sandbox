@@ -102,3 +102,25 @@ test("nothing due is refused", () => {
   const { updater } = harness();
   assert.throws(() => updater.start(planImageUpdate(baked, [], "2.1.273", list)), /up to date/);
 });
+
+test("the old images are pruned after a finished update and after a rollback; a prune that fails changes nothing", async () => {
+  const pruned: string[] = [];
+  const done = harness({ prune: async (o) => void pruned.push(o) });
+  done.updater.start(planImageUpdate(baked, due, "2.1.273", list));
+  await settled(done.updater);
+  assert.equal(done.updater.state().phase, "done");
+  assert.deepEqual(pruned, ["done"]);
+
+  const back = harness({ verify: async () => ({ ok: false, detail: "no turn" }), prune: async (o) => void pruned.push(o) });
+  back.updater.start(planImageUpdate(baked, due, "2.1.273", list));
+  await settled(back.updater);
+  assert.equal(back.updater.state().phase, "rolled-back");
+  assert.deepEqual(pruned, ["done", "rolled-back"]);
+
+  const logs: string[] = [];
+  const broken = harness({ prune: async () => { throw new Error("store busy"); }, log: (m) => void logs.push(m) });
+  broken.updater.start(planImageUpdate(baked, due, "2.1.273", list));
+  await settled(broken.updater);
+  assert.equal(broken.updater.state().phase, "done");
+  assert.ok(logs.some((l) => l.includes("not pruned") && l.includes("store busy")), logs.join("\n"));
+});

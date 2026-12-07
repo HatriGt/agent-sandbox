@@ -605,8 +605,12 @@ image" with an **Update image** button (admins only; other users are sent no ope
 4. runs the canary. If it fails, the previous image and Claude Code version come back.
 
 The override only applies on top of the settings it was made on: change `MSB_CLAUDE_IMAGE` or
-`CLAUDE_CODE_VERSION` by hand afterwards and the hand edit wins. Old image tags stay in msb's store;
-remove the ones you no longer want with `msb image rm` when disk matters.
+`CLAUDE_CODE_VERSION` by hand afterwards and the hand edit wins. When the update ends (done or
+rolled back) the retired `agent-claude:<stamp>` tags are removed from the primary and every awake
+host (`src/image-prune.ts`): what stays is the image in use, the one it replaced (the rollback
+target), the one `.env` names, and anything a box still runs from; hand-baked tags such as
+`agent-claude:1` and the omp image are never candidates. `POST /health/image-prune.json` (admins)
+runs the same prune on demand for a store that filled up earlier; the log line is `[image-prune]`.
 
 ### Baking the claude image on the VPS (by hand)
 

@@ -67,6 +67,7 @@ import { redactShapes, redactShapesSource } from "./redact.js";
 import { askSnapName } from "./snapshot.js";
 import { driverFor } from "./drivers/index.js";
 import { askHookScript, autoCompactEnv, claudeDriver, claudeInstallSh, claudeRepairSh, streamFmtScript } from "./drivers/claude.js";
+import { parseImageLsJson, planImagePrune, type ImagePrunePlan } from "./image-prune.js";
 import { ompInstallSh, ompSeedSh } from "./drivers/omp.js";
 import { NEED_HOOK, needSetup } from "./drivers/need.js";
 import { AGENT_LOG, AT_MARK, MCP_CONFIG_PATH, isCompactCommand, PROVIDER_ENV_PATH, QUESTION_MARK, USAGE_OPEN, YOU_MARK_CLOSE, YOU_MARK_OPEN } from "./drivers/sentinels.js";
@@ -1143,6 +1144,31 @@ export async function bakeAgentImage(cfg: Config, tag: string, extraNpx: string[
       `docker rmi ${q} >/dev/null; rm -rf "$D"; ${shellQuote(cfg.msb)} image inspect ${q} | head -6\n`,
   });
   return r.stdout;
+}
+
+/**
+ * Remove the updater-made claude images nothing needs any more (src/image-prune.ts decides which):
+ * `keep` names the refs that stay whatever the store says; a ref a box on this host still runs
+ * from stays too (msb refuses those anyway without --force, which is never passed). One removal at
+ * a time, each non-fatal, so a wedged ref leaves the rest done. Returns what went and what stayed.
+ */
+export async function pruneImages(cfg: Config, keep: readonly string[]): Promise<{ removed: string[]; kept: ImagePrunePlan["kept"]; bytes: number; failed: string[] }> {
+  const [imgs, boxes] = await Promise.all([msb(cfg, ["image", "ls", "--format", "json"], false), msb(cfg, ["ls", "--format", "json"], false)]);
+  if (imgs.code !== 0) throw new Error(`msb image ls failed (exit ${imgs.code}): ${imgs.stderr.slice(0, 200)}`);
+  if (boxes.code !== 0) throw new Error(`msb ls failed (exit ${boxes.code}): ${boxes.stderr.slice(0, 200)}`);
+  const inUse = parseLsJson(boxes.stdout).map((e) => e.image ?? "").filter(Boolean);
+  const plan = planImagePrune(parseImageLsJson(imgs.stdout), keep, inUse);
+  const removed: string[] = [];
+  const failed: string[] = [];
+  let bytes = 0;
+  for (const img of plan.remove) {
+    const r = await msb(cfg, ["image", "remove", img.reference], false, 120_000);
+    if (r.code === 0) {
+      removed.push(img.reference);
+      bytes += img.sizeBytes;
+    } else failed.push(`${img.reference}: ${(r.stderr || r.stdout).replace(/\s+/g, " ").trim().slice(0, 160)}`);
+  }
+  return { removed, kept: plan.kept, bytes, failed };
 }
 
 /**

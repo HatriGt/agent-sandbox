@@ -43,7 +43,8 @@ import { StartFailureStreak, isStartFailure, logTail, startFailureAlertText } fr
 import { CANARY_TASK, canaryAlertText, canaryVerdict, isCanaryTask, makeCanary, type CanaryResult } from "./canary.js";
 import { hostDiskAlarmed, hostDiskAlertText, type DiskReading } from "./host-disk.js";
 import { configureHostPool, makeHostPool, placeRun } from "./host-pool.js";
-import { createBox, claudeRootSource, teardown as msbTeardown } from "./msb.js";
+import { createBox, claudeRootSource, pruneImages, teardown as msbTeardown } from "./msb.js";
+import { bytesText } from "./image-prune.js";
 import { harvestCodeModeKnowledge, mcpModeFromNotes, type McpModeNote } from "./msb.js";
 import { markClaimed } from "./claims.js";
 import { RESCUE_MAX_MB, capturedTurn, listRescues, moveSeam, pullRescue, pushRescue, readRescue, rescueBoxes, stampRescueKept, summarize, sweepRescues } from "./rescue.js";
@@ -6440,8 +6441,35 @@ const imageUpdater = makeImageUpdater({
     const r = await canary.runNow();
     return { ok: !!r?.ok, detail: r?.detail ?? "the test task did not run" };
   },
+  prune: async (outcome) => {
+    await pruneImagesEverywhere(`after the image update (${outcome})`);
+  },
   log: (m) => console.error(m),
 });
+/**
+ * The updater-made claude images nothing needs any more, off the primary and every awake host
+ * (src/image-prune.ts): what stays is the image in use, the one it replaced (the rollback
+ * target), the one `.env` configures, and whatever a box still runs from. Five retired tags were
+ * 9 GiB on a VPS at 90 % (2026-12-07); the runbook used to ask for `msb image rm` by hand.
+ */
+const pruneImagesEverywhere = async (reason: string): Promise<Array<{ host: string; removed: string[]; kept: Array<{ reference: string; why: string }>; bytes: number; failed: string[]; error?: string }>> => {
+  const keep = [cfg.claudeImage, imageBefore.claudeImage, configuredImage().claudeImage];
+  const targets = [PRIMARY_HOST_ID, ...hostPool.enabled().map((h) => h.spec.id).filter((id) => id !== PRIMARY_HOST_ID && !hostPool.dormant(id) && !hostPool.get(id)?.unreachableSince)];
+  return Promise.all(
+    targets.map(async (id) => {
+      try {
+        const r = await pruneImages(hostPool.cfgFor(id), keep);
+        const kept = r.kept.map((k) => `${k.reference} (${k.why})`).join(", ");
+        console.error(`[image-prune] ${id}: ${r.removed.length ? `removed ${r.removed.join(", ")}, ${bytesText(r.bytes)} freed` : "nothing to remove"}${kept ? `; kept ${kept}` : ""}${r.failed.length ? `; failed ${r.failed.join("; ")}` : ""} (${reason})`);
+        return { host: id, ...r };
+      } catch (e) {
+        const error = String((e as Error).message ?? e).slice(0, 300);
+        console.error(`[image-prune] ${id}: ${error} (${reason})`);
+        return { host: id, removed: [], kept: [], bytes: 0, failed: [], error };
+      }
+    })
+  );
+};
 
 /**
  * The service's own health, for the dashboard's Sandboxes page: canary, host disk, start failures,
@@ -6502,6 +6530,23 @@ app.post("/health/image-update.json", (req: Request, res: Response) => {
     res.json(imageUpdater.start(planImageUpdate(mcpProvisionState().baked, rebakeDue, cfg.claudeCodeVersion)));
   } catch (e) {
     res.status(409).json({ error: (e as Error).message });
+  }
+});
+/** Prune the retired claude images now (the update does it by itself; this is for a store that filled up before). Admins only. */
+app.post("/health/image-prune.json", async (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  if (!isAdmin(principalOf(res))) {
+    res.status(403).json({ error: "admins only" });
+    return;
+  }
+  if (imageUpdater.busy()) {
+    res.status(409).json({ error: "an image update is running; it prunes when it ends" });
+    return;
+  }
+  try {
+    res.json({ hosts: await pruneImagesEverywhere("asked from the console") });
+  } catch (e) {
+    failWith(res, e);
   }
 });
 // --- Box hosts (src/host-pool.ts) ---------------------------------------------------------------

@@ -104,6 +104,12 @@ export interface ImageUpdateIO {
   use: (image: { claudeImage: string; claudeCodeVersion: string } | null) => void;
   /** One real task through the service; ok=false when it did not finish. */
   verify: () => Promise<{ ok: boolean; detail: string }>;
+  /**
+   * After the outcome is settled: drop the cached images nothing needs any more (the one before
+   * the previous, or the rejected one after a rollback). Best effort — a failure is logged, the
+   * update's own state never changes because of it.
+   */
+  prune?: (outcome: "done" | "rolled-back") => Promise<void>;
   log: (m: string) => void;
 }
 
@@ -134,10 +140,20 @@ export function makeImageUpdater(io: ImageUpdateIO) {
       io.use(null);
       state = { ...state, phase: "rolled-back", finishedAt: io.now(), detail: `the test task failed on the new image — ${verdict.detail}` };
       io.log(`[image-update] ${tag} rolled back: ${verdict.detail}`);
+      await prune("rolled-back");
       return;
     }
     state = { ...state, phase: "done", finishedAt: io.now() };
     io.log(`[image-update] now booting ${tag} (claude ${plan.claudeCodeVersion})`);
+    await prune("done");
+  };
+  const prune = async (outcome: "done" | "rolled-back"): Promise<void> => {
+    if (!io.prune) return;
+    try {
+      await io.prune(outcome);
+    } catch (e) {
+      io.log(`[image-update] the old images were not pruned: ${oneLine(e)}`);
+    }
   };
   return {
     state: (): ImageUpdateState => ({ ...state }),
