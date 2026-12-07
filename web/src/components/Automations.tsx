@@ -709,24 +709,22 @@ function SourceCell({ a, workflows, onOpenBox, onOpenPlaybook }: { a: Automation
   return <span className="text-faint text-meta">—</span>;
 }
 
+/** A one-time task leaves the grid for the archive this long after it finished (or was cancelled). */
+export const ARCHIVE_AFTER_MS = 10 * 24 * 3_600_000;
 /**
- * Every automation as one single-line row: Name · Type · When · Status · Action · Target · Into ·
- * Repo · Only if · How · Gives · Result · Next · Source · the actions. The five structured columns
- * are the server's `brief` (the agent's marker fields, else read from the text), so a schedule made
- * in a chat spreads across the grid instead of sitting as one paragraph. Filters above the table
- * (type chips, status and repo selects) and the table's own search; a sort on any header replaces
- * the default order (what needs you, what runs, what comes soonest, rules by their next fire,
- * finished newest, paused last).
+ * Archived: a one-time task whose moment (its run, else its scheduled time) is more than ten days
+ * gone. It still exists and its runs still open; it just stops taking a row among the live work.
+ * A standing rule never archives, however old: paused is a state, not an ending.
  */
-function AutomationTable({
-  rows,
-  onEdit,
-  onRuns,
-  onToggle,
-  onRemove,
-  onOpenBox,
-  onOpenPlaybook,
-}: {
+export function isArchived(a: Automation, now: number): boolean {
+  if (!isOnce(a)) return false;
+  const s = stateOf(a);
+  if (s !== "finished" && s !== "paused") return false;
+  const moment = a.lastFired ?? a.spec.at;
+  return !!moment && now - moment > ARCHIVE_AFTER_MS;
+}
+
+interface TableProps {
   rows: Automation[];
   onEdit: (a: Automation) => void;
   onRuns: (a: Automation) => void;
@@ -734,7 +732,67 @@ function AutomationTable({
   onRemove: (a: Automation) => void;
   onOpenBox: (box: string) => void;
   onOpenPlaybook: () => void;
-}) {
+}
+
+/**
+ * The live grid, then — only when there is one — the archive: one-time tasks finished more than ten
+ * days ago, behind one quiet disclosure line, as the same grid. The live table's counts, chips and
+ * filters never include an archived row.
+ */
+function AutomationTable(props: TableProps) {
+  const [now] = React.useState(() => Date.now());
+  const [showArchive, setShowArchive] = React.useState(false);
+  const live = React.useMemo(() => props.rows.filter((a) => !isArchived(a, now)), [props.rows, now]);
+  const archived = React.useMemo(() => props.rows.filter((a) => isArchived(a, now)), [props.rows, now]);
+  return (
+    <div>
+      <AutomationGrid {...props} rows={live} variant="live" />
+      {archived.length > 0 && (
+        <div className="mt-3">
+          <button
+            type="button"
+            onClick={() => setShowArchive((v) => !v)}
+            aria-expanded={showArchive}
+            aria-controls="automations-archive"
+            className="text-muted-foreground hover:text-foreground inline-flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-1 text-meta transition-colors"
+          >
+            <ChevronRight className={cn("size-3.5 transition-transform", showArchive && "rotate-90")} aria-hidden />
+            <span className="text-foreground font-medium">Archived</span>
+            <span className="text-faint">
+              · {archived.length} one-time {archived.length === 1 ? "task" : "tasks"} finished more than 10 days ago
+            </span>
+          </button>
+          <Collapse open={showArchive}>
+            <div id="automations-archive" className="pt-2">
+              <AutomationGrid {...props} rows={archived} variant="archived" />
+            </div>
+          </Collapse>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * Every automation as one single-line row: Name · Type · When · Status · Action · Target · Into ·
+ * Repo · Only if · How · Gives · Result · Next · Source · the actions. The five structured columns
+ * are the server's `brief` (the agent's marker fields, else read from the text), so a schedule made
+ * in a chat spreads across the grid instead of sitting as one paragraph. Filters above the table
+ * (type chips, status and repo selects) and the table's own search; a sort on any header replaces
+ * the default order (what needs you, what runs, what comes soonest, rules by their next fire,
+ * finished newest, paused last). The "archived" variant draws the archive: every row a finished
+ * one-time task, so the type chips and the status select are left out.
+ */
+function AutomationGrid({
+  rows,
+  variant,
+  onEdit,
+  onRuns,
+  onToggle,
+  onRemove,
+  onOpenBox,
+  onOpenPlaybook,
+}: TableProps & { variant: "live" | "archived" }) {
   const workflows = useWorkflowList();
   const now = useNow(rows.some((a) => stateOf(a) === "coming up" || (a.enabled && !!a.nextFire)), 30_000);
   const [type, setType] = React.useState<"all" | "once" | "rules">("all");
@@ -840,28 +898,32 @@ function AutomationTable({
   ];
   return (
     <DataTable
-      aria-label="Automations"
+      aria-label={variant === "archived" ? "Archived automations" : "Automations"}
       stickyFirst
       rows={shown}
       columns={columns}
       rowKey={(a) => a.id}
       onRowClick={onRuns}
       rowLabel={(a) => `Open runs of ${a.name}`}
-      search={{ placeholder: "Search automations", text: searchText }}
+      search={{ placeholder: variant === "archived" ? "Search the archive" : "Search automations", text: searchText }}
       toolbar={
-        <>
-          <div role="radiogroup" aria-label="Type" className="flex items-center gap-1">
-            <FilterChip group="automations-type" active={type === "all"} onClick={() => setType("all")} label="All" count={others.length} />
-            <FilterChip group="automations-type" active={type === "once"} onClick={() => setType("once")} label="One-time" count={others.filter(isOnce).length} />
-            <FilterChip group="automations-type" active={type === "rules"} onClick={() => setType("rules")} label="Rules" count={others.filter((a) => !isOnce(a)).length} />
-          </div>
-          <FilterSelect label="Status" value={state} onChange={setState} options={[{ value: "", label: "any" }, ...STATES.filter((s) => stateCount(s) > 0 || s === state).map((s) => ({ value: s, label: `${s} · ${stateCount(s)}` }))]} />
-          {repos.length > 1 && <FilterSelect label="Repo" value={repo} onChange={setRepo} options={[{ value: "", label: "any" }, ...repos.map((r) => ({ value: r, label: r.split("/").pop() ?? r }))]} />}
-        </>
+        variant === "archived" ? (
+          repos.length > 1 ? <FilterSelect label="Repo" value={repo} onChange={setRepo} options={[{ value: "", label: "any" }, ...repos.map((r) => ({ value: r, label: r.split("/").pop() ?? r }))]} /> : undefined
+        ) : (
+          <>
+            <div role="radiogroup" aria-label="Type" className="flex items-center gap-1">
+              <FilterChip group="automations-type" active={type === "all"} onClick={() => setType("all")} label="All" count={others.length} />
+              <FilterChip group="automations-type" active={type === "once"} onClick={() => setType("once")} label="One-time" count={others.filter(isOnce).length} />
+              <FilterChip group="automations-type" active={type === "rules"} onClick={() => setType("rules")} label="Rules" count={others.filter((a) => !isOnce(a)).length} />
+            </div>
+            <FilterSelect label="Status" value={state} onChange={setState} options={[{ value: "", label: "any" }, ...STATES.filter((s) => stateCount(s) > 0 || s === state).map((s) => ({ value: s, label: `${s} · ${stateCount(s)}` }))]} />
+            {repos.length > 1 && <FilterSelect label="Repo" value={repo} onChange={setRepo} options={[{ value: "", label: "any" }, ...repos.map((r) => ({ value: r, label: r.split("/").pop() ?? r }))]} />}
+          </>
+        )
       }
       empty={
         <span className="flex flex-col items-center gap-2">
-          <span>No automation matches these filters.</span>
+          <span>{variant === "archived" ? "No archived task matches." : "No automation matches these filters."}</span>
           <Button size="xs" variant="outline" onClick={() => (setType("all"), setState(""), setRepo(""))}>
             Clear filters
           </Button>

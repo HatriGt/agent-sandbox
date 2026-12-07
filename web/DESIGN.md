@@ -1972,6 +1972,19 @@ button. Two toasts narrated it on top.
   `.shots/interrupt-<n>-<state>-<scheme>.png`, with a per-step readout of bubble label, state pill
   and seams.
 
+## Round: the Autopilot archive (2026-12-07)
+
+A one-time task that finished (or was cancelled) more than ten days ago no longer takes a row among
+the live work. `isArchived` in `Automations.tsx` moves it under the grid, behind one quiet line —
+"Archived · 4 one-time tasks finished more than 10 days ago", a chevron and the word in ink, the
+count in faint — that opens (the one `Collapse`) into the same grid, same columns, its own search and
+repo select, no type chips and no status select (every row is a finished one-time task). The live
+table's chips, counts and status select never include an archived row. A standing rule never
+archives, however old: paused is a state, not an ending. Nothing is deleted and nothing moves on
+the server; the archive is a view. Proof: `node .shots/autopilot-page.mjs [--dark]` prints the
+archive line, confirms the archived names are off the live grid, lists the archive rows, and shoots
+`autopilot-archive-{light,dark}.png`.
+
 ## Round: Autopilot, one grid with filters (2026-11-26)
 
 The Automations tab was one table (Name · Type · When · Last run) with "All / Standing rules /

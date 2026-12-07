@@ -184,6 +184,36 @@ const triggers = [
     sourceBox: "pool-1791700000000-omp-src3",
     when: `once, ${new Date(now - 3 * D).toISOString().slice(0, 16).replace("T", " ")} UTC`,
   }),
+  // One-time tasks older than ten days: they leave the grid for the archive below it.
+  base({
+    id: "t-once-archived-1",
+    name: "Merge PR #290 to Production",
+    summary: "Merges #290 into the Production branch once the checks are green",
+    outcome: "One merged PR",
+    facts: { target: "PR #290", into: "Production" },
+    taskTemplate: "Merge PR #290 in atom-insurance/atom-ui-spacerdb into Production once the checks are green.",
+    repos: ["atom-insurance/atom-ui-spacerdb"],
+    spec: { at: now - 12 * D },
+    lastFired: now - 12 * D,
+    lastResult: { at: now - 12 * D, outcome: "started", box: "pool-1791600000000-omp-arc1", finished: { state: "done", headline: "Merged #290 into Production; checks green", archiveId: 301 } },
+    scope: "scheduled",
+    status: "done",
+    sourceBox: chat,
+    sourceTitle: "Release the spacer DB",
+    when: `once, ${new Date(now - 12 * D).toISOString().slice(0, 16).replace("T", " ")} UTC`,
+  }),
+  base({
+    id: "t-once-archived-2",
+    name: "Report the current UTC time by running `date -u`",
+    taskTemplate: "Report the current UTC time by running `date -u`. Reply in this chat with the output.",
+    spec: { at: now - 65 * D },
+    lastFired: now - 65 * D,
+    lastResult: { at: now - 65 * D, outcome: "started", box: "pool-1791500000000-omp-arc2", finished: { state: "done", headline: "Sat Oct 3 07:01:12 UTC 2026", archiveId: 12 } },
+    scope: "scheduled",
+    status: "done",
+    sourceBox: "pool-1791500000000-omp-arc2",
+    when: `once, ${new Date(now - 65 * D).toISOString().slice(0, 16).replace("T", " ")} UTC`,
+  }),
 ].map((t) => ({ ...t, brief: briefOf(t) }));
 console.log("brief:", JSON.stringify(Object.fromEntries(triggers.map((t) => [t.name.slice(0, 28), t.brief]))));
 
@@ -286,6 +316,28 @@ const sheet = await page.evaluate(() => [...document.querySelectorAll("[role=dia
 console.log("sheet:", JSON.stringify(sheet));
 await page.keyboard.press("Escape");
 await page.waitForTimeout(500);
+
+// The archive: one-time tasks finished more than ten days ago sit behind one line under the grid.
+const archiveBtn = page.getByRole("button", { name: /^Archived/ });
+console.log("archive line:", JSON.stringify((await archiveBtn.innerText()).replace(/\s+/g, " ").trim()), "open:", await archiveBtn.getAttribute("aria-expanded"));
+console.log("archived in live grid:", JSON.stringify((await readTable()).rows.filter((r) => /PR #290 to Production|UTC time by running/.test(r)).map((r) => r.split(" | ")[0])));
+await archiveBtn.click();
+await page.waitForTimeout(700);
+const A = "[aria-label='Archived automations']";
+await page.waitForSelector(A, { timeout: 5000 });
+console.log("archive rows:", JSON.stringify(await page.evaluate((A) => [...document.querySelector(A).querySelectorAll("tbody tr")].map((tr) => [...tr.children].map((td) => td.innerText.replace(/\s+/g, " ").trim().slice(0, 40)).join(" | ")), A)));
+await page.evaluate(() => document.querySelectorAll("[data-slot=data-table] [data-scroll], [data-slot=data-table] .overflow-x-auto, [data-slot=data-table] .overflow-auto").forEach((el) => (el.scrollLeft = 0)));
+await archiveBtn.scrollIntoViewIfNeeded();
+await page.waitForTimeout(300);
+{
+  // From the Archived line down to the foot of the archive grid, with the last live rows above it for context.
+  const top = await archiveBtn.boundingBox();
+  const grid = await page.locator(A).boundingBox();
+  const y0 = Math.max(0, top.y - 160);
+  await page.screenshot({ path: out("archive"), clip: { x: 0, y: y0, width: W, height: grid.y + grid.height + 16 - y0 } });
+}
+await archiveBtn.click();
+await page.waitForTimeout(400);
 
 // Phone.
 await page.setViewportSize({ width: 420, height: 900 });
