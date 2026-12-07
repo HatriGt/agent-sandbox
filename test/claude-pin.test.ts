@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { claudeInstallSh } from "../src/msb.ts";
-import { CLAUDE_UPGRADE_MIN_FREE_KB } from "../src/drivers/claude.ts";
+import { CLAUDE_UPGRADE_MIN_FREE_KB, claudeRepairSh } from "../src/drivers/claude.ts";
 
 test("install snippet pins the exact version", () => {
   const sh = claudeInstallSh("2.1.273");
@@ -54,4 +54,13 @@ test("the version lands in the snippet unquoted-safe (no shell metacharacters ac
   assert.throws(() => claudeInstallSh("2.1.273; rm -rf /"), /version/i);
   assert.throws(() => claudeInstallSh(""), /version/i);
   assert.throws(() => claudeInstallSh("$(whoami)"), /version/i);
+});
+
+test("a resume repairs a box that lost claude: presence test first, then the same guarded install", () => {
+  // 2026-12-07: after the failed in-place upgrade the box had no `claude` on the PATH at all, and
+  // every reply died with "claude: command not found" because the resume lane never reinstalls.
+  const sh = claudeRepairSh("2.1.337");
+  assert.ok(sh.startsWith("command -v claude >/dev/null 2>&1 || { "), sh);
+  assert.ok(sh.includes(claudeInstallSh("2.1.337")), sh);
+  assert.throws(() => claudeRepairSh("2.1.337; rm -rf /"), /version/i);
 });

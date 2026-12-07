@@ -63,6 +63,16 @@ import { CODE_MODE_PROMPT_PATH, CODE_MODE_SERVER } from "../code-mode/index.js";
  */
 export const CLAUDE_UPGRADE_MIN_FREE_KB = 1_200_000;
 
+/**
+ * For a resume: a box that LOST claude gets it back before the turn, instead of answering every
+ * reply with "claude: command not found" (seen 2026-12-07 after an in-place upgrade died on a full
+ * disk and left no `claude` on the PATH). A presence test only, one stat, so a working box pays
+ * nothing on the reply's critical path; the install itself is claudeInstallSh with its room rule.
+ */
+export function claudeRepairSh(version: string): string {
+  return `command -v claude >/dev/null 2>&1 || { ${claudeInstallSh(version)}; }`;
+}
+
 export function claudeInstallSh(version: string): string {
   if (!/^\d+\.\d+\.\d+(-[\w.]+)?$/.test(version)) throw new Error(`invalid Claude Code version: ${JSON.stringify(version)}`);
   // `claude --version` prints "X.Y.Z (Claude Code)"; it is EMPTY when claude is missing or when

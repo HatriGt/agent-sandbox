@@ -66,7 +66,7 @@ import type { Config } from "./config.js";
 import { redactShapes, redactShapesSource } from "./redact.js";
 import { askSnapName } from "./snapshot.js";
 import { driverFor } from "./drivers/index.js";
-import { askHookScript, autoCompactEnv, claudeDriver, claudeInstallSh, streamFmtScript } from "./drivers/claude.js";
+import { askHookScript, autoCompactEnv, claudeDriver, claudeInstallSh, claudeRepairSh, streamFmtScript } from "./drivers/claude.js";
 import { ompInstallSh, ompSeedSh } from "./drivers/omp.js";
 import { NEED_HOOK, needSetup } from "./drivers/need.js";
 import { AGENT_LOG, AT_MARK, MCP_CONFIG_PATH, isCompactCommand, PROVIDER_ENV_PATH, QUESTION_MARK, USAGE_OPEN, YOU_MARK_CLOSE, YOU_MARK_OPEN } from "./drivers/sentinels.js";
@@ -2652,6 +2652,10 @@ export async function resumeAgentTask(
     exec(cfg, box, streamFmtScript()),
     exec(cfg, box, askHookScript()),
     installBrowserTool(cfg, box),
+    // Claude Code is every thread's ask lane: a box that lost it (an in-place upgrade that died on
+    // a full disk, 2026-12-07) gets it back here rather than failing the reply with "command not
+    // found"; a presence test, so a healthy box pays one stat.
+    exec(cfg, box, claudeRepairSh(cfg.claudeCodeVersion)),
     // A non-claude thread also refreshes ITS formatter and gate (same reasoning: a deploy that
     // changes the log grammar or a guard rule must reach long-running threads) and re-checks the
     // driver install for boxes bootstrapped before this thread's first turn — a no-op when present.
