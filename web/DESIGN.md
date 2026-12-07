@@ -1972,6 +1972,40 @@ button. Two toasts narrated it on top.
   `.shots/interrupt-<n>-<state>-<scheme>.png`, with a per-step readout of bubble label, state pill
   and seams.
 
+## Round: what starts an automation, as four needs (2026-12-07)
+
+The editor's "Starts on" was a five-way segmented strip of mechanisms — Schedule · Webhook · GitHub ·
+Repo activity · After another — and two of them were the same thing to anyone who did not know the
+controller: "GitHub" fired only from a webhook the owner had to install in every repository (the
+URL shown once, after the save), "Repo activity" polled with the owner's account and needed
+nothing. An automation over twenty repositories was saved as the first and never fired. The rule:
+
+- **The first choice is a need, not a mechanism.** `StartPicker` draws four option cards (tile
+  = chosen, surface = the rest, an ink hairline on the chosen one, never a blue outline): *On a
+  schedule* · *On GitHub activity* · *From a webhook* · *After another automation*. Each card is a
+  title, one line of what it is for, and one mono line of what it takes ("nothing to set up",
+  "nothing to install", "paste a URL into that service", "an existing automation"). Disabled reads
+  why ("create another automation first").
+- **Delivery is a choice inside the GitHub option, never a peer of it.** *How it hears about it*:
+  Watched (default: every 15 s with your account, nothing to install) or Webhook (instant, you
+  install the URL and secret in every repository, one event per automation). The caption changes
+  with the choice and says what happens until it is done ("nothing fires"). Create only — the
+  kind is fixed afterwards, and the edit sheet says it in words: "On GitHub activity · by a
+  webhook installed in each repository".
+- **A saved webhook row nothing has reached says so.** `WebhookPending`, an attention card
+  (ink hairline, principle 1) under "Starts on" until the first delivery: what to install, which
+  event to send, *New URL* to issue another, and the way out (create it again as watched).
+- **Order follows the decision.** Name → Starts on → delivery → the events → Repositories → Task
+  and preview → Runs on → Workflow, then two folded groups, *In the table* (what it does, gives,
+  the columns — read from the task unless typed, so it opens only when something was typed) and
+  *Guardrails*. Event toggles are pills (a wash, pressed = deeper), not outlined buttons. The grid's
+  Type reads "GitHub" for a watched row and "GitHub webhook" for the other; its When line ends
+  ", by webhook".
+
+Proof: `node .shots/automation-editor.mjs [--dark]` over the mock server prints the cards, the
+delivery captions, the section order and the pending card, and shoots
+`automation-editor-{new,github,github-webhook,pending}-{light,dark}.png`.
+
 ## Round: the Autopilot archive (2026-12-07)
 
 A one-time task that finished (or was cancelled) more than ten days ago no longer takes a row among

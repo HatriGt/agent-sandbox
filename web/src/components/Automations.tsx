@@ -36,7 +36,9 @@ import { RunsOnPick } from "@/components/BringYourOwnKey";
  */
 
 export const GLYPH: Record<AutomationKind, LucideIcon> = { schedule: CalendarClock, webhook: Webhook, github: GitPullRequest, watch: Radar, chain: Link2 };
-export const KIND_LABEL: Record<AutomationKind, string> = { schedule: "Schedule", webhook: "Webhook", github: "GitHub", watch: "Repo activity", chain: "After another" };
+// "watch" is the GitHub automation (polled with the owner's account, nothing to install); "github" is
+// the same idea delivered by a webhook the owner installs in each repo, so it says so in its name.
+export const KIND_LABEL: Record<AutomationKind, string> = { schedule: "Schedule", webhook: "Webhook", github: "GitHub webhook", watch: "GitHub", chain: "After another" };
 const EVENT_LABEL: Record<GithubEvent, string> = { issue_labeled: "Issue labelled", issue_comment: "Comment command", pr_opened: "PR opened" };
 const WATCH_LABEL: Record<WatchEvent, string> = {
   pr_opened: "PR opened",
@@ -454,6 +456,10 @@ export function Automations({ onOpenBox, onOpenPlaybooks, onOpenRuns }: { onOpen
               onRan={() => void load()}
               onOpenRuns={onOpenRuns}
               initialHasSecret={!!rows?.find((r) => r.id === shown.id)?.hasSigningSecret}
+              fired={(() => {
+                const r = rows?.find((x) => x.id === shown.id);
+                return !!r && (!!r.lastDelivery || r.lastFired !== null || r.hasPayload);
+              })()}
             />
           </SheetContent>
         )}
@@ -981,6 +987,130 @@ function Label({ children, hint }: { children: React.ReactNode; hint?: React.Rea
   );
 }
 
+/* ─── what starts it: four needs in the person's words, each saying what it takes ─── */
+
+const START_OPTIONS: Array<{ kind: AutomationKind; title: string; line: string; needs: string }> = [
+  { kind: "schedule", title: "On a schedule", line: "Every weekday at 02:00, every 30 minutes, or once at a moment you pick.", needs: "nothing to set up" },
+  { kind: "watch", title: "On GitHub activity", line: "A pull request opens, an issue is labelled, CI fails, a release ships.", needs: "nothing to install" },
+  { kind: "webhook", title: "From a webhook", line: "Sentry, Datadog, PagerDuty, or any service that can POST to a URL.", needs: "paste a URL into that service" },
+  { kind: "chain", title: "After another automation", line: "Picks up where another automation's run left off, with its changes.", needs: "an existing automation" },
+];
+/** The edit sheet's one-line "Starts on": the kind can't change after creation, so it is words, not a control. */
+const START_WORDS: Record<AutomationKind, string> = {
+  schedule: "On a schedule",
+  watch: "On GitHub activity · watched with your account, nothing installed",
+  github: "On GitHub activity · by a webhook installed in each repository",
+  webhook: "From a webhook",
+  chain: "After another automation",
+};
+
+/**
+ * The first decision, as option cards (tile = chosen, surface = the rest). "github" — webhook
+ * delivery — is a choice inside the GitHub option, never a card of its own: as a peer of "GitHub" it
+ * read as the same thing, and the webhook it needs only came up after the save.
+ */
+function StartPicker({ value, onChange, canChain }: { value: AutomationKind; onChange: (k: AutomationKind) => void; canChain: boolean }) {
+  const current = value === "github" ? "watch" : value;
+  return (
+    <div role="radiogroup" aria-label="What starts it" className="grid gap-2 sm:grid-cols-2">
+      {START_OPTIONS.map((o) => {
+        const Icon = GLYPH[o.kind];
+        const on = o.kind === current;
+        const off = o.kind === "chain" && !canChain;
+        return (
+          <button
+            key={o.kind}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={off}
+            onClick={() => !on && onChange(o.kind)}
+            className={cn(
+              "flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-3 text-left outline-none transition-[border-color,background-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring/40 disabled:cursor-default disabled:opacity-50",
+              on ? "border-foreground/25 bg-(--viz-tile) raised" : "surface surface-hover border-transparent"
+            )}
+          >
+            <span className="flex items-center gap-2">
+              <Icon className={cn("size-4 shrink-0", on ? "text-foreground" : "text-muted-foreground")} strokeWidth={1.75} aria-hidden />
+              <span className="text-foreground text-meta font-medium">{o.title}</span>
+            </span>
+            <span className="text-muted-foreground text-micro leading-relaxed">{o.line}</span>
+            <span className="text-faint font-mono text-micro">{off ? "create another automation first" : o.needs}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/* The three events both deliveries know; everything else is watch-only. */
+const toGithubEvent = (w: WatchEvent[] = []): GithubEvent => (w.includes("issue_labeled") ? "issue_labeled" : w.includes("comment_created") ? "issue_comment" : "pr_opened");
+const toWatchEvent = (g: GithubEvent | undefined): WatchEvent => (g === "issue_labeled" ? "issue_labeled" : g === "issue_comment" ? "comment_created" : "pr_opened");
+/** Which event the repository's webhook must send for a GitHub-webhook automation. */
+const HOOK_EVENT_NAME: Record<GithubEvent, string> = { pr_opened: "Pull requests", issue_labeled: "Issues", issue_comment: "Issue comments" };
+
+/** How a GitHub automation hears about the event: watched (default, nothing to install) or a webhook the owner installs. Create only — the kind is fixed after. */
+function GithubDelivery({ draft, setDraft }: { draft: AutomationDraft; setDraft: (f: (cur: AutomationDraft) => AutomationDraft) => void }) {
+  const webhook = draft.kind === "github";
+  const swap = (k: "watch" | "github") =>
+    setDraft((cur) => {
+      if (cur.kind === k) return cur;
+      if (k === "github") {
+        const event = toGithubEvent(cur.spec.watch);
+        return {
+          ...cur,
+          kind: "github",
+          spec: { event, ...(event === "issue_labeled" ? { label: cur.spec.label ?? "agent" } : {}), ...(event === "issue_comment" ? { command: cur.spec.command ?? "/agent" } : {}), allowForks: !!cur.spec.allowForks },
+        };
+      }
+      return {
+        ...cur,
+        kind: "watch",
+        spec: { watch: [toWatchEvent(cur.spec.event)], ...(cur.spec.label ? { label: cur.spec.label } : {}), ...(cur.spec.command ? { command: cur.spec.command } : {}), ...(cur.spec.allowForks ? { allowForks: true } : {}) },
+      };
+    });
+  return (
+    <div className="surface flex flex-col gap-2 px-3 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-meta">How it hears about it</span>
+        <Segmented<"watch" | "github">
+          ariaLabel="Delivery"
+          value={webhook ? "github" : "watch"}
+          onChange={swap}
+          options={[
+            { value: "watch", label: "Watched" },
+            { value: "github", label: "Webhook" },
+          ]}
+        />
+      </div>
+      <p className="text-faint text-micro">
+        {webhook
+          ? "Instant, but you install it: after Create you get a URL and a secret for each repository's Settings → Webhooks. Until that is done, nothing fires. One event per automation: PR opened, issue labelled, or a comment command."
+          : "Checked every 15 seconds with your GitHub account. Nothing to install in the repository. Only changes after you save fire; nothing older is replayed."}
+      </p>
+    </div>
+  );
+}
+
+/** A saved GitHub-webhook automation that no delivery has ever reached: the one thing standing between it and a run, with the fix. */
+function WebhookPending({ event, onNewUrl }: { event: GithubEvent | undefined; onNewUrl: () => void }) {
+  return (
+    <div className="border-attention/50 bg-card rounded-xl border px-3 py-3" role="status">
+      <p className="text-foreground text-meta font-medium">No webhook has reached this automation yet</p>
+      <p className="text-muted-foreground mt-0.5 text-micro">
+        It only fires when GitHub posts to its URL. Add that URL and secret in each repository's Settings → Webhooks, content type application/json, sending the {HOOK_EVENT_NAME[event ?? "pr_opened"]} event. The URL was shown once at creation; New URL issues another and shows it here.
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" onClick={onNewUrl}>
+          <RotateCw />
+          New URL
+        </Button>
+        <span className="text-faint text-micro">Rather not install anything? Create it again as On GitHub activity, watched: the same events, nothing to install.</span>
+      </div>
+    </div>
+  );
+}
+
 /** Repo activity: grouped event toggles plus the filters only the chosen events use. */
 function WatchFields({ spec, setSpec }: { spec: AutomationDraft["spec"]; setSpec: (patch: Partial<AutomationDraft["spec"]>) => void }) {
   const on = spec.watch ?? [];
@@ -996,15 +1126,14 @@ function WatchFields({ spec, setSpec }: { spec: AutomationDraft["spec"]; setSpec
               <p className="text-faint mb-1 text-micro">{g.label}</p>
               <div className="flex flex-wrap gap-1.5">
                 {g.events.map((ev) => (
-                  <Button key={ev} size="sm" variant={on.includes(ev) ? "secondary" : "outline"} aria-pressed={on.includes(ev)} onClick={() => toggle(ev)}>
+                  <button key={ev} type="button" className="pill text-muted-foreground h-8 cursor-pointer rounded-full px-3 text-meta aria-pressed:font-medium" aria-pressed={on.includes(ev)} onClick={() => toggle(ev)}>
                     {WATCH_LABEL[ev]}
-                  </Button>
+                  </button>
                 ))}
               </div>
             </div>
           ))}
         </div>
-        <p className="text-faint mt-2 text-micro">Checked every 15 s with your GitHub account — no webhook needed. Existing items are not replayed; only changes after you save fire.</p>
       </div>
       <Collapse open={on.includes("push") || on.includes("run_failed") || on.includes("run_succeeded")}>
         <label className="block">
@@ -1112,6 +1241,7 @@ function Editor({
   onRan,
   onOpenRuns,
   initialHasSecret,
+  fired,
   brief,
 }: {
   id: string | null;
@@ -1123,6 +1253,8 @@ function Editor({
   onRan: () => void;
   onOpenRuns: (id: string) => void;
   initialHasSecret: boolean;
+  /** Whether any delivery or fire ever reached this row: a webhook-kind row that none did is told what is missing. */
+  fired: boolean;
   /** What the grid shows for this row now: the placeholders of the column fields (a blank field keeps the read value). */
   brief?: TaskFacts;
 }) {
@@ -1243,53 +1375,17 @@ function Editor({
         <Label>Name</Label>
         <input className={field} value={d.name} maxLength={80} placeholder="Nightly test fixer" onChange={(e) => set({ name: e.target.value })} />
       </label>
-      <div className="grid gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <label className="block">
-          <Label hint="one line, under the name in the table">What it does</Label>
-          <input className={field} value={d.summary ?? ""} maxLength={200} placeholder="Runs the tests and opens a PR that fixes what fails" onChange={(e) => set({ summary: e.target.value || undefined })} />
-        </label>
-        <label className="block">
-          <Label hint="what you get">Gives</Label>
-          <input className={field} value={d.outcome ?? ""} maxLength={80} placeholder="A PR" onChange={(e) => set({ outcome: e.target.value || undefined })} />
-        </label>
-      </div>
-      {/* The grid's structured columns. A blank field shows what the controller read from the text (the placeholder); typing overrides it. */}
       <div>
-        <Label hint="the table's columns · blank keeps what was read from the task">Columns</Label>
-        <div className="grid gap-3 sm:grid-cols-6">
-          {(
-            [
-              ["action", "Action", "Merge", "sm:col-span-2"],
-              ["target", "Target", "PR #290", "sm:col-span-2"],
-              ["into", "Into", "Production", "sm:col-span-2"],
-              ["only", "Only if", "checks green · not draft", "sm:col-span-4"],
-              ["how", "How", "merge commit", "sm:col-span-2"],
-            ] as [keyof TaskFacts, string, string, string][]
-          ).map(([k, label, sample, span]) => (
-            <label key={k} className={cn("block min-w-0", span)}>
-              <span className="text-faint mb-1 block text-micro">{label}</span>
-              <input className={field} value={d.facts?.[k] ?? ""} maxLength={k === "only" ? 120 : 80} placeholder={brief?.[k] ?? sample} onChange={(e) => setFact(k, e.target.value)} />
-            </label>
-          ))}
-        </div>
-      </div>
-
-      <div>
-        <Label>Starts on</Label>
+        <Label hint={id ? undefined : "cannot change once created"}>Starts on</Label>
         {id ? (
-          <p className="text-foreground text-meta">{KIND_LABEL[d.kind]}</p>
+          <p className="text-foreground text-meta">{START_WORDS[d.kind]}</p>
         ) : (
-          <Segmented<AutomationKind>
-            ariaLabel="What starts it"
-            value={d.kind}
-            onChange={(k) => setD((cur) => ({ ...blank(k), name: cur.name, repos: cur.repos }))}
-            options={(Object.keys(KIND_LABEL) as AutomationKind[]).map((k) => {
-              const G = GLYPH[k];
-              return { value: k, label: KIND_LABEL[k], icon: <G className="size-3.5" />, disabled: k === "chain" && others.length === 0, title: k === "chain" && others.length === 0 ? "Create another automation first" : undefined };
-            })}
-          />
+          <StartPicker value={d.kind} canChain={others.length > 0} onChange={(k) => setD((cur) => ({ ...blank(k), name: cur.name, repos: cur.repos }))} />
         )}
       </div>
+
+      {id && d.kind === "github" && !fired && <WebhookPending event={d.spec.event} onNewUrl={() => void rotate()} />}
+      {!id && (d.kind === "watch" || d.kind === "github") && <GithubDelivery draft={d} setDraft={setD} />}
 
       <Swap state={d.kind} className="flex flex-col gap-5">
       {d.kind === "schedule" && !id && (
@@ -1340,13 +1436,6 @@ function Editor({
           <SchedulePicker cron={d.spec.cron ?? ""} timezone={d.spec.timezone ?? ""} onChange={(p) => setSpec(p)} />
         </div>
       ) : null}
-
-      {(d.kind === "github" || d.kind === "watch" || d.kind === "schedule" || d.kind === "webhook") && (
-        <div>
-          <Label hint={d.kind === "github" || d.kind === "watch" ? "required — each one fires on its own events" : "optional — the run clones them"}>Repositories</Label>
-          <RepoField value={d.repos ?? []} onChange={(repos) => set({ repos: repos.length ? repos : undefined })} />
-        </div>
-      )}
 
       {d.kind === "github" && (
         <div className="flex flex-col gap-3">
@@ -1497,6 +1586,13 @@ function Editor({
       )}
       </Swap>
 
+      {(d.kind === "github" || d.kind === "watch" || d.kind === "schedule" || d.kind === "webhook") && (
+        <div>
+          <Label hint={d.kind === "github" || d.kind === "watch" ? "required — each one fires on its own events" : "optional — the run clones them"}>Repositories</Label>
+          <RepoField value={d.repos ?? []} onChange={(repos) => set({ repos: repos.length ? repos : undefined })} />
+        </div>
+      )}
+
       <div>
         <Label hint={TASK_HINT[d.kind] ? <span className="hidden font-mono sm:inline">{TASK_HINT[d.kind]}</span> : undefined}>Task</Label>
         <Textarea className="min-h-28 font-mono text-meta" value={d.taskTemplate} onChange={(e) => set({ taskTemplate: e.target.value })} />
@@ -1524,6 +1620,48 @@ function Editor({
       <RunsOnPick provider={d.provider} model={d.model} onChange={(provider, model) => set({ provider, model })} />
 
       <WorkflowPick value={d.workflowId} onChange={(workflowId) => set({ workflowId })} />
+
+      {/* How the row reads in the grid. Optional: a blank field keeps what the controller read from the task, so it starts folded unless something was typed. */}
+      <details className="group rounded-lg border px-3 py-3 open:pb-3" open={!!(initial.summary || initial.outcome || initial.facts)}>
+        <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+          <ChevronRight className="text-muted-foreground size-3.5 transition-transform group-open:rotate-90" aria-hidden />
+          <span className="label text-muted-foreground whitespace-nowrap">In the table</span>
+          <span className="text-faint ml-auto truncate text-micro group-open:hidden">{[d.summary, d.outcome].filter(Boolean).join(" · ") || "what it does · gives · the columns, read from the task unless you type them"}</span>
+        </summary>
+        <div className="mt-3 flex flex-col gap-4">
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <label className="block">
+          <Label hint="one line, under the name in the table">What it does</Label>
+          <input className={field} value={d.summary ?? ""} maxLength={200} placeholder="Runs the tests and opens a PR that fixes what fails" onChange={(e) => set({ summary: e.target.value || undefined })} />
+        </label>
+        <label className="block">
+          <Label hint="what you get">Gives</Label>
+          <input className={field} value={d.outcome ?? ""} maxLength={80} placeholder="A PR" onChange={(e) => set({ outcome: e.target.value || undefined })} />
+        </label>
+      </div>
+      {/* The grid's structured columns. A blank field shows what the controller read from the text (the placeholder); typing overrides it. */}
+      <div>
+        <Label hint="the table's columns · blank keeps what was read from the task">Columns</Label>
+        <div className="grid gap-3 sm:grid-cols-6">
+          {(
+            [
+              ["action", "Action", "Merge", "sm:col-span-2"],
+              ["target", "Target", "PR #290", "sm:col-span-2"],
+              ["into", "Into", "Production", "sm:col-span-2"],
+              ["only", "Only if", "checks green · not draft", "sm:col-span-4"],
+              ["how", "How", "merge commit", "sm:col-span-2"],
+            ] as [keyof TaskFacts, string, string, string][]
+          ).map(([k, label, sample, span]) => (
+            <label key={k} className={cn("block min-w-0", span)}>
+              <span className="text-faint mb-1 block text-micro">{label}</span>
+              <input className={field} value={d.facts?.[k] ?? ""} maxLength={k === "only" ? 120 : 80} placeholder={brief?.[k] ?? sample} onChange={(e) => setFact(k, e.target.value)} />
+            </label>
+          ))}
+        </div>
+      </div>
+
+        </div>
+      </details>
 
       <details className="group rounded-lg border px-3 py-3 open:pb-3">
         <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">

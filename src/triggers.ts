@@ -909,10 +909,11 @@ export function describeWhen(t: { kind: TriggerKind; spec: TriggerSpec; repos?: 
         : "POST to its webhook URL";
     case "github": {
       const on = where ? ` on ${where}` : "";
-      if (t.spec.event === "issue_labeled") return `issue labelled \`${t.spec.label ?? "agent"}\`${on}`;
-      if (t.spec.event === "issue_comment") return `comment starting ${t.spec.command ?? "/agent"}${on}`;
-      if (t.spec.event === "pr_opened") return `pull request opened${on}`;
-      return `GitHub event${on}`;
+      // "by webhook": the grid's one trace that this row waits on a webhook the owner installs, unlike a watch row.
+      if (t.spec.event === "issue_labeled") return `issue labelled \`${t.spec.label ?? "agent"}\`${on}, by webhook`;
+      if (t.spec.event === "issue_comment") return `comment starting ${t.spec.command ?? "/agent"}${on}, by webhook`;
+      if (t.spec.event === "pr_opened") return `pull request opened${on}, by webhook`;
+      return `GitHub event${on}, by webhook`;
     }
     case "watch": {
       const evs = (t.spec.watch ?? []).map((e) => WATCH_WORDS[e]);

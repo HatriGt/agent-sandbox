@@ -16,8 +16,8 @@ await page.waitForTimeout(2500);
 await page.getByRole("button", { name: /^New automation$/ }).first().click();
 await page.waitForTimeout(800);
 const dialog = page.locator("[role=dialog]").first();
-// Kind: GitHub, then the PR opened event.
-const gh = dialog.getByText("GitHub", { exact: true });
+// Kind: the "On GitHub activity" card (watched, nothing to install), then the PR opened event.
+const gh = dialog.getByRole("radio", { name: /^On GitHub activity/ });
 if (await gh.count()) await gh.first().click();
 await page.waitForTimeout(400);
 const ev = dialog.getByText("PR opened", { exact: true });
