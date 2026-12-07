@@ -1,0 +1,40 @@
+// A NEW GitHub automation's task preview against the sample PR-opened event, on the live dashboard.
+//   node .shots/automation-preview-sample.mjs [--dark]
+import { chromium } from "file:///C:/Users/ak/AppData/Roaming/npm/node_modules/@playwright/mcp/node_modules/playwright/index.mjs";
+import fs from "node:fs";
+const dark = process.argv.includes("--dark");
+const base = process.env.ASB_UI || "https://agent-sandbox.ajeethkumar.dev";
+const token = (process.env.ASB_TOKEN || fs.readFileSync(".shots/.asb-token", "utf8")).trim();
+const browser = await chromium.launch();
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: dark ? "dark" : "light", deviceScaleFactor: 1 });
+await ctx.addInitScript(({ t, d }) => { localStorage.setItem("asb-token", t); localStorage.setItem("asb-dark", d ? "1" : "0"); }, { t: token, d: dark });
+const page = await ctx.newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+await page.goto(`${base}/dashboard/autopilot`, { waitUntil: "load", timeout: 30000 });
+await page.waitForTimeout(2500);
+await page.getByRole("button", { name: /^New automation$/ }).first().click();
+await page.waitForTimeout(800);
+const dialog = page.locator("[role=dialog]").first();
+// Kind: GitHub, then the PR opened event.
+const gh = dialog.getByText("GitHub", { exact: true });
+if (await gh.count()) await gh.first().click();
+await page.waitForTimeout(400);
+const ev = dialog.getByText("PR opened", { exact: true });
+if (await ev.count()) await ev.first().click();
+await page.waitForTimeout(300);
+const task = dialog.locator("textarea").last();
+await task.scrollIntoViewIfNeeded();
+await task.fill('Review PR #{{pr.number}} "{{pr.title}}" in {{repo.full_name}} ({{pr.html_url}}) by {{pr.user.login}}.\n\nReview the following pull request. Check out the PR branch, read the full diff, and leave a review on GitHub. Also see if there is any Jira task link in the PR; if so get the ticket details first.');
+await page.waitForTimeout(1500);
+const box = dialog.getByText(/^Preview/).first().locator("..");
+console.log("caption:", (await dialog.getByText(/^Preview/).first().textContent())?.trim());
+console.log("text:", (await box.locator("p").nth(1).textContent())?.trim().slice(0, 160));
+await box.scrollIntoViewIfNeeded();
+const out = `.shots/automation-preview-sample${dark ? "-dark" : ""}.png`;
+await box.screenshot({ path: out });
+const full = `.shots/automation-preview-sample-sheet${dark ? "-dark" : ""}.png`;
+await dialog.screenshot({ path: full });
+console.log("saved", out, full);
+if (errors.length) console.log("page errors:\n" + errors.join("\n"));
+await browser.close();
