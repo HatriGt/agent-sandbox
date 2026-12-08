@@ -85,6 +85,18 @@ test("sleep reaper: an automation's box goes as soon as it is not running, whate
   ], by);
   assert.deepEqual(v.map((a) => [a.id, a.action]), [["done", "destroy"], ["failed", "destroy"], ["mid", "destroy"], ["gone", "forget"], ["fu", "destroy"]]);
   assert.match(v[2].why, /stopped mid-run/);
+  // A /agent sandbox inside its listening window is the one automation box that waits (the next
+  // comment on the PR continues there); a gone one still closes its row.
+  const chat = { kind: "followup", followup: "command", parent: "", pr: { repo: "o/r", number: 2 }, attempt: 1, subject: "/agent" } as StartedBy;
+  const w = reapVerdicts({
+    rows: [row("chat", { asleep_since: 9.9 * H }), row("chat-gone", { box_status: "absent" }), row("done", { asleep_since: 9.9 * H })],
+    startedBy: (id) => (id === "done" ? trigger : chat),
+    nowMs: 10 * H,
+    sleepTtlSec: 3600,
+    parkTtlSec: 3600,
+    listening: (id) => id.startsWith("chat"),
+  });
+  assert.deepEqual(w.map((a) => [a.id, a.action]), [["chat-gone", "forget"], ["done", "destroy"]]);
 });
 
 test("sleep reaper: destroys are grouped by host so a paused host is woken once", () => {

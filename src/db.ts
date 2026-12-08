@@ -592,6 +592,11 @@ const MIGRATIONS: string[] = [
   -- An automation's own "Runs on": "included", a provider id, or NULL (the Automations row).
   ALTER TABLE triggers ADD COLUMN provider_id TEXT;
   `,
+  `
+  -- A /agent reply opens a window (src/pr-followup-engine.ts): until this time the sandbox stays
+  -- up and the next /agent comment on the PR continues in it, as the next turn of the same thread.
+  ALTER TABLE pr_followups ADD COLUMN listen_until INTEGER;
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

@@ -29,6 +29,8 @@ export interface ReapInput {
   sleepTtlSec: number;
   /** How long a box parked on a question is held; the sleep TTL unless ask-park is on (src/snapshot.ts askParkTtlSec). */
   parkTtlSec: number;
+  /** A finished /agent sandbox still inside its listening window (src/pr-followup-engine.ts): left alone. */
+  listening?: (id: string) => boolean;
 }
 
 export type ReapAction =
@@ -63,6 +65,7 @@ export function reapVerdicts(i: ReapInput): ReapAction[] {
     if (automation) {
       if (r.run_state === "waiting") continue; // an automation run asking something: the operator's to answer
       if (r.box_status === "absent") out.push({ id: r.id, host: r.host, action: "forget", why: "automation run whose box is gone" });
+      else if (i.listening?.(r.id)) continue; // a /agent reply's window: the next comment continues here
       else out.push({ id: r.id, host: r.host, action: "destroy", why: `automation run ${r.run_state === "running" ? "whose box stopped mid-run" : "finished"}; the box is not kept past its run` });
       continue;
     }

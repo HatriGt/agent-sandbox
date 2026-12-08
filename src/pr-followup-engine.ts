@@ -3,11 +3,12 @@ import type { RunDigest } from "./digest.js";
 import type { StartedBy } from "./started-by.js";
 import type { DeliveryEntry } from "./trigger-store.js";
 import {
-  admitFollowup, busyReply, ciTask, classifyEvent, commandReply, commandTask, dedupeKey, enabledFor, excerptLog, FOLLOWUP_EVENTS, FOLLOWUP_MARKER, inlineOf,
-  parseAddressed, parseReply, reviewTask, subjectOf, summaryComment, threadReply, type FollowupPrefs, type ReviewComment, type Signal,
+  admitFollowup, busyReply, ciTask, classifyEvent, commandReply, commandTask, commandTurn, dedupeKey, enabledFor, excerptLog, FOLLOWUP_EVENTS, FOLLOWUP_MARKER, inlineOf,
+  LISTEN_MS, parseAddressed, parseReply, reviewTask, subjectOf, summaryComment, threadReply, type FollowupPrefs, type ReviewComment, type Signal,
 } from "./pr-followups.js";
 import {
-  adoptPr, agentPrByBranch, attachBox, claimFollowup, dropFollowup, finishFollowup, getAgentPr, guardFacts, recordAgentPrs, setPrBranch, updateFollowup, type AgentPr,
+  adoptPr, agentPrByBranch, attachBox, claimFollowup, detachBox, dropFollowup, expiredListeners, finishFollowup, getAgentPr, guardFacts, isListening, listeningFollowup,
+  recordAgentPrs, setListening, setPrBranch, updateFollowup, type AgentPr,
 } from "./pr-followup-store.js";
 import { claimDelivery } from "./trigger-store.js";
 
@@ -19,7 +20,11 @@ import { claimDelivery } from "./trigger-store.js";
  *     activity poller). With `adopt`, a `/agent …` command on a PR nobody here opened adopts it for
  *     the owner — after reading the PR with the owner's token, which is also the access check.
  *   - onRunFinished: a follow-up finished → reply on the review threads, resolve them, summarise;
- *     a command → post the agent's reply on the PR
+ *     a command → post the agent's reply on the PR and open the listening window
+ * A /agent reply opens a window (LISTEN_MS): the sandbox stays up, and the next /agent on the PR
+ * inside it is sent to that box as its next turn (continueFollowup) instead of starting a new one.
+ * `listening(box)` tells the destroy policies to wait; `expired()` hands back the boxes whose window
+ * closed, for the sweep to destroy.
  * GitHub is reached only through `gh`, which the controller wires to the owner's stored token.
  */
 
@@ -39,10 +44,21 @@ export interface FollowupStart {
   startedBy: Extract<StartedBy, { kind: "followup" }>;
 }
 
+export interface FollowupContinue {
+  owner: string;
+  box: string;
+  pr: AgentPr;
+  task: string;
+}
+
 export interface EngineDeps {
   db: Db;
   gh(owner: string, repo: string, req: GhRequest): Promise<any>;
   startFollowup(input: FollowupStart): Promise<{ ok: true; box: string } | { ok: false; question: string }>;
+  /** Send the next turn to a box that is still listening. Absent = every command starts a box. */
+  continueFollowup?(input: FollowupContinue): Promise<{ ok: true } | { ok: false; question: string }>;
+  /** The listening window after a command reply; 0 = none. Default LISTEN_MS. */
+  listenMs?: number;
   prefs(owner: string): FollowupPrefs;
   /** The automation that started the PR's run: its explicit keepGreen/addressReviews win. */
   triggerSpec?(triggerId: string): { keepGreen?: boolean; addressReviews?: boolean } | undefined;
@@ -191,7 +207,11 @@ export function makeFollowupEngine(d: EngineDeps) {
     // Reactions are idempotent per account, so a duplicate delivery is harmless.
     if (s.kind === "command" && enabledFor("command", prefs, spec, cl.pr?.adopted ?? true))
       void d
-        .gh(source.owner, s.repo, { method: "POST", path: `/repos/${s.repo}/issues/comments/${s.unit.id}/reactions`, body: { content: "eyes" } })
+        .gh(source.owner, s.repo, {
+          method: "POST",
+          path: s.unit.type === "review_comment" ? `/repos/${s.repo}/pulls/comments/${s.unit.id}/reactions` : `/repos/${s.repo}/issues/comments/${s.unit.id}/reactions`,
+          body: { content: "eyes" },
+        })
         .catch((e) => log(`[followup] reacting to the command on ${tag} failed: ${(e as Error).message.slice(0, 200)}`));
 
     let pr: Record<string, any>;
@@ -237,7 +257,24 @@ export function makeFollowupEngine(d: EngineDeps) {
     } else if (s.kind === "command") {
       const comment = { ...s.comment, body: d.redact(s.comment.body) };
       subject = subjectOf(s);
-      updateFollowup(d.db, id, { comments: [comment] });
+      updateFollowup(d.db, id, { comments: [comment], subject });
+      // The sandbox from the last reply is still listening: this ask is its next turn, not a new box.
+      const live = d.continueFollowup ? listeningFollowup(d.db, apr.repo, apr.number, now()) : undefined;
+      if (live?.box) {
+        attachBox(d.db, id, live.box);
+        setListening(d.db, live.id, null);
+        try {
+          const c = await d.continueFollowup!({ owner: apr.owner, box: live.box, pr: apr, task: commandTurn(ref, comment, d.redact(s.command), adm.attempt) });
+          if (c.ok) {
+            log(`[followup] ${tag} command attempt ${adm.attempt} → continues in ${live.box}`);
+            return done({ outcome: "fired", detail: `follow-up on ${tag}: ${subject} · attempt ${adm.attempt} · continued in ${live.box}`, box: live.box });
+          }
+          log(`[followup] ${tag}: could not continue in ${live.box} (${c.question.slice(0, 160)}); starting fresh`);
+        } catch (e) {
+          log(`[followup] ${tag}: could not continue in ${live.box} (${(e as Error).message.slice(0, 160)}); starting fresh`);
+        }
+        detachBox(d.db, id);
+      }
       task = commandTask(ref, comment, d.redact(s.command), adm.attempt);
     } else {
       const comments = await reviewComments(apr.owner, s, apr.number);
@@ -306,10 +343,24 @@ export function makeFollowupEngine(d: EngineDeps) {
     const url = runUrl(box);
     if (row.kind === "command") {
       const reply = parseReply(runLog);
-      const body = commandReply({ ...(reply ? { reply: d.redact(reply) } : {}), headline: digest.headline, state, author: row.comments[0]?.author ?? "", ...(url ? { runUrl: url } : {}) });
-      await d
-        .gh(row.owner, repo, { method: "POST", path: `/repos/${repo}/issues/${row.number}/comments`, body: { body: d.redact(body) } })
-        .catch((e) => log(`[followup] reply on ${repo}#${row.number} failed: ${(e as Error).message.slice(0, 200)}`));
+      const c = row.comments[0];
+      // In a review thread the reply IS the reply; in the conversation it quotes the ask (GitHub
+      // threads nothing there), so the reader sees what is being answered.
+      const inline = c?.type === "inline";
+      const listenMs = d.listenMs ?? LISTEN_MS;
+      const body = commandReply({
+        ...(reply ? { reply: d.redact(reply) } : {}),
+        headline: digest.headline,
+        state,
+        author: c?.author ?? "",
+        ...(url ? { runUrl: url } : {}),
+        ...(c && !inline ? { quote: { body: c.body, ...(c.url ? { url: c.url } : {}) } } : {}),
+        ...(listenMs > 0 ? { listenMin: Math.round(listenMs / 60_000) } : {}),
+      });
+      const path = inline && c ? `/repos/${repo}/pulls/${row.number}/comments/${c.id}/replies` : `/repos/${repo}/issues/${row.number}/comments`;
+      await d.gh(row.owner, repo, { method: "POST", path, body: { body: d.redact(body) } }).catch((e) => log(`[followup] reply on ${repo}#${row.number} failed: ${(e as Error).message.slice(0, 200)}`));
+      // The window: the next /agent on this PR is this sandbox's next turn, not a new box.
+      if (listenMs > 0) setListening(d.db, row.id, now() + listenMs);
       return;
     }
     let addressed = 0;
@@ -349,7 +400,12 @@ export function makeFollowupEngine(d: EngineDeps) {
       .catch((e) => log(`[followup] summary comment on ${repo}#${row.number} failed: ${(e as Error).message.slice(0, 200)}`));
   }
 
-  return { onArchived, claims, handle, onRunFinished };
+  /** Inside a listening window: no finish policy or sleep sweep may destroy this box yet. */
+  const listening = (box: string): boolean => isListening(d.db, box, now());
+  /** Boxes whose window closed since the last sweep (each handed back once). */
+  const expired = () => expiredListeners(d.db, now());
+
+  return { onArchived, claims, handle, onRunFinished, listening, expired };
 }
 
 export type FollowupEngine = ReturnType<typeof makeFollowupEngine>;

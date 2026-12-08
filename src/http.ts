@@ -1278,7 +1278,8 @@ const archiveFinishedRunInner = async (box: string, opts: { withFiles: boolean; 
   // The automation's box policy: destroy the finished box now instead of waiting out the global
   // sleep TTL. Last, so the archive, memory, chains and follow-ups above have read what they need.
   // A box the operator pinned (Keep) stays; a listing failure keeps it too (fail safe).
-  if (fin.destroy && opts.withFiles) {
+  // A /agent sandbox inside its listening window stays: the next comment on the PR is its next turn.
+  if (fin.destroy && opts.withFiles && !followups.listening(box)) {
     const kept = await listKept(hcfg(box)).catch(() => null);
     if (kept && !kept.has(box)) {
       await deps
@@ -5273,7 +5274,25 @@ const sleepReapTick = async (): Promise<void> => {
     // A box parked on a question is held longer only when ask-park stops it the moment it asks
     // (ASK_PARK=1); otherwise it fell asleep after the idle timeout like any other, and the sleep
     // TTL is the rule for every temporary box (the owner's rule: idle → asleep → an hour → gone).
-    const actions = reapVerdicts({ rows: listThreads(db), startedBy: (id) => startedByOf(db, id), nowMs: now, sleepTtlSec, parkTtlSec: askParkEnabled() ? askParkTtlSec() : sleepTtlSec });
+    // /agent sandboxes whose listening window closed: destroyed here, the same way as any automation
+    // box past its run (a kept one stays, like everywhere else).
+    for (const f of followups.expired()) {
+      try {
+        await destroyThread(f.box);
+        console.error(`[followup] ${f.box}: destroyed, the ${f.repo}#${f.number} conversation window closed`);
+      } catch (e) {
+        if (e instanceof KeptBoxError) continue;
+        console.error(`[followup] ${f.box}: could not destroy after the window closed: ${String((e as Error).message ?? e).slice(0, 200)}`);
+      }
+    }
+    const actions = reapVerdicts({
+      rows: listThreads(db),
+      startedBy: (id) => startedByOf(db, id),
+      nowMs: now,
+      sleepTtlSec,
+      parkTtlSec: askParkEnabled() ? askParkTtlSec() : sleepTtlSec,
+      listening: (id) => followups.listening(id),
+    });
     for (const a of actions) {
       if (a.action === "clock") upsertThread(db, { id: a.id, boxStatus: "stopped" }, now);
     }
@@ -5575,6 +5594,14 @@ const followups = makeFollowupEngine({
       updatedAt: at,
     };
     return startTriggerRun({ owner: f.owner, trigger: pseudo, task: f.task, repos: [{ repo: f.startedBy.pr.repo, ref: f.branch }], startedBy: f.startedBy });
+  },
+  // The next /agent inside the window: the same lane as a reply typed in the thread (a napped box
+  // is started, a mid-turn box is refused so the engine starts a fresh one instead).
+  continueFollowup: async (f) => {
+    const snap = await watchHub.read(f.box).catch(() => undefined);
+    if (snap?.runState === "running") return { ok: false, question: "the sandbox is mid-turn" };
+    await resumeQuietly(f.box, f.task);
+    return { ok: true };
   },
 });
 // `/agent …` on any PR (src/agent-mentions.ts): as each stored GitHub account, with its own token,

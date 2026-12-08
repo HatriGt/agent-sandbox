@@ -6,7 +6,7 @@ import {
   MAX_ATTEMPTS, MAX_COMMANDS, normalizePrefs, parseAddressed, parseReply, REPLY_CLOSE, REPLY_OPEN, reviewTask, subjectOf, summaryComment, type Signal,
 } from "../src/pr-followups.ts";
 import { makeFollowupEngine, type GhRequest } from "../src/pr-followup-engine.ts";
-import { followupsForBox, getAgentPr, hookDeliveries, mentionsSourceId, rotateHook } from "../src/pr-followup-store.ts";
+import { followupsForBox, getAgentPr, hookDeliveries, isListening, mentionsSourceId, rotateHook } from "../src/pr-followup-store.ts";
 import { isAgentCommand, makeMentionWatcher, payloadOf } from "../src/agent-mentions.ts";
 import { GhRateLimitError } from "../src/repo-watch.ts";
 import type { RunDigest } from "../src/digest.ts";
@@ -271,12 +271,16 @@ const issueComment = (body: string, over: Record<string, unknown> = {}) => ({
   comment: { id: 31, body, author_association: "OWNER", user, html_url: "https://github.com/acme/app/pull/7#issuecomment-31", ...over },
 });
 
-function setupAnyPr(opts: { prefs?: { keepGreen: boolean; addressReviews: boolean; commandAnywhere: boolean }; prOpen?: boolean } = {}) {
+function setupAnyPr(
+  opts: { prefs?: { keepGreen: boolean; addressReviews: boolean; commandAnywhere: boolean }; prOpen?: boolean; chat?: boolean; clock?: { now: number } } = {}
+) {
   const db = openMemoryDb();
   const calls: GhRequest[] = [];
   const starts: Array<{ task: string; branch: string; startedBy: { attempt: number; parent: string; followup: string } }> = [];
+  const continues: Array<{ box: string; task: string }> = [];
   const logs: Array<{ id: string; outcome: string; reason?: string; detail?: string }> = [];
   let n = 0;
+  let refuse: string | undefined;
   const engine = makeFollowupEngine({
     db,
     publicUrl: "https://asb.example",
@@ -284,6 +288,7 @@ function setupAnyPr(opts: { prefs?: { keepGreen: boolean; addressReviews: boolea
     prefs: () => opts.prefs ?? { keepGreen: true, addressReviews: true, commandAnywhere: true },
     logDelivery: (id, e) => logs.push({ id, ...e }),
     log: () => {},
+    ...(opts.clock ? { now: () => opts.clock!.now } : {}),
     gh: async (_owner, _repo, req) => {
       calls.push(req);
       if (req.path === `/repos/${REPO}/pulls/7`) return { state: opts.prOpen === false ? "closed" : "open", title: "Human PR", head: { ref: "feat/login", sha: "h1", repo: { full_name: REPO } } };
@@ -294,9 +299,96 @@ function setupAnyPr(opts: { prefs?: { keepGreen: boolean; addressReviews: boolea
       starts.push(f as never);
       return { ok: true, box: `cmd-${++n}` };
     },
+    ...(opts.chat
+      ? {
+          continueFollowup: async (f: { box: string; task: string }) => {
+            if (refuse) return { ok: false as const, question: refuse };
+            continues.push({ box: f.box, task: f.task });
+            return { ok: true as const };
+          },
+        }
+      : {}),
   });
-  return { db, engine, calls, starts, logs };
+  return { db, engine, calls, starts, continues, logs, refuseContinue: (why?: string) => (refuse = why) };
 }
+
+test("engine: a /agent inside the window continues in the same sandbox; the window closes after 15 minutes or on a refused continue", async () => {
+  const clock = { now: 1_000_000 };
+  const { db, engine, calls, starts, continues, refuseContinue } = setupAnyPr({ chat: true, clock });
+  const first = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent review this"), { adopt: true });
+  assert.ok(first.handled && first.outcome === "fired" && first.box === "cmd-1");
+  assert.match(starts[0].task, /### How to write the reply/);
+  assert.match(starts[0].task, /### Skills/);
+  assert.match(starts[0].task, /stays up for 15 minutes/);
+  // The reply lands, and the window opens.
+  await engine.onRunFinished("cmd-1", digest({ box: "cmd-1", headline: "reviewed" }), `${REPLY_OPEN}\nTwo findings.\n${REPLY_CLOSE}`, 9);
+  assert.ok(engine.listening("cmd-1"));
+  assert.deepEqual(engine.expired(), []);
+  // Ten minutes later a second ask: the same box gets it as its next turn; no new start.
+  clock.now += 10 * 60_000;
+  const second = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent fix the first one", { id: 32 }), { adopt: true });
+  assert.ok(second.handled && second.outcome === "fired" && second.box === "cmd-1", JSON.stringify(second));
+  assert.equal(starts.length, 1);
+  assert.equal(continues.length, 1);
+  assert.equal(continues[0].box, "cmd-1");
+  assert.match(continues[0].task, /@alice wrote again on pull request acme\/app#7 — comment 32, the 2nd request on this PR/);
+  assert.match(continues[0].task, /fix the first one/);
+  assert.match(continues[0].task, /same sandbox as before, on branch `feat\/login`/);
+  assert.deepEqual(followupsForBox(db, "u1", "cmd-1").map((f) => [f.state, f.attempt]), [["done", 1], ["running", 2]]);
+  // While the turn runs the box is not "listening" (the row that was is closed) but it is running, so no sweep touches it.
+  assert.ok(!engine.listening("cmd-1"));
+  // A third ask mid-turn: the busy note, as before.
+  const busy = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent and the second", { id: 33 }), { adopt: true });
+  assert.ok(busy.handled && busy.outcome === "skipped" && busy.reason === "limit");
+  // The second turn finishes: its reply is posted and a new window opens on the same box.
+  clock.now += 60_000;
+  await engine.onRunFinished("cmd-1", digest({ box: "cmd-1", headline: "fixed", endedAt: clock.now }), `${REPLY_OPEN}\nFixed in abc123.\n${REPLY_CLOSE}`, 10);
+  const replies = calls.filter((c) => c.method === "POST" && c.path === `/repos/${REPO}/issues/7/comments`).map((c) => (c.body as { body: string }).body);
+  assert.equal(replies.length, 3, "two replies and one busy note");
+  assert.match(replies[2], /^> \[@alice\]\(https:\/\/github\.com\/acme\/app\/pull\/7#issuecomment-31\): fix the first one\n\nFixed in abc123\./);
+  assert.ok(engine.listening("cmd-1"));
+  // Sixteen minutes of silence: the window closes once, and the box is handed back for the sweep to destroy.
+  clock.now += 16 * 60_000;
+  assert.ok(!engine.listening("cmd-1"));
+  assert.deepEqual(engine.expired().map((f) => [f.box, f.repo, f.number]), [["cmd-1", REPO, 7]]);
+  assert.deepEqual(engine.expired(), [], "handed back once");
+  // After the window a new ask is a new box.
+  const later = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent one more", { id: 34 }), { adopt: true });
+  assert.ok(later.handled && later.outcome === "fired" && later.box === "cmd-2");
+  assert.equal(starts.length, 2);
+  assert.match(starts[1].task, /the 3rd request on this PR/);
+  // A continue the controller refuses (box gone mid-window) falls back to a fresh box, same row.
+  await engine.onRunFinished("cmd-2", digest({ box: "cmd-2", headline: "ok", endedAt: clock.now }), `${REPLY_OPEN}\nDone.\n${REPLY_CLOSE}`, 11);
+  refuseContinue("this machine is gone");
+  const fresh = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent again", { id: 35 }), { adopt: true });
+  assert.ok(fresh.handled && fresh.outcome === "fired" && fresh.box === "cmd-3");
+  assert.deepEqual(followupsForBox(db, "u1", "cmd-3").map((f) => [f.state, f.attempt, f.box]).at(-1), ["running", 4, "cmd-3"]);
+});
+
+test("engine: /agent on a line of the diff is a command answered in that review thread", async () => {
+  const { engine, calls, starts } = setupAnyPr();
+  const inline = {
+    action: "created",
+    repository: repo,
+    sender: user,
+    pull_request: { number: 7 },
+    comment: { id: 41, body: "/agent is this null-safe?", path: "src/login.ts", line: 12, diff_hunk: "@@ -10,3 +10,4 @@\n+  const u = user!.name;", author_association: "OWNER", user, html_url: "https://github.com/acme/app/pull/7#discussion_r41" },
+  };
+  const r = await engine.handle({ id: "h", owner: "u1" }, "pull_request_review_comment", inline, { adopt: true });
+  assert.ok(r.handled && r.outcome === "fired" && r.box === "cmd-1", JSON.stringify(r));
+  // The 👀 goes on the review comment, not an issue comment.
+  assert.ok(calls.some((c) => c.method === "POST" && c.path === `/repos/${REPO}/pulls/comments/41/reactions`));
+  assert.match(starts[0].task, /in a review thread on `src\/login\.ts` line 12 of pull request acme\/app#7/);
+  assert.match(starts[0].task, /The lines the thread is on:/);
+  assert.match(starts[0].task, /Your reply is posted in that review thread\./);
+  await engine.onRunFinished("cmd-1", digest({ box: "cmd-1", headline: "answered" }), `${REPLY_OPEN}\nNo: \`user\` can be undefined after logout.\n${REPLY_CLOSE}`, 9);
+  const reply = calls.find((c) => c.method === "POST" && c.path === `/repos/${REPO}/pulls/7/comments/41/replies`);
+  assert.ok(reply, "the reply is a thread reply");
+  const body = (reply!.body as { body: string }).body;
+  assert.ok(body.startsWith("No: `user` can be undefined after logout."), "no quote inside a thread");
+  assert.match(body, /listening for 15 more minutes/);
+  assert.equal(calls.filter((c) => c.method === "POST" && c.path === `/repos/${REPO}/issues/7/comments`).length, 0, "nothing in the conversation");
+});
 
 test("engine: /agent on a PR nobody here opened is adopted only when asked to; the reply is posted; the next /agent is a new turn", async () => {
   const { db, engine, calls, starts, logs } = setupAnyPr();
@@ -331,9 +423,13 @@ test("engine: /agent on a PR nobody here opened is adopted only when asked to; t
   const posted = calls.filter((c) => c.method === "POST" && c.path === `/repos/${REPO}/issues/7/comments`);
   assert.equal(posted.length, 2);
   const body = (posted[1].body as { body: string }).body;
-  assert.ok(body.startsWith("Added `login.test.ts`; pushed to feat/login."));
+  // A conversation reply opens by quoting the ask (the reply-to GitHub has no API for), then the agent's words.
+  assert.ok(body.startsWith("> [@alice](https://github.com/acme/app/pull/7#issuecomment-31): add a test for [redacted]\n\nAdded `login.test.ts`; pushed to feat/login."), body);
   assert.match(body, /open the run\]\(https:\/\/asb\.example\/dashboard\/box\/cmd-1\)/);
+  assert.match(body, /listening for 15 more minutes/);
   assert.ok(body.includes(FOLLOWUP_MARKER));
+  // Without a continue lane the window is open but unused: the next ask starts a box.
+  assert.ok(isListening(db, "cmd-1"));
   // The next /agent on the same PR is request 2 — no 3-attempt cap in the way.
   const again = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent now the docs", { id: 33 }), { adopt: true });
   assert.ok(again.handled && again.outcome === "fired");

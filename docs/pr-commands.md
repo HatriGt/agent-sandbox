@@ -13,9 +13,20 @@ in any repo the connected GitHub account can push to, including PRs the agent di
    and the diff, does what was asked (code changes are committed and pushed to the same branch; a
    question is answered without touching code) and ends with a reply block.
 3. The reply is posted on the PR as a comment with a link to the run.
-4. The next `/agent …` on the same PR starts a fresh turn with the whole PR conversation as
-   context. A new ask while a run is still working gets a short "still working" note instead of a
-   second run. A PR allows up to 50 requests.
+4. After the reply the sandbox stays up for 15 minutes, listening. The next `/agent …` on the same
+   PR inside that window is sent to the same sandbox as its next message: the branch, the checkout
+   and everything the agent learned are still there, so the PR reads like a chat. Each reply opens
+   a fresh 15-minute window; 15 minutes of silence and the sandbox is destroyed (a pinned one
+   stays). A `/agent …` after that starts a new sandbox with the whole PR conversation as context.
+   A new ask while a turn is still working gets a short "still working" note instead of a second
+   run. A PR allows up to 50 requests.
+
+Where the reply lands: a `/agent` on a line of the diff (a review comment) is answered in that
+review thread. GitHub has no reply-to for conversation comments, so a `/agent` in the conversation
+is answered with a conversation comment that opens by quoting the ask (linked to the comment) and
+mentioning its author. The reply is written for GitHub: the answer first, findings as a table or
+checklist with permalinks into the code, pushed commits listed, long detail folded under
+`<details>`, and the installed skills (`/root/.claude/skills`) applied when one fits the ask.
 
 A PR the agent did not open only reacts to `/agent` commands. CI failures and review comments
 only start follow-ups on PRs the agent opened.

@@ -72,13 +72,17 @@ export interface ReviewComment {
   url?: string;
 }
 
-/** `/agent …` in a PR conversation: one explicit ask from a trusted human, answered in a reply. */
+/**
+ * `/agent …` from a trusted human: one explicit ask, answered in a reply. In the PR conversation
+ * (an issue comment) the reply is a conversation comment that quotes the ask; on a line of the diff
+ * (a review comment) the reply lands in that thread.
+ */
 export interface CommandSignal {
   kind: "command";
   repo: string;
   prs: number[];
   /** Dedupe unit: the comment that carried the command. */
-  unit: { type: "issue_comment"; id: number };
+  unit: { type: "issue_comment" | "review_comment"; id: number };
   author: string;
   /** The ask with the command prefix removed (may be empty: "/agent" alone = look at the PR). */
   command: string;
@@ -191,10 +195,17 @@ export function classifyEvent(eventHeader: string, payload: unknown): Classified
       if (p.action !== "created") return { ok: false, reason: `review comment ${p.action ?? "?"}` };
       if (!TRUSTED.has(String(c.author_association ?? ""))) return { ok: false, reason: "commenter is not an owner, member or collaborator" };
       if (String(c.body ?? "").includes(FOLLOWUP_MARKER)) return { ok: false, reason: "our own comment" };
-      // A reply inside a thread we already answered is still feedback; a comment that is part of a
-      // submitted review arrives again with the review — both share the review's dedupe unit.
       const reviewId = Number(c.pull_request_review_id);
       const author = String(c.user?.login ?? "");
+      // `/agent …` on a line of the diff is a command like any other, answered in that thread.
+      if (addressedToAgent(String(c.body ?? ""))) {
+        return {
+          ok: true,
+          signal: { kind: "command", repo, prs: prNums([p.pull_request]), unit: { type: "review_comment", id: Number(c.id) }, author, command: commandOf(String(c.body ?? "")), comment: inlineOf(c) },
+        };
+      }
+      // A reply inside a thread we already answered is still feedback; a comment that is part of a
+      // submitted review arrives again with the review — both share the review's dedupe unit.
       return {
         ok: true,
         signal: {
@@ -390,6 +401,47 @@ export const REPLY_CLOSE = "END-REPLY";
 const MAX_REPLY = 6000;
 const REPLY_PLACEHOLDER = "<what you did or found, for the people reading the PR>";
 
+/** How long a sandbox stays up after a /agent reply, taking the next /agent on the PR as its next turn. */
+export const LISTEN_MS = 15 * 60_000;
+export const LISTEN_MIN = Math.round(LISTEN_MS / 60_000);
+
+/** Where the ask came from: a line of the diff (a review thread) or the PR conversation. */
+const askPlace = (pr: PrRef, c: ReviewComment) =>
+  c.type === "inline"
+    ? `in a review thread on \`${escapeValue(c.path ?? "a file")}\`${c.line ? ` line ${c.line}` : ""} of pull request ${pr.repo}#${pr.number}`
+    : `on pull request ${pr.repo}#${pr.number}`;
+
+const replyRules = (pr: PrRef) =>
+  [
+    `### How to write the reply`,
+    `People read it on GitHub, so make it scan:`,
+    `- First line: the answer, or what you did. No preamble, no restating the request, no "great question".`,
+    `- Findings or review points: a table (\`| Severity | Where | What |\`) or a checklist, each row linking the code as a permalink \`https://github.com/${pr.repo}/blob/<head sha>/<path>#L<from>-L<to>\` (sha from \`git rev-parse HEAD\`).`,
+    `- Commits you pushed: one line each, \`sha — message\`.`,
+    `- Anything long (logs, full diffs, step-by-step) inside \`<details><summary>…</summary>\` so the comment stays short; keep the open part under ~300 words.`,
+    `- Headings only when there are more than two parts; sentence case; no emoji walls; never paste secrets, tokens or whole files.`,
+    `- If a skill shaped the work, say which in one short line at the end.`,
+  ].join("\n");
+
+const SKILLS_RULE = [
+  `### Skills`,
+  `Skills installed in this sandbox live under \`/root/.claude/skills\` (one folder each; \`/root/.claude/skills/INDEX.md\` lists them, if any are installed). Read the index before starting and follow every skill that fits the ask — a review skill for a review, a test skill for tests, a release skill for a release.`,
+].join("\n");
+
+const CHAT_RULE = [
+  `### This is a conversation`,
+  `After you reply, this sandbox stays up for ${LISTEN_MIN} minutes: the next \`${AGENT_COMMAND} …\` comment on the PR arrives here as your next message, with the branch and your work intact. Leave the checkout clean and pushed; do not tear anything down.`,
+].join("\n");
+
+const replyBlock = (c: ReviewComment) => [
+  `${c.type === "inline" ? "Your reply is posted in that review thread." : "Your reply is posted on the PR as a comment."} End your final message with exactly this block (Markdown inside, as long as it needs to be, no code fence around it):`,
+  `${REPLY_OPEN}`,
+  REPLY_PLACEHOLDER,
+  `${REPLY_CLOSE}`,
+];
+
+const threadLines = (c: ReviewComment) => (c.type === "inline" && c.diffHunk ? [``, `The lines the thread is on:`, fence(c.diffHunk)] : []);
+
 /**
  * The task for a `/agent …` command: do what was asked on the PR's branch, and write the reply the
  * controller posts back on the PR. `turn` is this PR's n-th command (shown so the agent knows the
@@ -398,7 +450,7 @@ const REPLY_PLACEHOLDER = "<what you did or found, for the people reading the PR
 export function commandTask(pr: PrRef, c: ReviewComment, command: string, turn: number): string {
   const ask = command.trim();
   return [
-    `@${escapeValue(c.author)} asked you something on pull request ${pr.repo}#${pr.number}${pr.title ? ` ("${escapeValue(pr.title)}")` : ""} — comment ${c.id}${turn > 1 ? `, the ${ord(turn)} request on this PR` : ""}.`,
+    `@${escapeValue(c.author)} asked you something ${askPlace(pr, c)}${pr.title ? ` ("${escapeValue(pr.title)}")` : ""} — comment ${c.id}${turn > 1 ? `, the ${ord(turn)} request on this PR` : ""}.`,
     ``,
     SAME_BRANCH(pr),
     ``,
@@ -406,15 +458,44 @@ export function commandTask(pr: PrRef, c: ReviewComment, command: string, turn: 
     ``,
     `### The request`,
     ask ? fence(ask) : `_(just "${AGENT_COMMAND}" — look at the PR: read its description and diff, review it, and report what you find)_`,
+    ...threadLines(c),
     ``,
     `Start from the PR itself: \`gh pr view ${pr.number} --comments\` and \`gh pr diff ${pr.number}\` give the description, the conversation so far (earlier requests and your earlier replies) and the change.`,
     `If the request needs code changes, make them, run the relevant checks, commit on this branch and push. If it is a question or a review, answer it — do not change code nobody asked for.`,
     `If it cannot or should not be done, say so and why.`,
     ``,
-    `Your reply is posted on the PR as a comment. End your final message with exactly this block (Markdown inside, as long as it needs to be, no code fence around it):`,
-    `${REPLY_OPEN}`,
-    REPLY_PLACEHOLDER,
-    `${REPLY_CLOSE}`,
+    SKILLS_RULE,
+    ``,
+    replyRules(pr),
+    ``,
+    CHAT_RULE,
+    ``,
+    ...replyBlock(c),
+  ].join("\n");
+}
+
+/**
+ * The next message of the same thread: a later `/agent …` on the PR while the sandbox from the last
+ * reply is still listening. The box, branch and earlier work are already there.
+ */
+export function commandTurn(pr: PrRef, c: ReviewComment, command: string, turn: number): string {
+  const ask = command.trim();
+  return [
+    `@${escapeValue(c.author)} wrote again ${askPlace(pr, c)} — comment ${c.id}, the ${ord(turn)} request on this PR.`,
+    ``,
+    UNTRUSTED,
+    ``,
+    `### The request`,
+    ask ? fence(ask) : `_(just "${AGENT_COMMAND}" — look at the PR again and report what you find)_`,
+    ...threadLines(c),
+    ``,
+    `You are in the same sandbox as before, on branch \`${escapeValue(pr.branch)}\` with your earlier work. The PR conversation has moved on since your last reply — \`gh pr view ${pr.number} --comments\` shows it. Same rules: code changes are committed on this branch and pushed (never a new branch or PR, never a force-push or merge); a question is answered without touching code; what cannot or should not be done is said so, with why. Use the installed skills that fit, as before.`,
+    ``,
+    replyRules(pr),
+    ``,
+    CHAT_RULE,
+    ``,
+    ...replyBlock(c),
   ].join("\n");
 }
 
@@ -502,11 +583,38 @@ export function summaryComment(f: { kind: FollowupKind; subject: string; attempt
  * The PR comment answering a `/agent …` command: the agent's own reply block when it wrote one,
  * else the run's headline. Quoting the asker keeps a long conversation readable on GitHub.
  */
-export function commandReply(f: { reply?: string; headline: string; state: "done" | "failed"; author: string; runUrl?: string }): string {
+/** One line of the ask, for the quote that opens a conversation reply (GitHub has no reply-to there). */
+export function askExcerpt(body: string, max = 160): string {
+  const one = commandOf(body).replace(/\s+/g, " ").trim();
+  if (!one) return AGENT_COMMAND;
+  return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one;
+}
+
+/**
+ * The comment the controller posts when a /agent turn ends. In the PR conversation it opens by
+ * quoting the ask (GitHub threads only review comments, so the quote is the reply-to); in a review
+ * thread it is the reply itself. The footer says the sandbox is still listening.
+ */
+export function commandReply(f: {
+  reply?: string;
+  headline: string;
+  state: "done" | "failed";
+  author: string;
+  runUrl?: string;
+  /** The ask being answered, quoted on top of a conversation reply; absent inside a review thread. */
+  quote?: { body: string; url?: string };
+  /** The window the sandbox stays up for; absent = none. */
+  listenMin?: number;
+}): string {
   const lines: string[] = [];
+  if (f.quote) {
+    const who = `@${escapeValue(f.author)}`;
+    lines.push(`> ${f.quote.url ? `[${who}](${f.quote.url})` : who}: ${askExcerpt(f.quote.body)}`, ``);
+  }
   if (f.reply) lines.push(f.reply);
   else lines.push(`@${escapeValue(f.author)} ${f.state === "done" ? escapeValue(f.headline || "done — but the run left no reply.") : `the run failed before it could reply${f.headline ? `: ${escapeValue(f.headline)}` : "."}`}`);
-  lines.push(``, `<sub>${f.state === "done" ? "Agent Sandbox" : "Agent Sandbox · run failed"}${f.runUrl ? ` · [open the run](${f.runUrl})` : ""} · reply with \`${AGENT_COMMAND} …\` to continue</sub>`);
+  const listening = f.listenMin ? `listening for ${f.listenMin} more minutes — reply \`${AGENT_COMMAND} …\` to continue here` : `reply with \`${AGENT_COMMAND} …\` to continue`;
+  lines.push(``, `<sub>${f.state === "done" ? "Agent Sandbox" : "Agent Sandbox · run failed"}${f.runUrl ? ` · [open the run](${f.runUrl})` : ""} · ${listening}</sub>`);
   lines.push(FOLLOWUP_MARKER);
   return lines.join("\n");
 }

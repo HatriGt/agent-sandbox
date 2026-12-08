@@ -111,6 +111,8 @@ export interface FollowupRow {
   archiveId?: number;
   at: number;
   finishedAt?: number;
+  /** A finished /agent turn keeps its sandbox until this time; the next command continues there. */
+  listenUntil?: number;
 }
 
 const toRow = (r: Record<string, any>): FollowupRow => {
@@ -135,6 +137,7 @@ const toRow = (r: Record<string, any>): FollowupRow => {
     ...(r.archive_id ? { archiveId: Number(r.archive_id) } : {}),
     at: Number(r.at),
     ...(r.finished_at ? { finishedAt: Number(r.finished_at) } : {}),
+    ...(r.listen_until ? { listenUntil: Number(r.listen_until) } : {}),
   };
 };
 
@@ -169,6 +172,49 @@ export function updateFollowup(db: Db, id: number, u: { subject?: string; commen
 
 export function attachBox(db: Db, id: number, box: string): void {
   db.prepare(`UPDATE pr_followups SET box = ?, state = 'running' WHERE id = ?`).run(box, id);
+}
+
+/** A continue that never reached the box: back to "starting" with no box, so a fresh start can take the row. */
+export function detachBox(db: Db, id: number): void {
+  db.prepare(`UPDATE pr_followups SET box = NULL, state = 'starting' WHERE id = ?`).run(id);
+}
+
+/* ───────────────────────────── the listening window ───────────────────────────── */
+
+/** Open (or close, with null) the window in which the next /agent on the PR continues in this row's box. */
+export function setListening(db: Db, id: number, until: number | null): void {
+  db.prepare(`UPDATE pr_followups SET listen_until = ? WHERE id = ?`).run(until, id);
+}
+
+/** The finished /agent turn on this PR whose sandbox is still listening, if any. */
+export function listeningFollowup(db: Db, repo: string, number: number, now = Date.now()): FollowupRow | undefined {
+  const r = db
+    .prepare(`SELECT * FROM pr_followups WHERE repo = ? AND number = ? AND kind = 'command' AND box IS NOT NULL AND listen_until > ? ORDER BY id DESC LIMIT 1`)
+    .get(lc(repo), number, now) as Record<string, any> | undefined;
+  return r ? toRow(r) : undefined;
+}
+
+/** Is this box inside a listening window (so no policy may destroy it yet)? */
+export function isListening(db: Db, box: string, now = Date.now()): boolean {
+  return !!db.prepare(`SELECT 1 FROM pr_followups WHERE box = ? AND listen_until > ? LIMIT 1`).get(box, now);
+}
+
+/**
+ * Windows that have closed: each is closed for good here (so a failed destroy is not retried every
+ * sweep), and the caller destroys the box unless a newer turn on it is still running.
+ */
+export function expiredListeners(db: Db, now = Date.now()): Array<{ id: number; box: string; repo: string; number: number }> {
+  const rows = db
+    .prepare(`SELECT id, box, repo, number FROM pr_followups WHERE box IS NOT NULL AND listen_until IS NOT NULL AND listen_until <= ?`)
+    .all(now) as Array<{ id: number; box: string; repo: string; number: number }>;
+  const out: typeof rows = [];
+  for (const r of rows) {
+    setListening(db, r.id, null);
+    const busy = db.prepare(`SELECT 1 FROM pr_followups WHERE box = ? AND state IN ('starting', 'running') LIMIT 1`).get(r.box);
+    const stillOpen = db.prepare(`SELECT 1 FROM pr_followups WHERE box = ? AND listen_until > ? LIMIT 1`).get(r.box, now);
+    if (!busy && !stillOpen) out.push(r);
+  }
+  return out;
 }
 
 /** A start that never produced a box does not count as an attempt, and frees its dedupe key. */

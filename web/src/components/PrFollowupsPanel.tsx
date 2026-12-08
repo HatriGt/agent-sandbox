@@ -119,7 +119,9 @@ export function PrFollowupsPanel({ bare = false }: { bare?: boolean } = {}) {
             Answer “/agent …” on any PR
             <span className="text-faint block text-micro">
               Comment <code>/agent &lt;ask&gt;</code> on any pull request in any repo your GitHub account can push to — no webhook needed. It reacts 👀 within a
-              couple of seconds, works on the PR’s branch and replies on the PR; comment again to continue. Instant with the webhook below.
+              couple of seconds, works on the PR’s branch and replies under your comment (in the thread, when you asked on a line of the diff). The sandbox
+              then listens for 15 minutes: another <code>/agent …</code> in that time continues the same conversation, with its work still there. Instant with
+              the webhook below.
             </span>
           </span>
           <Switch size="sm" checked={prefs.commandAnywhere} onCheckedChange={(v) => void change({ commandAnywhere: v })} />
