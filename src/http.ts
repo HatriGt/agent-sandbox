@@ -1271,8 +1271,11 @@ const archiveFinishedRunInner = async (box: string, opts: { withFiles: boolean; 
     } catch (e) {
       console.error(`[followup] ${box}: recording PRs failed: ${(e as Error).message.slice(0, 200)}`);
     }
-    await followups.onRunFinished(box, digest, snap.log ?? "", archiveId).catch((e) => console.error(`[followup] ${box}: ${(e as Error).message.slice(0, 200)}`));
   }
+  // On EVERY finish edge, not only a new archive record: the archive dedupes a second turn that ends
+  // like the first within the hour (both stampless), and the reply of a /agent conversation's next
+  // turn must still land. The engine answers each follow-up row once (finishFollowup's guard).
+  await followups.onRunFinished(box, digest, snap.log ?? "", archiveId ?? undefined).catch((e) => console.error(`[followup] ${box}: ${(e as Error).message.slice(0, 200)}`));
   // An attempt finishing may complete its group: score it now rather than at the next sweep tick.
   if (archiveId !== null) sweepAttempts(true);
   // The automation's box policy: destroy the finished box now instead of waiting out the global

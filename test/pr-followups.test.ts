@@ -340,11 +340,13 @@ test("engine: a /agent inside the window continues in the same sandbox; the wind
   // A third ask mid-turn: the busy note, as before.
   const busy = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent and the second", { id: 33 }), { adopt: true });
   assert.ok(busy.handled && busy.outcome === "skipped" && busy.reason === "limit");
-  // The second turn finishes: its reply is posted and a new window opens on the same box.
+  // The second turn finishes — without an archive record (the archive dedupes a second stampless
+  // finish inside the hour): its reply is posted anyway, once, and a new window opens on the same box.
   clock.now += 60_000;
-  await engine.onRunFinished("cmd-1", digest({ box: "cmd-1", headline: "fixed", endedAt: clock.now }), `${REPLY_OPEN}\nFixed in abc123.\n${REPLY_CLOSE}`, 10);
+  await engine.onRunFinished("cmd-1", digest({ box: "cmd-1", headline: "fixed" }), `${REPLY_OPEN}\nFixed in abc123.\n${REPLY_CLOSE}`, undefined);
+  await engine.onRunFinished("cmd-1", digest({ box: "cmd-1", headline: "fixed" }), `${REPLY_OPEN}\nFixed in abc123.\n${REPLY_CLOSE}`, undefined);
   const replies = calls.filter((c) => c.method === "POST" && c.path === `/repos/${REPO}/issues/7/comments`).map((c) => (c.body as { body: string }).body);
-  assert.equal(replies.length, 3, "two replies and one busy note");
+  assert.equal(replies.length, 3, "two replies and one busy note; the repeated finish edge posts nothing");
   assert.match(replies[2], /^> \[@alice\]\(https:\/\/github\.com\/acme\/app\/pull\/7#issuecomment-31\): fix the first one\n\nFixed in abc123\./);
   assert.ok(engine.listening("cmd-1"));
   // Sixteen minutes of silence: the window closes once, and the box is handed back for the sweep to destroy.
