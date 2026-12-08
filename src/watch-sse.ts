@@ -65,6 +65,8 @@ export interface SnapshotMeta {
   cpu?: string;
   mem?: string;
   memoryNew?: WatchSnapshot["memoryNew"];
+  /** Version of what this chat scheduled: the thread reloads its schedule card and pill on it. */
+  schedule?: number;
 }
 
 export function metaOf(s: WatchSnapshot): SnapshotMeta {
@@ -91,6 +93,7 @@ export function meaningfulStateKey(m: SnapshotMeta): string {
     question: m.question ?? null,
     task: m.task ?? null,
     memoryNew: m.memoryNew?.map((n) => `${n.id}:${n.status}`) ?? null,
+    schedule: m.schedule ?? null,
   });
 }
 

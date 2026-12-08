@@ -110,7 +110,12 @@ export function collapsedFace(items: Item[], now: number): { word: string; name:
   return { word, name: lead.name, when: lead.status === "done" && lead.lastFired ? fmtAgo(lead.lastFired, now) : "", more };
 }
 
-export function useThreadSchedule(box: string, runState: string) {
+/**
+ * @param stamp the snapshot's schedule version (WatchSnapshot.schedule): the stream pushes it the
+ *   moment the controller created, approved, paused or fired a schedule from this chat, so the card
+ *   and pill reload at once instead of on the slow poll.
+ */
+export function useThreadSchedule(box: string, runState: string, stamp?: number) {
   const [items, setItems] = React.useState<Item[]>([]);
   const [rejected, setRejected] = React.useState<ThreadScheduleReject[]>([]);
   const load = React.useCallback(
@@ -125,7 +130,8 @@ export function useThreadSchedule(box: string, runState: string) {
     setItems([]);
     setRejected([]);
   }, [box]);
-  // On open, on every run-state change (the agent schedules mid-run or at sign-off), on focus, and on a slow poll.
+  // On open, on every run-state change (the agent schedules mid-run or at sign-off), on every
+  // schedule stamp the stream pushes, on focus, and on a slow poll.
   React.useEffect(() => {
     const ctrl = new AbortController();
     void load(ctrl.signal);
@@ -133,7 +139,7 @@ export function useThreadSchedule(box: string, runState: string) {
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     return () => (ctrl.abort(), window.clearInterval(t), window.removeEventListener("focus", onFocus));
-  }, [load, runState]);
+  }, [load, runState, stamp]);
   return { items, rejected, reload: load };
 }
 
@@ -168,8 +174,8 @@ export function useActions(reload: () => void) {
 }
 type Actions = ReturnType<typeof useActions>;
 
-export function SchedulePill({ box, runState, className, onCount }: { box: string; runState: string; className?: string; /** How many items the pill shows (0 when it is absent), so the transcript can clear it. */ onCount?: (n: number) => void }) {
-  const { items, reload } = useThreadSchedule(box, runState);
+export function SchedulePill({ box, runState, stamp, className, onCount }: { box: string; runState: string; stamp?: number; className?: string; /** How many items the pill shows (0 when it is absent), so the transcript can clear it. */ onCount?: (n: number) => void }) {
+  const { items, reload } = useThreadSchedule(box, runState, stamp);
   React.useEffect(() => onCount?.(items.length), [items.length, onCount]);
   const [open, setOpen] = React.useState(false);
   const [detailId, setDetailId] = React.useState<string | null>(null);

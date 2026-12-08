@@ -251,6 +251,8 @@ function log(kind) {
 const RUNNING = ["running", "question", "done", "idle", "pressure", "resized"].includes(scenario);
 // The lost scenario: the fleet is empty until the restore lands, then the box is back as "done".
 let restored = false;
+// --interact=stamp: the controller's schedule exists only once the stream has pushed its stamp.
+let stamped = false;
 const boxFor = (s) => {
   const common = {
     name: NAME,
@@ -440,6 +442,32 @@ if (replay && !streamer) {
 // --interact=send: a finished run's stream held open, so a message sent from the composer can land
 // in the log a beat later (the echo → durable line swap) and the agent can answer it.
 let appendLog = null;
+// --interact=stamp: a finished run's stream held open; after --land ms the controller has created the
+// schedule the agent's sign-off asked for and pushes the stamp as a state frame (what src/http.ts
+// withSchedule + src/watch-sse.ts meaningfulStateKey do live). The card must follow at once.
+const t0 = Date.now();
+if (interact === "stamp") {
+  streamer = http.createServer((req, res) => {
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "access-control-allow-origin": "*" });
+    res.write("retry: 3000\n\n");
+    res.write(frame("snapshot", { meta, log: fullLog, from: 0 }, fullLog.length));
+    // The agent is still running: the controller's live tick created the row mid-run and the
+    // stream carries the stamp. --stamp-via=fleet instead ends the stream the way a finished run's
+    // does (a `done` frame, final for the client) and lets the 3 s fleet poll carry the stamp.
+    if (flag("stamp-via", "stream") === "fleet") {
+      res.write(frame("done", { meta }));
+      setTimeout(() => ((stamped = true), console.log(`stamp on the fleet rows at +${Date.now() - t0}ms`)), Number(flag("land", 3000)));
+      return;
+    }
+    setTimeout(() => {
+      stamped = true;
+      console.log(`stamp pushed on the stream at +${Date.now() - t0}ms`);
+      res.write(frame("state", { meta: { ...meta, schedule: 1 } }, fullLog.length));
+    }, Number(flag("land", 3000)));
+  });
+  await new Promise((r) => streamer.listen(0, "127.0.0.1", r));
+  streamPort = streamer.address().port;
+}
 if (interact === "send" || interact === "send-probe" || interact === "send-rich" || interact === "quote" || interact === "attach") {
   streamer = http.createServer((req, res) => {
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", "access-control-allow-origin": "*" });
@@ -530,9 +558,12 @@ await page.route("**/*", async (route) => {
     case "/workflows.json":
       return json(route, { limits: {}, dir: ".agent-sandbox/workflows", workflows: [] });
     case "/triggers/for-box.json":
-      return json(route, { items: scheduleItems(flag("schedule", "")) });
-    case "/fleet.json":
-      return json(route, { boxes: scenario === "lost" && !restored ? [] : [scenario === "away" ? boxFor(scenario) : box], lifecycle: LIFECYCLE, at: Date.now() });
+      if (interact === "stamp") console.log(`for-box.json read at +${Date.now() - t0}ms -> ${stamped ? "1 item" : "empty"}`);
+      return json(route, { items: interact === "stamp" && !stamped ? [] : scheduleItems(interact === "stamp" ? "once" : flag("schedule", "")) });
+    case "/fleet.json": {
+      const row = scenario === "away" ? boxFor(scenario) : stamped ? { ...box, schedule: 1 } : box;
+      return json(route, { boxes: scenario === "lost" && !restored ? [] : [row], lifecycle: LIFECYCLE, at: Date.now() });
+    }
     case "/monitor.json":
       return json(route, { boxes: scenario === "lost" && !restored ? [] : [scenario === "away" ? boxFor(scenario) : box] });
     case "/rescue.json":
@@ -1191,6 +1222,17 @@ row: inner ${Math.round(h?.clientWidth ?? 0)} = ${row}; scrollWidth ${h?.scrollW
   }
   await page.waitForTimeout(500);
   await shot("-details");
+} else if (interact === "stamp") {
+  // Before the stamp: no card, no pill. After it: both, within a beat of the frame, not the 30 s poll.
+  const card = page.getByText("Scheduled from this chat");
+  const pill = page.getByRole("button", { name: /^Scheduled in this chat/ });
+  await page.waitForTimeout(400);
+  console.log(`before stamp (+${Date.now() - t0}ms): card=${await card.count()} pill=${await pill.count()}`);
+  await shot("-before");
+  const shown = await card.waitFor({ timeout: 15_000 }).then(() => Date.now() - t0).catch(() => null);
+  console.log(shown === null ? "card never showed within 15 s" : `card shown at +${shown}ms; pill=${await pill.count()}`);
+  await page.waitForTimeout(600);
+  await shot("-after");
 } else if (interact === "schedule") {
   // The collapsed pill at rest, hovered, then opened to the table and a row's detail.
   const pill = page.getByRole("button", { name: /^Scheduled in this chat/ });

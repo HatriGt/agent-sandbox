@@ -113,6 +113,26 @@ export function computeNextFire(t: Pick<TriggerInput, "kind" | "spec" | "enabled
   }
 }
 
+/**
+ * A per-box version of "what this chat scheduled": bumped by every write that changes a row the
+ * thread's schedule card or pill shows (a row created from the box, approved, paused, deleted,
+ * fired, finished). The controller puts it on the box's watch snapshot, so the thread learns of a
+ * new proposal from the stream the moment it lands instead of on its slow poll. In memory: a
+ * restart starts over at 0, and the thread's first read catches up anyway.
+ */
+const scheduleStamps = new Map<string, number>();
+export function scheduleStamp(box: string): number {
+  return scheduleStamps.get(box) ?? 0;
+}
+export function bumpScheduleStamp(box: string): void {
+  scheduleStamps.set(box, (scheduleStamps.get(box) ?? 0) + 1);
+}
+/** Bump the stamp of the box a trigger row came from, if any; call BEFORE a delete. */
+function touchSource(db: Db, id: string): void {
+  const r = db.prepare(`SELECT source_box FROM triggers WHERE id = ?`).get(id) as { source_box: string | null } | undefined;
+  if (r?.source_box) bumpScheduleStamp(r.source_box);
+}
+
 export function createTrigger(
   db: Db,
   box: SecretBox,
@@ -133,6 +153,7 @@ export function createTrigger(
     t.prComment ? 1 : 0, t.quiet ? 1 : 0, opts.proposed ? 1 : 0, t.agent ?? null, t.model ?? null, t.provider ?? null, t.harnessId ?? null, t.workflowId ?? null, opts.sourceBox ?? null, opts.scope ?? "automation", box.seal(secret),
     computeNextFire({ ...t, enabled }, now), now, now
   );
+  if (opts.sourceBox) bumpScheduleStamp(opts.sourceBox);
   return { row: getTrigger(db, owner, id)!, secret };
 }
 
@@ -147,6 +168,7 @@ export function updateTrigger(db: Db, owner: string, id: string, t: TriggerInput
       t.name, t.kind, JSON.stringify(t.spec), t.repos?.length ? JSON.stringify(t.repos) : null, t.taskTemplate, t.summary ?? null, t.outcome ?? null, t.facts ? JSON.stringify(t.facts) : null, t.enabled ? 1 : 0,
       t.prComment ? 1 : 0, t.quiet ? 1 : 0, t.agent ?? null, t.model ?? null, t.provider ?? null, t.harnessId ?? null, t.workflowId ?? null, computeNextFire(t, now, cur?.lastFired != null), now, id, owner
     );
+  if (r.changes) touchSource(db, id);
   return r.changes ? getTrigger(db, owner, id) : undefined;
 }
 
@@ -157,10 +179,12 @@ export function setEnabled(db: Db, owner: string, id: string, enabled: boolean, 
   db.prepare(`UPDATE triggers SET enabled = ?, proposed = CASE WHEN ? THEN 0 ELSE proposed END, next_fire = ?, updated_at = ? WHERE id = ? AND owner = ?`).run(
     enabled ? 1 : 0, enabled ? 1 : 0, computeNextFire({ ...cur, enabled }, now, cur.lastFired !== null), now, id, owner
   );
+  touchSource(db, id);
   return getTrigger(db, owner, id);
 }
 
 export function deleteTrigger(db: Db, owner: string, id: string): boolean {
+  touchSource(db, id);
   const n = db.prepare(`DELETE FROM triggers WHERE id = ? AND owner = ?`).run(id, owner).changes;
   if (n) {
     db.prepare(`DELETE FROM trigger_deliveries WHERE trigger_id = ?`).run(id);
@@ -222,6 +246,7 @@ export function markFired(db: Db, id: string, result: TriggerResult, now = Date.
   const next = computeNextFire({ kind: t.kind, spec: JSON.parse(t.spec_json), enabled: !!t.enabled }, now, true);
   db.prepare(`UPDATE triggers SET last_fired = ?, next_fire = ?, last_result_json = ? WHERE id = ?`).run(now, next, JSON.stringify(result), id);
   logFromResult(db, id, result, facts);
+  touchSource(db, id);
 }
 
 /**
@@ -292,6 +317,7 @@ export function markFinished(db: Db, id: string, box: string, finished: NonNulla
     const last = JSON.parse(r.last_result_json) as TriggerResult;
     if (last.box !== box) return; // a newer fire already replaced it
     db.prepare(`UPDATE triggers SET last_result_json = ? WHERE id = ?`).run(JSON.stringify({ ...last, finished }), id);
+    touchSource(db, id);
   } catch {
     /* corrupt result: leave it */
   }

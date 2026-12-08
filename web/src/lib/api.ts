@@ -31,6 +31,8 @@ export interface BoxView {
   disk?: { usedMib: number; totalMib: number };
   /** Unix seconds of the agent's last output (log mtime). */
   lastOutputAt?: number;
+  /** Version of what this chat scheduled; bumps when a schedule from this box is created, approved, paused, deleted or fires. */
+  schedule?: number;
   /** Pinned by the operator: never reaped while asleep; only Destroy removes it. */
   kept?: boolean;
   /** A short name for the run, written by the in-box helper from the first message. */

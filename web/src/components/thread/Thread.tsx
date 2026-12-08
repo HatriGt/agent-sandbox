@@ -525,6 +525,9 @@ export function Thread({
   }, [settledIds]);
   // The fleet poll is authoritative for a sleeping box (its stream cannot connect).
   const runState = sleeping ? box.runState : snap?.runState ?? box.runState;
+  // What this chat scheduled, versioned: the stream carries it while the run is live, the fleet poll
+  // after (a finished run's stream is closed). The card and pill reload the moment it moves.
+  const scheduleStamp = Math.max(box.schedule ?? 0, snap?.schedule ?? 0) || undefined;
   const question = sleeping ? box.question : snap?.question ?? box.question;
   const exitCode = snap?.exitCode ?? box.exitCode;
   const state = sleeping ? "sleeping" : displayState({ boxStatus: box.boxStatus, runState });
@@ -1329,7 +1332,7 @@ export function Thread({
       <div data-thread onClickCapture={onThreadClick} className={cn("flex min-h-0 min-w-0 flex-1 flex-col", ((showWorkspace && workspaceFull) || (browserOpen && browserFull && !sleeping)) && "hidden md:hidden")}>
       <div className="@container relative min-h-0 min-w-0 flex-1">
         <ThreadMinimap turns={turns} scrollerRef={stick.scrollRef} />
-        <SchedulePill box={box.name} runState={String(runState ?? "")} onCount={setScheduled} />
+        <SchedulePill box={box.name} runState={String(runState ?? "")} stamp={scheduleStamp} onCount={setScheduled} />
         <ChatContainerRoot className="relative h-full [&>div]:overflow-x-hidden" instance={stick} aria-label="Conversation" aria-busy={runState === "running"}>
           <ChatContainerContent className={cn("mx-auto w-full max-w-3xl gap-5 px-4 pb-12 md:px-6", scheduled > 0 ? "pt-14" : "pt-7")}>
             {planBoard && !sleeping && !loadingTrace && planPlacement === "card" && <PlanBoard board={planBoard} live={runState === "running"} variant="card" />}
@@ -1389,7 +1392,7 @@ export function Thread({
             </ExpandAll.Provider>
 
             {/* What this chat scheduled, right under the message that scheduled it. */}
-            {!loadingTrace && <ScheduledCard box={box.name} runState={String(runState ?? "")} onRetry={(text) => setSeed({ text, n: Date.now() })} onDiscuss={discuss} />}
+            {!loadingTrace && <ScheduledCard box={box.name} runState={String(runState ?? "")} stamp={scheduleStamp} onRetry={(text) => setSeed({ text, n: Date.now() })} onDiscuss={discuss} />}
 
             {/* The sleep/wake card sits where the run left off — under the transcript when we still
                 have it, right under the task otherwise — so waking reads as "continuing", not as a

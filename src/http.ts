@@ -143,7 +143,7 @@ import { followupsForBox } from "./pr-followup-store.js";
 import { followupLine, normalizePrefs, type FollowupPrefs } from "./pr-followups.js";
 import { registerTriggerRoutes } from "./trigger-routes.js";
 import { hookAuditPath, hookBodyParser } from "./hooks.js";
-import { createTrigger, firstSighting, getTriggerById, listTriggers, logDelivery, pruneDeliveries, type TriggerRow } from "./trigger-store.js";
+import { bumpScheduleStamp, createTrigger, firstSighting, getTriggerById, listTriggers, logDelivery, pruneDeliveries, scheduleStamp, type TriggerRow } from "./trigger-store.js";
 import { automateNeedsApproval, isQuietRun, parseAutomate, parseAutomateRejects, type AutomateReject } from "./triggers.js";
 import { registerIntakeRoutes } from "./intake-routes.js";
 import { candidateAccounts, ownerOf as repoOwnerOf } from "./gh-token-store.js";
@@ -509,6 +509,13 @@ const withMemoryNew = (snap: WatchSnapshot, box: string): WatchSnapshot => {
   const memoryNew = memoryHarvester.memoryNew(box);
   return memoryNew ? { ...snap, memoryNew } : snap;
 };
+// The version of what this chat scheduled (src/trigger-store.ts scheduleStamp): a state frame goes
+// out when it changes, and the thread re-reads its schedule card and pill on it. Without it the
+// card the agent's sign-off scheduled waited for the thread's 30 s poll (seen live 2026-12-08).
+const withSchedule = (snap: WatchSnapshot, box: string): WatchSnapshot => {
+  const schedule = scheduleStamp(box);
+  return schedule ? { ...snap, schedule } : snap;
+};
 // The Jira issues the operator named in this thread, read by the controller (src/jira-context.ts):
 // the snapshot carries their keys and read times, the thread fetches the payloads once per change.
 const jiraContext = new JiraContext(cfg);
@@ -563,7 +570,7 @@ const watchHub = new WatchHub({
   read: async (s) => {
     const dormant = hostPool.dormant(hostPool.hostOfBox(s) ?? PRIMARY_HOST_ID);
     const snap: WatchSnapshot = dormant ? { name: s, boxStatus: "stopped", runState: "idle", log: "" } : redactSnap(await gatherWatch(hcfg(s), s, undefined, { metrics: false }));
-    return withJira(withMemoryNew(await withStoredTranscript(s, snap), s), s);
+    return withJira(withSchedule(withMemoryNew(await withStoredTranscript(s, snap), s), s), s);
   },
   // A thread open on a box whose host is asleep or paused is served its last snapshot: an SSH would
   // hang on the proxy, and on a Freestyle VM it would start a resume nobody asked for.
@@ -1123,13 +1130,15 @@ const finishMemory = (box: string, owner: string, log: string, digest: RunDigest
 // Markers that could not become a schedule, per box: the chat shows them so "I set it up" is never
 // silently untrue. In memory — they are re-read from the live log on every sweep.
 const scheduleRejects = new Map<string, AutomateReject[]>();
+const sameRejects = (a: AutomateReject[] | undefined, b: AutomateReject[]): boolean => !!a && a.length === b.length && a.every((r, i) => r.when === b[i].when && r.task === b[i].task);
 
 const proposeAutomations = (box: string, owner: string, log: string, startedBy: StartedBy | undefined): void => {
   const rejects = parseAutomateRejects(log);
   if (rejects.length) {
     if (!scheduleRejects.has(box)) for (const r of rejects) console.error(`[triggers] ${box}: dropped ${r.scope} marker (${r.reason}): ${r.task.slice(0, 80)}`);
+    if (!sameRejects(scheduleRejects.get(box), rejects)) bumpScheduleStamp(box);
     scheduleRejects.set(box, rejects);
-  } else scheduleRejects.delete(box);
+  } else if (scheduleRejects.delete(box)) bumpScheduleStamp(box);
   const proposals = parseAutomate(log);
   if (!proposals.length) return;
   const parent = startedBy?.kind === "trigger" ? getTriggerById(db, startedBy.triggerId) : undefined;
@@ -2350,7 +2359,12 @@ app.get("/fleet.json", async (req: Request, res: Response) => {
     const hostsAsleep = hostPool.state().filter((h) => h.asleep).map((h) => h.id);
     // Other people's boxes leave the listing for everyone signed in, admins included; only a user
     // (quota'd) also gets the capacity figure cut to their allowance.
-    const boxes = ownership.visible(fleet.boxes);
+    // The schedule stamp rides on the rows (BoxView.schedule): a finished run's stream is closed, so
+    // this poll is how the thread learns the finish edge scheduled something.
+    const boxes = ownership.visible(fleet.boxes).map((b) => {
+      const schedule = scheduleStamp(b.name);
+      return schedule ? { ...b, schedule } : b;
+    });
     if (!ownership.isUser()) {
       res.json({ ...fleet, hostsAsleep, boxes });
       return;

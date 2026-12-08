@@ -24,7 +24,7 @@ import {
   MAX_FIRES_PER_HOUR,
   shouldDestroyBox,
 } from "../src/triggers.ts";
-import { claimDelivery, createTrigger, getTrigger, getTriggerById, listDeliveries, revealSecret, setEnabled } from "../src/trigger-store.ts";
+import { claimDelivery, createTrigger, deleteTrigger, getTrigger, getTriggerById, listDeliveries, markFinished, markFired, revealSecret, scheduleStamp, setEnabled, updateTrigger } from "../src/trigger-store.ts";
 import { makeDispatcher } from "../src/trigger-dispatch.ts";
 import { PRE_PUSH_HOOK, refusePush } from "../src/pr-only.ts";
 import { archiveRun, ledgerTotals, listLedger } from "../src/run-archive.ts";
@@ -136,6 +136,36 @@ test("github filter: repo, label, trusted commenter, bots, forks", () => {
   assert.equal(matchGithub({ event: "pr_opened" }, ["o/r"], "pull_request", pr("fork/r")).match, false);
   assert.equal(matchGithub({ event: "pr_opened", allowForks: true }, ["o/r"], "pull_request", pr("fork/r")).match, true);
   assert.equal(matchGithub({ event: "pr_opened" }, ["o/r"], "pull_request", pr("o/r")).match, true);
+});
+
+test("store: a chat's schedule stamp moves on every write the thread's card shows, and never for rows from elsewhere", () => {
+  const db = openMemoryDb();
+  const n = normalizeTrigger({ name: "Merge later", kind: "schedule", taskTemplate: "merge the PR", spec: { at: Date.now() + 3600_000 } });
+  assert.ok(n.ok);
+  if (!n.ok) return;
+  assert.equal(scheduleStamp("box-a"), 0);
+  // A row with no source box (the Automations page) touches no chat.
+  const plain = createTrigger(db, box, "u1", n.trigger);
+  assert.equal(scheduleStamp("box-a"), 0);
+  // Created from the chat: proposed (paused) rows count the same as live ones.
+  const { row } = createTrigger(db, box, "u1", n.trigger, Date.now(), { proposed: true, sourceBox: "box-a", scope: "schedule" });
+  assert.equal(scheduleStamp("box-a"), 1);
+  setEnabled(db, "u1", row.id, true); // approve
+  assert.equal(scheduleStamp("box-a"), 2);
+  updateTrigger(db, "u1", row.id, { ...n.trigger, name: "Merge at 2pm" });
+  assert.equal(scheduleStamp("box-a"), 3);
+  markFired(db, row.id, { at: Date.now(), outcome: "started", box: "run-1" });
+  assert.equal(scheduleStamp("box-a"), 4);
+  markFinished(db, row.id, "run-1", { state: "done", headline: "merged" });
+  assert.equal(scheduleStamp("box-a"), 5);
+  // A delete bumps too (the card loses its row), read before the row is gone.
+  assert.ok(deleteTrigger(db, "u1", row.id));
+  assert.equal(scheduleStamp("box-a"), 6);
+  // The other row's writes never touched the chat; a miss is not a bump either.
+  setEnabled(db, "u1", plain.row.id, false);
+  assert.equal(deleteTrigger(db, "u1", "trg_nope"), false);
+  assert.equal(scheduleStamp("box-a"), 6);
+  assert.equal(scheduleStamp("box-b"), 0);
 });
 
 test("store: secret sealed at rest, owner-scoped reads", () => {

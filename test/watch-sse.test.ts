@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { diffLog, metaOf, isTerminal, sseFrame, meaningfulStateKey, shouldEndStream } from "../src/watch-sse.ts";
+import { diffLog, metaOf, isTerminal, sseFrame, meaningfulStateKey, shouldEndStream, streamWatch } from "../src/watch-sse.ts";
 import type { WatchSnapshot } from "../src/monitor.ts";
 import type { SnapshotMeta } from "../src/watch-sse.ts";
 
@@ -110,6 +110,14 @@ test("meaningfulStateKey changes when runState changes", () => {
   assert.notEqual(running, done);
 });
 
+test("meaningfulStateKey changes when the chat's schedule stamp moves (a card the agent just scheduled shows at once)", () => {
+  const before = meaningfulStateKey({ ...baseMeta, runState: "done", exitCode: 0 });
+  const after = meaningfulStateKey({ ...baseMeta, runState: "done", exitCode: 0, schedule: 1 });
+  const again = meaningfulStateKey({ ...baseMeta, runState: "done", exitCode: 0, schedule: 2 });
+  assert.notEqual(before, after);
+  assert.notEqual(after, again);
+});
+
 test("meaningfulStateKey changes when the agent starts waiting on a question", () => {
   const running = meaningfulStateKey({ ...baseMeta, runState: "running" });
   const waiting = meaningfulStateKey({ ...baseMeta, runState: "waiting", question: "which env?" });
@@ -142,4 +150,24 @@ test("diffLog: a same-length or longer log that is not a prefix extension is a r
   assert.equal(d.chunk, "line4\n");
   // Without prevLog the legacy length-only behaviour is unchanged.
   assert.equal(diffLog(prev.length, latest).kind, "none");
+});
+
+test("streamWatch: a schedule stamp arriving mid-run pushes one state frame carrying it", async () => {
+  const frames: string[] = [];
+  const res = { writeHead: () => {}, write: (f: string) => (frames.push(f), true) } as unknown as import("express").Response;
+  let stamp: number | undefined;
+  // Running: a finished run's stream ends at `done`, and its stamp travels on the fleet rows instead.
+  const read = async (): Promise<WatchSnapshot> => ({ name: "b", boxStatus: "Running", runState: "running", log: "hello", ...(stamp ? { schedule: stamp } : {}) });
+  const stop = streamWatch(res, { session: "b", read, tickMs: 5, heartbeatMs: 60_000 });
+  await new Promise((r) => setTimeout(r, 40));
+  const states = () => frames.filter((f) => f.startsWith("event: state"));
+  assert.equal(states().length, 0, "nothing meaningful changed yet");
+  stamp = 1;
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(states().length, 1, "one state frame for the new schedule");
+  assert.match(states()[0], /"schedule":1/);
+  stamp = 2; // approved, paused, fired: each is one more frame
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(states().length, 2);
+  stop();
 });

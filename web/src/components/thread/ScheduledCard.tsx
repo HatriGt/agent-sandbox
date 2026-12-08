@@ -20,8 +20,8 @@ function exact(at: number): string {
   return new Date(at).toLocaleString([], { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
-export function ScheduledCard({ box, runState, onRetry, onDiscuss }: { box: string; runState: string; onRetry: (text: string) => void; /** Reply in free text with the proposal quoted; it stays pending. */ onDiscuss?: (proposal: string) => void }) {
-  const { items, rejected, reload } = useThreadSchedule(box, runState);
+export function ScheduledCard({ box, runState, stamp, onRetry, onDiscuss }: { box: string; runState: string; stamp?: number; onRetry: (text: string) => void; /** Reply in free text with the proposal quoted; it stays pending. */ onDiscuss?: (proposal: string) => void }) {
+  const { items, rejected, reload } = useThreadSchedule(box, runState, stamp);
   const actions = useActions(() => void reload());
   const still = !!useReducedMotion();
   const now = useNow(true, 30_000);

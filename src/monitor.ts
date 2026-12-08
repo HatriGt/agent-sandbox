@@ -55,6 +55,12 @@ export interface BoxView {
   agent?: string;
   /** Unix seconds of the agent log's last write — when the agent last produced output. Best-effort. */
   lastOutputAt?: number;
+  /**
+   * Version of what this chat scheduled (src/trigger-store.ts scheduleStamp), decorated by the
+   * /fleet.json route: a finished run's stream has already closed, so the thread's 3 s fleet poll
+   * is what carries a schedule the finish edge created. Absent when nothing was scheduled here.
+   */
+  schedule?: number;
   /** Running but the log has not moved for STALL_AFTER_MS (src/stall.ts): likely hung. */
   stalled?: boolean;
   /** Follow-ups queued by the dashboard while the agent was mid-turn; delivered when it finishes. */
@@ -284,6 +290,12 @@ export interface WatchSnapshot {
    * read from the box.
    */
   memoryNew?: Array<{ id: string; kind: string; text: string; why?: string; status: "pending" | "kept"; at: number }>;
+  /**
+   * Version of what this chat scheduled (src/trigger-store.ts scheduleStamp): bumps when a row
+   * from this box is created, approved, paused, deleted or fires. Decorated by the controller;
+   * absent when nothing was ever scheduled here.
+   */
+  schedule?: number;
   /**
    * What the MCP install left out of this box (`mcp-skip:` / `mcp-fail:` / `mcp-drop:` lines from
    * src/msb.ts preinstallSh), so the thread can say which servers the agent is running without.
