@@ -499,6 +499,34 @@ test("placeRun: the slot is given back the moment the box exists, and the box co
   registerSleepResolver(null);
 });
 
+test("check: a probe that keeps its disk reading (http.ts does) takes a tight host out of the picker, a nap or not", async () => {
+  // The ten-minute disk tick skips a sleeping host; a machine that naps after five minutes had no
+  // stored reading, so a check saying "disk 85% used" sat beside a null disk (instabox-b, 2026-12-08).
+  let t = 0;
+  let avail = 500;
+  const pool = makeHostPool(cfg, openMemoryDb(), {
+    now: () => (t += 100),
+    probe: async (c) => {
+      const reading = { totalMib: 16000, usedMib: 16000 - avail, availMib: avail, usedPct: Math.round(((16000 - avail) / 16000) * 100) };
+      pool.noteDisk(c.hostId ?? "primary", { reading, at: t });
+      return `0 live box(es), disk ${reading.usedPct}% used`;
+    },
+  });
+  pool.upsert({ id: "small", name: "small", ssh: "root@small", priority: -1, maxBoxes: 2 });
+  const pickId = () => {
+    const p = pool.pick();
+    p.release();
+    return p.host?.spec.id;
+  };
+  assert.equal(pickId(), "small", "no reading is no judgement");
+  const r = await pool.check("small");
+  assert.equal(r.detail, "0 live box(es), disk 97% used");
+  assert.deepEqual(pool.state().find((h) => h.id === "small")?.disk?.reading?.availMib, 500, "the check's reading is stored");
+  assert.equal(pickId(), "primary", "under the floor, so not picked");
+  avail = 6000;
+  await pool.check("small");
+  assert.equal(pickId(), "small", "room again on the next check");
+});
 test("placeRun: a host whose disk the box found full gives the run to the next host, sits out the cooldown, and is back on a roomy reading", async () => {
   const { placeRun, HostDiskFullError, DISK_FULL_COOLDOWN_MS } = await import("../src/host-pool.ts");
   let t = 1_700_000_000_000;

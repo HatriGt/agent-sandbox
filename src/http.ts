@@ -185,6 +185,10 @@ const hostPool = configureHostPool(
       // Front of the host's ssh lane: the probe is what makes a woken host "answer", and behind a
       // sweep's commands through the proxy it ran out of its cap (src/exec.ts, sshLaneFront).
       const [live, disk] = await sshLaneFront(() => Promise.all([countBoxesOnHost(c), hostDisk(c).catch(() => undefined)]));
+      // The reading is kept, not only printed: the ten-minute tick skips a sleeping host, so a
+      // machine that naps after five minutes (Instabox) had no stored reading for the picker and
+      // its check said "disk 85% used" beside a null disk (2026-12-08).
+      if (c.hostId) hostPool.noteDisk(c.hostId, { reading: disk, at: Date.now(), ...(disk ? {} : { error: "df failed" }) });
       return `${live} live box(es)${disk ? `, disk ${disk.usedPct}% used` : ""}`;
     },
   })
