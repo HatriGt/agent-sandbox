@@ -6,7 +6,7 @@
  * then, among equals: a host with a warm box ready beats one that would cold-boot, an awake host
  * beats one that has to resume (a Freestyle resume costs a minute or two), and the host with the
  * most allowance left beats the one nearly spent, so two accounts drain evenly. A host that is
- * disabled, unreachable, full, or out of allowance is never picked.
+ * disabled, unreachable, full, out of disk, or out of allowance is never picked.
  */
 
 export interface HostCandidate {
@@ -27,6 +27,8 @@ export interface HostCandidate {
   allowanceLeft?: number;
   /** The minimum the next run is expected to cost, in vCPU-hours; a host under that is skipped. */
   minAllowance?: number;
+  /** The host's disk cannot take a run: its last reading is under the floor, or a run just found it full. */
+  diskFull?: boolean;
 }
 
 export interface PickResult {
@@ -40,7 +42,8 @@ export interface PickResult {
 export function pickHost(cands: readonly HostCandidate[]): PickResult {
   const open = cands.filter((c) => c.enabled && !c.unreachable);
   const withRoom = open.filter((c) => c.running + c.reserved < c.maxBoxes);
-  const funded = withRoom.filter((c) => c.allowanceLeft === undefined || c.allowanceLeft > (c.minAllowance ?? 0));
+  const withDisk = withRoom.filter((c) => !c.diskFull);
+  const funded = withDisk.filter((c) => c.allowanceLeft === undefined || c.allowanceLeft > (c.minAllowance ?? 0));
   const ranked = [...funded].sort((a, b) => {
     if (a.priority !== b.priority) return a.priority - b.priority;
     if (a.warmReady !== b.warmReady) return a.warmReady ? -1 : 1;
@@ -63,7 +66,9 @@ export function pickHost(cands: readonly HostCandidate[]): PickResult {
         : "every box host is unreachable"
       : !withRoom.length
         ? `every box host is full (${open.map((c) => `${c.id} ${c.running + c.reserved}/${c.maxBoxes}`).join(", ")})`
-        : "every box host with room has used up its monthly allowance";
+        : !withDisk.length
+          ? `every box host with room is out of disk (${withRoom.map((c) => c.id).join(", ")})`
+          : "every box host with room has used up its monthly allowance";
   return { reason, ranked: [] };
 }
 

@@ -24,6 +24,7 @@ import type { Db } from "./db.js";
 import type { BoxView } from "./monitor.js";
 import { isWorkingBox, makeHostSleep, registerSleepResolver, type HostSleep } from "./host-sleep.js";
 import { pickHost, totalCapacity, type HostCandidate, type PickResult } from "./host-pick.js";
+import { hostDiskLow } from "./host-disk.js";
 import { providerFor, type ProviderState } from "./host-providers.js";
 import { setSshLane } from "./exec.js";
 import { dropTunnel, ensureTunnel } from "./ssh-tunnel.js";
@@ -66,6 +67,8 @@ export interface HostRuntime {
   unreachableSince?: number;
   /** When `ready` last gave up on this host; it is not picked again for READY_COOLDOWN_MS. */
   readyFailedAt?: number;
+  /** When a run last found this host's disk full; it is not picked again for DISK_FULL_COOLDOWN_MS (a reading above the floor ends it early). */
+  diskFullAt?: number;
   /** When the provider first said paused or stopped (the reading itself is refreshed every minute). */
   dormantSince?: number;
   /** A pause is being asked for: dormant already, so no loop opens a session that would undo it. */
@@ -183,6 +186,8 @@ export interface HostPool {
   noteSweep(id: string, boxes: BoxView[]): void;
   noteSweepError(id: string, err: string): void;
   noteDisk(id: string, disk: HostRuntime["disk"]): void;
+  /** A run found this host's disk full (before or after its box existed): the host sits out DISK_FULL_COOLDOWN_MS. */
+  noteDiskFull(id: string, detail: string): void;
   wake(id: string, reason?: string): void;
   allAsleep(): boolean;
   /** Asleep by its clock, or paused/stopped at its provider (see `dormant`). */
@@ -261,12 +266,16 @@ export async function placeRun<T>(
       const id = picked?.host?.spec.id;
       const others = pool && id ? pool.enabled().filter((h) => h.spec.id !== id && !tried.includes(h.spec.id)).length : 0;
       const msg = String((e as Error).message ?? e);
+      // Out of disk is the host's however late it was found: the box (if one existed) is gone
+      // again, and the host sits out a cooldown rather than reading unreachable for one sweep.
+      const diskFull = e instanceof HostDiskFullError;
+      if (diskFull && id) pool!.noteDiskFull(id, msg);
       // A bad ref, a patch that does not apply, a clone the token cannot see: the task's, however
       // early it failed. Marking the host dead for it would knock every host out, one per attempt.
       // A chosen host is the whole choice: its failure is reported, not routed around.
-      if (acquired || !id || !others || o.host || isTaskFault(msg)) throw e;
-      log(`[hosts] boot on ${id} failed before the box existed, trying another host: ${msg.slice(0, 200)}`);
-      pool!.noteSweepError(id, `boot failed: ${msg.slice(0, 200)}`);
+      if ((acquired && !diskFull) || !id || !others || o.host || isTaskFault(msg)) throw e;
+      log(`[hosts] ${diskFull ? "out of disk on" : "boot on"} ${id} ${acquired ? "after the box was booted" : "failed before the box existed"}, trying another host: ${msg.slice(0, 200)}`);
+      if (!diskFull) pool!.noteSweepError(id, `boot failed: ${msg.slice(0, 200)}`);
       tried.push(id);
       o.onMoved?.(picked!.host!.spec.name, msg);
     } finally {
@@ -300,6 +309,23 @@ export function dormant(h: HostRuntime): boolean {
 
 /** A host that `ready` gave up on is left out of the ranking this long, so every run does not pay the wait again. */
 export const READY_COOLDOWN_MS = 5 * 60_000;
+/** How long a host a run found out of disk sits out; the disk sweep (ten minutes) or a run's own reading above the floor ends it early. */
+export const DISK_FULL_COOLDOWN_MS = 15 * 60_000;
+
+/**
+ * A host whose disk cannot take the run: its reading before the box (deps.ts beforeAttempt) or the
+ * box's own preflight after (src/msb.ts DiskFullError, the box torn down again). placeRun moves the
+ * run to the next host on it even though a box existed, and the host sits out the cooldown.
+ */
+export class HostDiskFullError extends Error {
+  constructor(
+    public readonly hostId: string,
+    message: string
+  ) {
+    super(message);
+    this.name = "HostDiskFullError";
+  }
+}
 
 /** How long one host gets to answer a sweep or a check before it is treated as unreachable this round. */
 export const HOST_ANSWER_TIMEOUT_MS = Math.max(5_000, Number(process.env.HOST_ANSWER_TIMEOUT_MS ?? "45000") || 45_000);
@@ -420,6 +446,7 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
         id: h.spec.id,
         enabled: h.spec.enabled,
         unreachable: (!!h.unreachableSince && !dormant(h)) || now() - (h.readyFailedAt ?? -Infinity) < READY_COOLDOWN_MS,
+        diskFull: now() - (h.diskFullAt ?? -Infinity) < DISK_FULL_COOLDOWN_MS || hostDiskLow(h.disk?.reading),
         running: sessionBoxes(h.lastBoxes),
         reserved: h.reserved,
         maxBoxes: h.cfg.maxBoxes,
@@ -703,7 +730,17 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
     },
     noteDisk: (id, disk) => {
       const h = get(id);
-      if (h) h.disk = disk;
+      if (!h) return;
+      h.disk = disk;
+      // Room again (images pruned, a machine destroyed): the cooldown ends with the reading that says so.
+      if (disk?.reading && !hostDiskLow(disk.reading)) h.diskFullAt = undefined;
+    },
+    noteDiskFull: (id, detail) => {
+      const h = get(id);
+      if (!h) return;
+      h.diskFullAt = now();
+      h.lastError = detail.slice(0, 200);
+      log(`[hosts] ${id} out of disk, not picked for ${Math.round(DISK_FULL_COOLDOWN_MS / 60_000)} min: ${h.lastError}`);
     },
     wake,
     allAsleep: () => {

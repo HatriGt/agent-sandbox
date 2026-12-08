@@ -69,6 +69,41 @@ test("shim: a directory copy still fills an existing DEST with DIR/.", (t) => {
   assert.ok(c.some((l) => l.startsWith("cp ") && l.includes("tree/. box:/workspace")), c.join(" | "));
 });
 
+test("shim: `image ls --format json` answers reference and size_bytes the controller's prune reads; `image remove` is docker rmi", (t) => {
+  const py = python();
+  if (!py) return t.skip("no python3 on this machine");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "shim-"));
+  const fake = fakeDocker(dir);
+  // The fake answers `images` with two tags and `image inspect` with their byte sizes.
+  fs.appendFileSync(
+    fake.cmd,
+    [
+      "if sys.argv[1] == 'images':",
+      "    print('agent-claude:202612070526\\t95e4534f5aef\\t1.96GB\\t2026-12-07 05:26:00 +0000 UTC')",
+      "    print('agent-claude:202612040521\\t2329f5a2453e\\t1.96GB\\t2026-12-04 05:21:00 +0000 UTC')",
+      "if sys.argv[1] == 'image' and sys.argv[2] == 'inspect':",
+      "    print('sha256:95e4534f5aef0000 1960000000')",
+      "    print('sha256:2329f5a2453e0000 1950000000')",
+      "",
+    ].join("\n")
+  );
+  const r = runShim(py, fake, ["image", "ls", "--format", "json"]);
+  assert.equal(r.status, 0, r.stderr);
+  const imgs = JSON.parse(r.stdout) as Array<{ reference: string; size_bytes: number }>;
+  assert.deepEqual(
+    imgs.map((e) => [e.reference, e.size_bytes]),
+    [
+      ["agent-claude:202612070526", 1960000000],
+      ["agent-claude:202612040521", 1950000000],
+    ]
+  );
+  const rm = runShim(py, fake, ["image", "remove", "agent-claude:202612040521"]);
+  assert.equal(rm.status, 0, rm.stderr);
+  assert.ok(calls(fake.log).includes("rmi agent-claude:202612040521"), calls(fake.log).join(" | "));
+  // The text table is still the default.
+  assert.match(runShim(py, fake, ["image", "ls"]).stdout, /^REFERENCE/);
+});
+
 test("shim: a missing source and a flag-only call are refused with a reason", (t) => {
   const py = python();
   if (!py) return t.skip("no python3 on this machine");

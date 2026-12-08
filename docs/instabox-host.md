@@ -89,6 +89,13 @@ up, move Docker's data root to `/data` (`/etc/docker/daemon.json` `{"data-root":
 then restart Docker and run Prepare again), or set the row's `ompImage` to the claude image so
 only one is streamed.
 
+The controller reads the tighter of `/data` and `/var/lib/docker` as the host's disk (the home
+volume is roomy while the root disk fills), refuses the host for a run under 1 GiB free, and moves
+a run whose box found the disk full to the next host (the host sits out 15 minutes, or until a
+reading above the floor). The image prune after an update reaches this host only while it is
+awake and only with shim 3 or later (`image ls --format json`): on 2026-12-08 three claude tags
+and the omp image had filled the root disk to 0 MB and a scheduled merge died on it.
+
 ## What was verified live (2026-11-19)
 
 Against machine `m_agq5uelpl6qyy44ht6hbqm247i` ("sandbox", agent-browser template): every verb

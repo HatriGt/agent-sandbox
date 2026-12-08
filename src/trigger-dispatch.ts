@@ -101,6 +101,8 @@ function openedPr(ctx: FireContext): PrShape | undefined {
 
 /** The per-user quota refused the start (src/tenancy.ts QuotaError): a slot frees when a run of theirs ends. */
 const isQuotaRefusal = (e: unknown): boolean => e instanceof Error && e.name === "QuotaError";
+/** No host had disk for the run (src/host-pool.ts HostDiskFullError, or the box's own preflight): disk frees when images are pruned or a machine goes. */
+const isDiskRefusal = (e: unknown): boolean => e instanceof Error && (e.name === "HostDiskFullError" || e.name === "DiskFullError" || /No (other )?box host can take this run.*out of disk/.test(e.message));
 
 /** Runs after every fire that passed admission, immediate or deferred (src/repo-watch.ts registers the PRs it follows here). */
 export type AfterFire = (t: TriggerRow, ctx: FireContext, result: TriggerResult) => void;
@@ -243,6 +245,20 @@ export function makeDispatcher(d: DispatcherDeps) {
       if (isQuotaRefusal(e) && canDefer(t, ctx)) {
         d.db.prepare(`UPDATE trigger_fires SET finished_at = ? WHERE id = ?`).run(now(), fireId);
         return defer(t, ctx, at, (e as Error).message, "waits for one of the owner's runs to finish", facts);
+      }
+      // Every host was out of disk: the event waits the same way (the force-merge of 2026-12-08
+      // died as a "failed" row on a 16 GB Instabox machine with 0 MB free). A one-time schedule
+      // has no event to queue; markSkipped re-arms it a minute on, the way a storm-capped one is.
+      if (isDiskRefusal(e) && (canDefer(t, ctx) || (t.spec.at && !ctx.manual))) {
+        d.db.prepare(`UPDATE trigger_fires SET finished_at = ? WHERE id = ?`).run(now(), fireId);
+        if (!canDefer(t, ctx)) {
+          const r: TriggerResult = { at, outcome: "deferred", reason: `${(e as Error).message.slice(0, 240)}; tries again in a minute` };
+          markSkipped(d.db, t.id, r, at, facts);
+          d.audit?.(t.owner, "trigger.defer", { trigger: t.id, outcome: r.reason ?? "out of disk" });
+          log(`[triggers] ${t.id} deferred: ${r.reason}`);
+          return r;
+        }
+        return defer(t, ctx, at, (e as Error).message, "waits for a box host with disk to spare", facts);
       }
       result = { at, outcome: "failed", reason: (e as Error).message.slice(0, 300) };
     }

@@ -16,7 +16,8 @@ import { acquireBox, refillPool, poolEligible, ompPoolEligible, poolStatus } fro
 import { noteOwnerActive, noteOwnerAgent } from "./warm-owners.js";
 import { ownerKey } from "./user-store.js";
 import { isCanaryTask } from "./canary.js";
-import { cfgForBox, cfgForBoxReady, hostPool, placeRun, sessionBoxes, warmCfgs } from "./host-pool.js";
+import { cfgForBox, cfgForBoxReady, HostDiskFullError, hostPool, placeRun, sessionBoxes, warmCfgs } from "./host-pool.js";
+import { HOST_DISK_MIN_FREE_MIB, hostDiskLow } from "./host-disk.js";
 import { bootImageWanted, syncImages } from "./host-prepare.js";
 import { PRIMARY_HOST_ID } from "./hosts.js";
 import { dropRescue } from "./rescue.js";
@@ -25,6 +26,8 @@ import {
   runAgentTask,
   resumeAgentTask,
   agentBoundary,
+  DiskFullError,
+  hostDisk,
   exec,
   countBoxes as msbCountBoxes,
   status as msbStatus,
@@ -527,8 +530,14 @@ export const deps: HandlerDeps = {
         // The image this run boots from is on the host before `msb run` asks for it: a rebake lands
         // on the primary, and any other host missing it is served now (src/host-prepare.ts).
         beforeAttempt: async (hostCfg, host) => {
-          const ref = bootImageWanted(hostCfg, plan.agent);
           const pool = hostPool();
+          // The host's disk, read now rather than trusted from the ten-minute sweep (which skips a
+          // host that was asleep): a host under the floor is refused here, before any box, and
+          // the run goes to the next one. instabox-a took a run with 0 MB free (2026-12-08).
+          const reading = await hostDisk(hostCfg).catch(() => undefined);
+          pool?.noteDisk(host.spec.id, { reading, at: Date.now(), ...(reading ? {} : { error: "df failed" }) });
+          if (hostDiskLow(reading)) throw new HostDiskFullError(host.spec.id, `The box host ${host.spec.name} has ${reading!.availMib} MB free of ${reading!.totalMib} MB, under the ${HOST_DISK_MIN_FREE_MIB} MB a run needs, so the run was not started there.`);
+          const ref = bootImageWanted(hostCfg, plan.agent);
           if (!ref || !pool || hostCfg.hostId === PRIMARY_HOST_ID) return;
           await syncImages(pool.cfgFor(PRIMARY_HOST_ID), hostCfg, host.spec.id, [ref], {
             hold: (ms, reason) => host.sleep.hold(ms, reason),
@@ -884,7 +893,18 @@ async function runOnHost(runCfg: Config, cfg: Config, plan: DelegatePlan, allowD
   }
   // Harness rules ride beside the task (system prompt), never inside it — see DelegatePlan.rules.
   interact?.phase?.("agent");
-  await runAgentTask(runCfg, box, plan.task, layout, runCreds, plan.model, plan.agent, plan.rules, plan.secrets);
+  try {
+    await runAgentTask(runCfg, box, plan.task, layout, runCreds, plan.model, plan.agent, plan.rules, plan.secrets);
+  } catch (e) {
+    // The box's own preflight found no disk for the run: the box holds nothing of the user's yet
+    // (the checkout is re-staged), so it goes, and placeRun tries the next host with this error.
+    if (!(e instanceof DiskFullError)) throw e;
+    const hostId = runCfg.hostId ?? PRIMARY_HOST_ID;
+    console.error(`[hosts] ${box}: disk full at launch on ${hostId} (${e.freeKb} KB free), removing the box`);
+    await msbTeardown(runCfg, box, undefined, { force: true }).catch((err) => console.error(`[hosts] ${box}: not removed after the disk-full launch: ${(err as Error).message.slice(0, 200)}`));
+    hostPool()?.forgetBox(box);
+    throw new HostDiskFullError(hostId, `The sandbox disk on ${hostPool()?.get(hostId)?.spec.name ?? hostId} is full (${Math.round(e.freeKb / 1024)} MB free of ${Math.round(e.totalKb / 1024)} MB), so the run was not started there.`);
+  }
   mark("launch");
   interact?.phase?.("started", box);
   console.error(`[timing] delegate ${box} warm=${warm} total=${Date.now() - t0}ms ${marks.join(" ")}`);

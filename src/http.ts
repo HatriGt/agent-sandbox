@@ -41,7 +41,7 @@ import { addMembers, canManage, createOrg, deleteOrg, followNote, followServer, 
 import { detectTransitions, formatNotification, makeNotifier, shouldNotify, toggleFor, type BoxRunView, type NotifyEvent } from "./notify.js";
 import { StartFailureStreak, isStartFailure, logTail, startFailureAlertText } from "./run-health.js";
 import { CANARY_TASK, canaryAlertText, canaryVerdict, isCanaryTask, makeCanary, type CanaryResult } from "./canary.js";
-import { hostDiskAlarmed, hostDiskAlertText, type DiskReading } from "./host-disk.js";
+import { hostDiskAlarmed, hostDiskAlertText, hostDiskLow, type DiskReading } from "./host-disk.js";
 import { configureHostPool, makeHostPool, placeRun } from "./host-pool.js";
 import { createBox, claudeRootSource, pruneImages, teardown as msbTeardown } from "./msb.js";
 import { bytesText } from "./image-prune.js";
@@ -6424,7 +6424,8 @@ const canary = makeCanary(
 
 /** The host disk under the microsandbox home, read every ten minutes; one alert per half day above the line. */
 let hostDiskState: { reading?: DiskReading; at: number; error?: string } = { at: 0 };
-let hostDiskAlertedAt = 0;
+// Per host: one alert for the VPS must not silence a 16 GB Instabox machine filling up the same day.
+const hostDiskAlertedAt = new Map<string, number>();
 const HOST_DISK_POLL_MS = 10 * 60_000;
 const hostDiskTick = async (): Promise<void> => {
   // Every awake host is read; the primary's reading is the one /health.json has always carried.
@@ -6434,8 +6435,8 @@ const hostDiskTick = async (): Promise<void> => {
     try {
       const reading = await hostDisk(h.cfg);
       state = { reading, at: Date.now(), ...(reading ? {} : { error: "df failed" }) };
-      if (hostDiskAlarmed(reading, cfg.hostDiskAlertPct) && Date.now() - hostDiskAlertedAt >= 12 * 3600_000) {
-        hostDiskAlertedAt = Date.now();
+      if ((hostDiskAlarmed(reading, cfg.hostDiskAlertPct) || hostDiskLow(reading)) && Date.now() - (hostDiskAlertedAt.get(h.spec.id) ?? 0) >= 12 * 3600_000) {
+        hostDiskAlertedAt.set(h.spec.id, Date.now());
         await alertOperator(hostDiskAlertText(reading!, `${h.spec.id === "primary" ? "" : `${h.spec.name}: `}${h.cfg.msbHome}`, cfg.publicUrl ?? ""), "host-disk");
       }
     } catch (e) {

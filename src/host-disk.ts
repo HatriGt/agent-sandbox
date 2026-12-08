@@ -19,20 +19,40 @@ export interface DiskReading {
   usedPct: number;
 }
 
-/** Parse `df -Pk <path>` output (POSIX format: one header line, one data line). */
+/**
+ * Parse `df -Pk <path>...` output (POSIX format: one header line, one data line per path). With
+ * several paths the TIGHTEST filesystem is the reading: on a Docker-shim host (Instabox) the
+ * microsandbox home is a 20 GB volume while the boxes live under Docker's data root on the 16 GB
+ * root disk, and the reading of the roomy one hid the full one (2026-12-08).
+ */
 export function parseDfPk(stdout: string): DiskReading | undefined {
-  const line = stdout
+  const lines = stdout
     .split("\n")
     .map((l) => l.trim())
-    .filter(Boolean)
-    .find((l) => /^\S+\s+\d+\s+\d+\s+\d+\s+\d+%/.test(l));
-  if (!line) return undefined;
-  const [, totalK, usedK, availK, pct] = line.split(/\s+/);
-  const r = { totalMib: Math.round(Number(totalK) / 1024), usedMib: Math.round(Number(usedK) / 1024), availMib: Math.round(Number(availK) / 1024), usedPct: Number(pct.replace("%", "")) };
-  return Number.isFinite(r.totalMib) && Number.isFinite(r.usedPct) && r.totalMib > 0 ? r : undefined;
+    .filter((l) => /^\S+\s+\d+\s+\d+\s+\d+\s+\d+%/.test(l));
+  let best: DiskReading | undefined;
+  for (const line of lines) {
+    const [, totalK, usedK, availK, pct] = line.split(/\s+/);
+    const r = { totalMib: Math.round(Number(totalK) / 1024), usedMib: Math.round(Number(usedK) / 1024), availMib: Math.round(Number(availK) / 1024), usedPct: Number(pct.replace("%", "")) };
+    if (!Number.isFinite(r.totalMib) || !Number.isFinite(r.usedPct) || r.totalMib <= 0) continue;
+    if (!best || r.availMib < best.availMib) best = r;
+  }
+  return best;
 }
 
 export const HOST_DISK_ALERT_PCT = 85;
+
+/**
+ * Under this many MiB free, a host is not given a run: a box boot writes its overlay, the agent
+ * binary needs 1.2 GB to install, and the in-box preflight (src/msb.ts RUN_MIN_FREE_KB) would only
+ * find out after the box exists. On a Docker-shim host (Instabox) the box's disk IS this disk.
+ */
+export const HOST_DISK_MIN_FREE_MIB = 1024;
+
+/** A reading the picker must skip the host for; an absent reading is not a judgement. */
+export function hostDiskLow(r: DiskReading | undefined, minFreeMib = HOST_DISK_MIN_FREE_MIB): boolean {
+  return !!r && r.availMib < minFreeMib;
+}
 
 /** Above the line means "say something"; the caller owns the cooldown. */
 export function hostDiskAlarmed(r: DiskReading | undefined, thresholdPct = HOST_DISK_ALERT_PCT): boolean {

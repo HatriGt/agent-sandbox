@@ -591,7 +591,7 @@ def cmd_snapshot(argv):
 
 def cmd_image(argv):
     if not argv:
-        die("image: inspect | ls | rm", 2)
+        die("image: inspect | ls | rm | remove", 2)
     sub, rest = argv[0], argv[1:]
     if sub == "inspect":
         if not rest:
@@ -606,13 +606,32 @@ def cmd_image(argv):
         sys.stdout.write("Reference: %s\nDigest: %s\nId: %s\nSize: %s\nCreated: %s\nArchitecture: %s\n" % (
             ref, digest, img.get("Id", ""), fmt_bytes(img.get("Size", 0)), img.get("Created", ""), img.get("Architecture", "")))
     elif sub == "ls":
+        # `--format json` the way msb answers it (the controller's image prune reads reference and
+        # size_bytes from it; the text table read as "no images" and nothing was ever pruned here,
+        # so three claude tags and the omp image filled a 16 GB root disk, 2026-12-08).
+        fmt = "table"
+        for i, a in enumerate(rest):
+            if a == "--format" and i + 1 < len(rest):
+                fmt = rest[i + 1]
         _, out, _ = docker(["images", "--format", "{{.Repository}}:{{.Tag}}\t{{.ID}}\t{{.Size}}\t{{.CreatedAt}}"])
-        sys.stdout.write("%-60s %-14s %-10s %s\n" % ("REFERENCE", "DIGEST", "SIZE", "CREATED"))
-        for line in out.splitlines():
-            p = line.split("\t")
-            if len(p) == 4:
+        rows = [line.split("\t") for line in out.splitlines()]
+        rows = [p for p in rows if len(p) == 4 and not p[0].startswith("<none>")]
+        if fmt == "json":
+            sizes = {}
+            if rows:
+                _, sz, _ = docker(["image", "inspect", "--format", "{{.Id}} {{.Size}}"] + [p[1] for p in rows], check=False, quiet=True)
+                for line in sz.splitlines():
+                    q = line.split()
+                    if len(q) == 2 and q[1].isdigit():
+                        sizes[q[0]] = int(q[1])
+                        sizes[q[0].split(":", 1)[-1][:12]] = int(q[1])
+            sys.stdout.write(json.dumps([{"reference": p[0], "digest": p[1], "size_bytes": sizes.get(p[1], 0), "created": p[3]} for p in rows]) + "\n")
+        else:
+            sys.stdout.write("%-60s %-14s %-10s %s\n" % ("REFERENCE", "DIGEST", "SIZE", "CREATED"))
+            for p in rows:
                 sys.stdout.write("%-60s %-14s %-10s %s\n" % (p[0], p[1], p[2], p[3]))
-    elif sub == "rm":
+    elif sub in ("rm", "remove"):
+        # msb says `image remove`; the controller's prune calls it that.
         docker(["rmi"] + [a for a in rest if not a.startswith("-")])
     else:
         die("image: unknown subcommand %s" % sub, 2)

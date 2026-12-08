@@ -3342,7 +3342,10 @@ export function msbIo(cfg: Config) {
 
 /** `df` of the filesystem under the microsandbox home on the VPS — the disk every box boot needs. */
 export async function hostDisk(cfg: Config): Promise<DiskReading | undefined> {
-  const r = await ssh(cfg, `df -Pk ${shellQuote(cfg.msbHome)}`, false);
+  // The microsandbox home and, where there is one, Docker's data root: on a Docker-shim host the
+  // boxes live under the latter (a 16 GB root disk on Instabox) and the home is another volume.
+  // parseDfPk answers with the tighter of the two.
+  const r = await ssh(cfg, `df -Pk ${shellQuote(cfg.msbHome)} $([ -d /var/lib/docker ] && echo /var/lib/docker)`, false);
   return r.code === 0 ? parseDfPk(r.stdout) : undefined;
 }
 

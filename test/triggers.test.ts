@@ -417,6 +417,57 @@ test("dispatcher: a start the owner's box quota refused waits for a run of their
   assert.equal(log.filter((e) => e.outcome === "failed").length, 1, "only the manual run reads failed");
 });
 
+test("dispatcher: a start no host had disk for waits (an event in the queue, a one-time schedule re-armed a minute on); Run now is told no", async () => {
+  const db = openMemoryDb();
+  const w = normalizeTrigger({ name: "Review", kind: "watch", repo: "o/r", taskTemplate: "Review #{{pr.number}}", spec: { watch: ["pr_opened"] } });
+  assert.ok(w.ok);
+  if (!w.ok) return;
+  const { row } = createTrigger(db, box, "u1", w.trigger);
+  let t = 1_000_000_000_000;
+  const o = normalizeTrigger({ name: "Merge later", kind: "schedule", taskTemplate: "merge the PR", spec: { at: t + 60_000 } });
+  assert.ok(o.ok);
+  if (!o.ok) return;
+  const once = createTrigger(db, box, "u1", o.trigger, t).row;
+  let i = 0;
+  let full = true;
+  const diskFull = () => {
+    const e = new Error("The sandbox disk on instabox-a is full (0 MB free of 15955 MB), so the run was not started there.");
+    e.name = "HostDiskFullError";
+    return e;
+  };
+  const d = makeDispatcher({
+    db,
+    log: () => {},
+    now: () => t,
+    startRun: async () => {
+      if (full) throw diskFull();
+      return { ok: true, box: `box-${++i}` };
+    },
+  });
+  const ev = (k: number) => ({ payload: { pull_request: { number: k, title: `PR ${k}`, user: { login: "bob" }, state: "open" }, repository: { full_name: "o/r" } }, event: "pr_opened", match: { match: true as const, subject: { kind: "pr" as const, number: k, repo: "o/r" } } });
+  const held = await d.fire(row, ev(1));
+  assert.equal(held.outcome, "deferred");
+  const waiting = listDeliveries(db, "u1", row.id)[0];
+  assert.deepEqual([waiting.outcome, waiting.facts?.subject?.number], ["deferred", 1]);
+  assert.match(waiting.detail ?? "", /disk on instabox-a is full.*waits for a box host with disk to spare/);
+  assert.equal((await d.fire(row, { manual: true })).outcome, "failed", "Run now gets the disk answer, it does not queue");
+  // The one-time schedule: due now, refused, re-armed for a minute on rather than failed for good.
+  t += 60_000;
+  await d.tick();
+  const onceRow = getTriggerById(db, once.id)!;
+  assert.equal(onceRow.lastResult?.outcome, "deferred");
+  assert.match(onceRow.lastResult?.reason ?? "", /tries again in a minute/);
+  assert.equal(onceRow.nextFire, t + 60_000, "re-armed");
+  assert.equal(onceRow.enabled, true);
+  // Disk again: the next tick starts both.
+  full = false;
+  t += 60_000;
+  await d.tick();
+  assert.equal(i, 2, "the held event and the schedule both started");
+  assert.equal(getTriggerById(db, once.id)!.lastResult?.outcome, "started");
+  assert.equal(listDeliveries(db, "u1", row.id).filter((e) => e.outcome === "deferred").length, 0);
+});
+
 test("unattended preamble: the approved task outranks the PR-only default; permission is never a question", () => {
   const p = unattendedPreamble({ name: "Force-merge PR #196", kind: "schedule", prOnly: true });
   assert.match(p, /written and approved when this automation was created/);

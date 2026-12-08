@@ -499,6 +499,67 @@ test("placeRun: the slot is given back the moment the box exists, and the box co
   registerSleepResolver(null);
 });
 
+test("placeRun: a host whose disk the box found full gives the run to the next host, sits out the cooldown, and is back on a roomy reading", async () => {
+  const { placeRun, HostDiskFullError, DISK_FULL_COOLDOWN_MS } = await import("../src/host-pool.ts");
+  let t = 1_700_000_000_000;
+  const said: string[] = [];
+  const pool = makeHostPool(cfg, openMemoryDb(), { now: () => t, probe: async () => "ok", log: (m) => said.push(m) });
+  pool.upsert({ id: "small", name: "small", ssh: "root@small", priority: -1, maxBoxes: 2 });
+  const hosts: string[] = [];
+  const moved: string[] = [];
+  const out = await placeRun(
+    pool,
+    cfg,
+    "run t",
+    async (hostCfg, onAcquired) => {
+      hosts.push(hostCfg.hostId ?? "primary");
+      if (hostCfg.hostId === "small") {
+        // The box booted; its own preflight found no disk; deps.ts removed it and says so.
+        onAcquired("box-1");
+        throw new HostDiskFullError("small", "The sandbox disk on small is full (0 MB free of 15955 MB), so the run was not started there.");
+      }
+      onAcquired("box-2");
+      return "ok";
+    },
+    (m) => said.push(m),
+    { onMoved: (h) => moved.push(h) }
+  );
+  assert.equal(out, "ok");
+  assert.deepEqual(hosts, ["small", "primary"], "the run moved although a box had existed");
+  assert.deepEqual(moved, ["small"]);
+  assert.ok(said.some((m) => /small out of disk, not picked for 15 min/.test(m)), said.join(" | "));
+  assert.equal(pool.get("small")!.unreachableSince, undefined, "out of disk is not unreachable");
+  // Each pick reserves a slot until released; the test only asks who would be picked.
+  const pickId = () => {
+    const p = pool.pick();
+    p.release();
+    return p.host?.spec.id;
+  };
+  assert.equal(pickId(), "primary", "the full host sits out");
+  // A roomy reading (images pruned) ends the cooldown early; a tight one does not.
+  pool.noteDisk("small", { reading: { totalMib: 16000, usedMib: 15500, availMib: 500, usedPct: 97 }, at: t });
+  assert.equal(pickId(), "primary");
+  pool.noteDisk("small", { reading: { totalMib: 16000, usedMib: 9000, availMib: 7000, usedPct: 56 }, at: t });
+  assert.equal(pickId(), "small", "room again");
+  // The sweep's reading alone keeps a host out, with no run having failed there.
+  pool.noteDisk("small", { reading: { totalMib: 16000, usedMib: 15500, availMib: 500, usedPct: 97 }, at: t });
+  assert.equal(pickId(), "primary");
+  pool.noteDisk("small", { at: t, error: "df failed" });
+  assert.equal(pickId(), "small", "no reading is no judgement");
+  // And the cooldown by itself runs out.
+  pool.noteDiskFull("small", "full again");
+  assert.equal(pickId(), "primary");
+  t += DISK_FULL_COOLDOWN_MS + 1;
+  assert.equal(pickId(), "small");
+  // With no other host the error reaches the caller as it is.
+  pool.upsert({ id: "small", name: "small", ssh: "root@small", priority: -1, maxBoxes: 2, enabled: false });
+  await assert.rejects(
+    () => placeRun(pool, cfg, "run u", async (_c, onAcquired) => (onAcquired("box-3"), Promise.reject(new HostDiskFullError("primary", "The sandbox disk on primary is full")))),
+    /The sandbox disk on primary is full/
+  );
+  registerSleepResolver(null);
+});
+
 test("usage: a VM that runs at its provider while the clock says asleep is billed and paused again", async () => {
   let vm = "running";
   let pausesToFail = 0;
