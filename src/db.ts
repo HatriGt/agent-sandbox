@@ -557,8 +557,8 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS watch_followed_prs_box ON watch_followed_prs(box) WHERE box IS NOT NULL;
   `,
   `
-  -- Events the storm cap held back (src/trigger-dispatch.ts): the fire context, replayed oldest
-  -- first once the automation's hourly window frees. A capped event is delayed, never dropped.
+  -- Events a cap held back (src/trigger-dispatch.ts): the storm cap, or the owner's box quota. The
+  -- fire context, replayed oldest first once the way is clear. A capped event is delayed, never dropped.
   CREATE TABLE IF NOT EXISTS trigger_deferred (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     trigger_id TEXT NOT NULL,

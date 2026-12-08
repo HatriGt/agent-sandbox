@@ -49,10 +49,25 @@ export function deleteBlobs(owner: string): void {
   backend.db.prepare(`DELETE FROM user_blobs WHERE owner_id = ?`).run(owner);
 }
 
-/** Run `fn` as the owner of a box (background jobs: inbox delivery, credential broker, resumes). */
+/**
+ * Run `fn` as the owner of a box (background jobs: inbox delivery, credential broker, resumes,
+ * automation fires). The principal carries the owner's REAL role: with "user" hard-coded, an admin's
+ * automations were quota'd like a plain user's while their own composer runs were not (HatriGt's
+ * 20-repo reviewer refused three PRs at "2 of 2 machines running", 2026-12-08). An organisation's
+ * key has no users row and stays a plain user.
+ */
 export function withOwner<T>(ownerId: string | null | undefined, fn: () => T): T {
   if (!ownerId || ownerId === OPERATOR_OWNER) return withPrincipal({ kind: "operator" }, fn);
-  return withPrincipal({ kind: "user", userId: ownerId, login: "", role: "user", via: "apikey" }, fn);
+  return withPrincipal({ kind: "user", userId: ownerId, login: "", role: roleOf(ownerId), via: "apikey" }, fn);
+}
+function roleOf(ownerId: string): "user" | "admin" {
+  if (!backend) return "user";
+  try {
+    const row = backend.db.prepare(`SELECT role FROM users WHERE id = ?`).get(ownerId) as { role?: string } | undefined;
+    return row?.role === "admin" ? "admin" : "user";
+  } catch {
+    return "user"; // a lookup failure must never widen what a background job may do
+  }
 }
 
 export function loadBlob(kind: string, owner = ownerKey()): string | null {

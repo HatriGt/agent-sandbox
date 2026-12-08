@@ -17,7 +17,7 @@ export type TriggerScope = "automation" | "scheduled";
 
 export interface TriggerResult {
   at: number;
-  /** deferred: the storm cap held the event; it waits in trigger_deferred and starts when the window frees. */
+  /** deferred: a cap (storm cap, or the owner's box quota) held the event; it waits in trigger_deferred and starts when the way is clear. */
   outcome: "started" | "skipped" | "failed" | "deferred";
   box?: string;
   reason?: string;
@@ -238,7 +238,7 @@ export function markSkipped(db: Db, id: string, result: TriggerResult, now = Dat
   return logFromResult(db, id, result, facts);
 }
 
-/* ───────────────────────────── deferred fires (storm cap) ───────────────────────────── */
+/* ───────────────────────────── deferred fires (storm cap, box quota) ───────────────────────────── */
 
 export interface DeferredFire {
   id: number;
@@ -258,10 +258,10 @@ export function enqueueDeferred(db: Db, triggerId: string, ctx: unknown, at: num
   return Number(db.prepare(`INSERT INTO trigger_deferred (trigger_id, at, ctx_json, log_id) VALUES (?, ?, ?, ?)`).run(triggerId, at, JSON.stringify(ctx), logId ?? null).lastInsertRowid);
 }
 
-/** Every automation with something waiting, each with its oldest first. */
+/** Every automation with something waiting, each with its oldest first (a re-queued event keeps its original time). */
 export function listDeferred(db: Db): Map<string, DeferredFire[]> {
   const out = new Map<string, DeferredFire[]>();
-  for (const r of db.prepare(`SELECT id, trigger_id, at, ctx_json, log_id FROM trigger_deferred ORDER BY trigger_id, id`).all() as Array<Record<string, any>>) {
+  for (const r of db.prepare(`SELECT id, trigger_id, at, ctx_json, log_id FROM trigger_deferred ORDER BY trigger_id, at, id`).all() as Array<Record<string, any>>) {
     const f: DeferredFire = { id: Number(r.id), triggerId: String(r.trigger_id), at: Number(r.at), ctx: parse<unknown>(r.ctx_json, {}), ...(r.log_id ? { logId: Number(r.log_id) } : {}) };
     const list = out.get(f.triggerId) ?? [];
     list.push(f);
@@ -408,7 +408,7 @@ export function advanceNextFire(db: Db, id: string, now = Date.now()): void {
 
 /* ───────────────────────────── delivery log (bet 4) ───────────────────────────── */
 
-/** deferred: held by the storm cap; the row is replaced by the fire's own once the event starts. */
+/** deferred: held by a cap; the row is replaced by the fire's own once the event starts. */
 export type DeliveryOutcome = "fired" | "skipped" | "rejected" | "failed" | "deferred";
 /** Why a delivery didn't fire, in one word the UI can badge. */
 export type DeliveryReason = "cooldown" | "disabled" | "limit" | "dedupe" | "ignored" | "signature" | "payload" | "error" | "sender" | "asked";

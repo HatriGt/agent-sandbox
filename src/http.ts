@@ -5519,6 +5519,15 @@ const dispatcher = makeDispatcher({
   // fresh sweep here was the one SSH that kept a sleeping host from pausing (seen live 2026-11-16).
   liveBoxes: async () => (await sweepHosts(cfg)).boxes.map((b) => b.name),
   startRun: startTriggerRun,
+  // The owner's concurrent-box quota, judged as runDelegation will (same principal, same listing):
+  // a held event stays in line until one of their runs ends. The operator and admins have no quota.
+  hasRoom: (owner) =>
+    withOwner(owner, async () => {
+      if (!ownership.isUser()) return true;
+      const p = currentPrincipal();
+      const max = (p.kind === "user" && getUser(db, p.userId)?.max_boxes) || cfg.userMaxBoxes;
+      return ownership.liveOwned((await readFleet()).boxes) < max;
+    }),
   // The receipt comment on the issue/PR that fired the run, with the owner's own GitHub token.
   postComment: async (owner, repo, number, body) => {
     const r = await ghAsOwner(owner, repo, { method: "POST", path: `/repos/${repo}/issues/${number}/comments`, body: { body: redactor.redact(body) } });

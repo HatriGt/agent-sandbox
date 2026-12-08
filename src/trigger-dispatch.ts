@@ -2,7 +2,7 @@ import type { Db } from "./db.js";
 import type { RunDigest } from "./digest.js";
 import type { StartedBy } from "./started-by.js";
 import type { TraceEvent } from "./trace.js";
-import { resultFacts, subjectFacts } from "./run-facts.js";
+import { resultFacts, subjectFacts, type RunFacts } from "./run-facts.js";
 import {
   admit,
   MAX_DEFERRED_PER_TRIGGER,
@@ -51,6 +51,12 @@ export interface DispatcherDeps {
    * a broken listing must never read as "nothing running" and free every slot).
    */
   liveBoxes?(): Promise<Iterable<string>>;
+  /**
+   * May this owner start one more box right now (their concurrent-box quota)? The deferred drain
+   * asks before it takes an event the quota held, so a full quota is one listing per tick and not a
+   * refused start per waiting event. Absent (tests, token mode): always yes.
+   */
+  hasRoom?(owner: string): Promise<boolean>;
   log?(m: string): void;
   now?(): number;
 }
@@ -64,7 +70,12 @@ export interface FireContext {
   manual?: boolean;
   /** A re-review round on a followed PR (src/pr-follow.ts): the preface goes after the template. */
   follow?: { round: number; preface: string };
+  /** When the event first waited in the deferred queue: a re-deferral keeps its place and its row's time. */
+  queuedAt?: number;
 }
+
+/** The per-user quota refused the start (src/tenancy.ts QuotaError): a slot frees when a run of theirs ends. */
+const isQuotaRefusal = (e: unknown): boolean => e instanceof Error && e.name === "QuotaError";
 
 /** Runs after every fire that passed admission, immediate or deferred (src/repo-watch.ts registers the PRs it follows here). */
 export type AfterFire = (t: TriggerRow, ctx: FireContext, result: TriggerResult) => void;
@@ -111,26 +122,33 @@ export function makeDispatcher(d: DispatcherDeps) {
   /** Would a fire start right now? Pure: no row, no log (the watcher asks before it starts a follow round). */
   const admits = (t: TriggerRow, manual = false): Admission => admit({ enabled: manual ? true : t.enabled }, recentFires(t.id, now()), now());
 
+  /**
+   * An event a cap holds back waits its turn rather than vanishing: a PR opened during a busy hour,
+   * or while the owner's machines are all busy, still gets its review, later. Someone pressing
+   * "Run now" gets an answer instead, a follow round waits in the watcher with its notes (so pushes
+   * meanwhile merge into one round), and a schedule's next slot is its retry. A re-deferral (the
+   * drain found room, the start lost the race) keeps the event's original place and time.
+   */
+  const canDefer = (t: TriggerRow, ctx: FireContext) => !ctx.manual && !ctx.follow && !!(ctx.event || ctx.parent) && countDeferred(d.db, t.id) < MAX_DEFERRED_PER_TRIGGER;
+  function defer(t: TriggerRow, ctx: FireContext, at: number, reason: string, waitsFor: string, facts: Partial<RunFacts>): TriggerResult {
+    const queuedAt = ctx.queuedAt ?? at;
+    const r: TriggerResult = { at: queuedAt, outcome: "deferred", reason: `${reason}; ${waitsFor}` };
+    const logId = markSkipped(d.db, t.id, r, queuedAt, facts);
+    enqueueDeferred(d.db, t.id, { ...ctx, queuedAt }, queuedAt, logId);
+    d.audit?.(t.owner, "trigger.defer", { trigger: t.id, outcome: reason });
+    log(`[triggers] ${t.id} deferred: ${reason}`);
+    return r;
+  }
+
   async function fire(t: TriggerRow, ctx: FireContext = {}): Promise<TriggerResult> {
     const at = now();
+    const subjectRepo = ctx.match?.subject?.repo ?? (t.repos?.length === 1 ? t.repos[0] : undefined);
+    const facts = subjectFacts(ctx.payload, ctx.match?.subject, subjectRepo, ctx.event);
     // A manual "Run now" still respects the storm cap, but not the enabled switch: testing a paused
     // automation is exactly what the button is for. Runs already going never block a new one.
     const adm = admits(t, ctx.manual);
     if (!adm.ok) {
-      const facts = subjectFacts(ctx.payload, ctx.match?.subject, ctx.match?.subject?.repo ?? (t.repos?.length === 1 ? t.repos[0] : undefined), ctx.event);
-      // An event the storm cap holds back waits its turn rather than vanishing: a PR opened during a
-      // busy hour still gets its review, later. Someone pressing "Run now" gets an answer instead,
-      // a follow round waits in the watcher with its notes (so pushes meanwhile merge into one
-      // round), and a schedule's next slot is its retry.
-      const capped = adm.reason.startsWith("storm cap");
-      if (capped && !ctx.manual && !ctx.follow && (ctx.event || ctx.parent) && countDeferred(d.db, t.id) < MAX_DEFERRED_PER_TRIGGER) {
-        const r: TriggerResult = { at, outcome: "deferred", reason: `${adm.reason}; waits for the window to free` };
-        const logId = markSkipped(d.db, t.id, r, at, facts);
-        enqueueDeferred(d.db, t.id, ctx, at, logId);
-        d.audit?.(t.owner, "trigger.defer", { trigger: t.id, outcome: adm.reason });
-        log(`[triggers] ${t.id} deferred: ${adm.reason}`);
-        return r;
-      }
+      if (adm.reason.startsWith("storm cap") && canDefer(t, ctx)) return defer(t, ctx, at, adm.reason, "waits for the window to free", facts);
       const r: TriggerResult = { at, outcome: "skipped", reason: adm.reason };
       markSkipped(d.db, t.id, r, at, facts);
       d.audit?.(t.owner, "trigger.skip", { trigger: t.id, outcome: adm.reason });
@@ -149,7 +167,6 @@ export function makeDispatcher(d: DispatcherDeps) {
 
     let repos: StartRunInput["repos"];
     // The repo this event came from (a multi-repo automation fires once per event, in that repo).
-    const subjectRepo = ctx.match?.subject?.repo ?? (t.repos?.length === 1 ? t.repos[0] : undefined);
     if (!ctx.parent && t.repos?.length) {
       // A PR event in the same repo: start on the PR's head branch so the agent sees what was pushed
       // (not once the PR is closed — its branch is often deleted on merge).
@@ -181,10 +198,16 @@ export function makeDispatcher(d: DispatcherDeps) {
         result = { at, outcome: "failed", reason: r.question.slice(0, 300) };
       }
     } catch (e) {
+      // The owner's machines are all busy: the event waits for one to finish (the drain asks
+      // hasRoom first), where a "failed" row dropped the PR for good (three of HatriGt's, 2026-12-08).
+      if (isQuotaRefusal(e) && canDefer(t, ctx)) {
+        d.db.prepare(`UPDATE trigger_fires SET finished_at = ? WHERE id = ?`).run(now(), fireId);
+        return defer(t, ctx, at, (e as Error).message, "waits for one of the owner's runs to finish", facts);
+      }
       result = { at, outcome: "failed", reason: (e as Error).message.slice(0, 300) };
     }
     if (result.outcome !== "started") d.db.prepare(`UPDATE trigger_fires SET finished_at = ? WHERE id = ?`).run(now(), fireId);
-    markFired(d.db, t.id, result, at, { ...subjectFacts(ctx.payload, ctx.match?.subject, subjectRepo, ctx.event), ...(ctx.follow ? { round: ctx.follow.round } : {}) });
+    markFired(d.db, t.id, result, at, { ...facts, ...(ctx.follow ? { round: ctx.follow.round } : {}) });
     d.audit?.(t.owner, "trigger.fire", { trigger: t.id, box: result.box, outcome: result.outcome });
     log(`[triggers] ${t.id} (${t.kind}) → ${result.outcome}${result.box ? ` ${result.box}` : ""}${result.reason ? `: ${result.reason}` : ""}`);
     for (const f of afterFire) {
@@ -198,28 +221,40 @@ export function makeDispatcher(d: DispatcherDeps) {
   }
 
   /**
-   * Events the storm cap held back start once their automation's window frees, oldest first, one
-   * automation never starving another. A queue whose automation is gone or paused is dropped (its
-   * rows read "skipped"); the first one still over the cap ends that automation's drain for this tick.
+   * Events a cap held back (the storm cap, or the owner's box quota) start once their automation's
+   * window frees and the owner has room, oldest first, one automation never starving another. A
+   * queue whose automation is gone or paused is dropped (its rows read "skipped"); the first one
+   * still over a cap ends that automation's drain for this tick. The room check is one listing per
+   * owner per tick, however many events wait.
    */
   async function drainDeferred(): Promise<void> {
+    const room = new Map<string, boolean>();
+    const hasRoom = async (owner: string) => {
+      if (!d.hasRoom) return true;
+      if (!room.has(owner)) room.set(owner, await d.hasRoom(owner).catch(() => true));
+      return room.get(owner) ?? true;
+    };
     for (const [id, queue] of listDeferred(d.db)) {
       const t = getTriggerById(d.db, id);
       if (!t) {
-        dropDeferred(d.db, id, "the automation was deleted while this waited for the storm cap");
+        dropDeferred(d.db, id, "the automation was deleted while this waited its turn");
         continue;
       }
       if (!t.enabled) {
-        const n = dropDeferred(d.db, id, "the automation was paused while this waited for the storm cap");
+        const n = dropDeferred(d.db, id, "the automation was paused while this waited its turn");
         log(`[triggers] ${id}: ${n} deferred event${n === 1 ? "" : "s"} dropped (paused)`);
         continue;
       }
       for (const f of queue) {
-        if (!admits(t).ok) break;
+        if (!admits(t).ok || !(await hasRoom(t.owner))) break;
         takeDeferred(d.db, f);
+        // A start claims a slot; the next event of this owner asks again rather than trusting the cached answer.
+        room.delete(t.owner);
         const ctx = (f.ctx && typeof f.ctx === "object" ? f.ctx : {}) as FireContext;
         log(`[triggers] ${id}: deferred ${ctx.event ?? "event"} from ${new Date(f.at).toISOString()} starts now`);
-        await fire(t, ctx).catch((e) => log(`[triggers] deferred ${id}: ${(e as Error).message}`));
+        const r = await fire(t, ctx).catch((e) => log(`[triggers] deferred ${id}: ${(e as Error).message}`));
+        // The start lost the race for the last slot and went back in line: the rest of the queue would too.
+        if (r?.outcome === "deferred") break;
       }
     }
   }

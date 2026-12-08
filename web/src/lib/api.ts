@@ -1672,7 +1672,7 @@ export interface RunFacts {
 export interface AutomationDelivery {
   id: number;
   at: number;
-  /** deferred: held by the storm cap; it starts when the automation's hourly window frees. */
+  /** deferred: held by the storm cap or the owner's box quota; it starts when the way is clear. */
   outcome: "fired" | "skipped" | "rejected" | "failed" | "deferred";
   reason?: "cooldown" | "disabled" | "limit" | "dedupe" | "ignored" | "signature" | "payload" | "error" | "sender" | "asked";
   detail?: string;

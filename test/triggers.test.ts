@@ -310,6 +310,83 @@ test("dispatcher: an event over the storm cap waits and starts when the window f
   assert.match(dropped.detail ?? "", /paused/);
 });
 
+test("dispatcher: a start the owner's box quota refused waits for a run of theirs to end; the drain asks for room first; Run now is told no", async () => {
+  const db = openMemoryDb();
+  const n = normalizeTrigger({ name: "Review", kind: "watch", repo: "o/r", taskTemplate: "Review #{{pr.number}}", spec: { watch: ["pr_opened"] } });
+  assert.ok(n.ok);
+  if (!n.ok) return;
+  const { row } = createTrigger(db, box, "u1", n.trigger);
+  let t = 1_000_000_000_000;
+  let i = 0;
+  let running = 0;
+  const MAX = 2;
+  let roomAsked = 0;
+  let roomLies = false;
+  const quota = () => {
+    const e = new Error(`You have ${running} of ${MAX} machines running. Finish or destroy one to start another.`);
+    e.name = "QuotaError";
+    return e;
+  };
+  const d = makeDispatcher({
+    db,
+    log: () => {},
+    now: () => t,
+    startRun: async () => {
+      if (running >= MAX) throw quota();
+      running++;
+      return { ok: true, box: `box-${++i}` };
+    },
+    hasRoom: async () => {
+      roomAsked++;
+      return roomLies || running < MAX;
+    },
+  });
+  const ev = (k: number) => ({ payload: { pull_request: { number: k, title: `PR ${k}`, user: { login: "bob" }, state: "open" }, repository: { full_name: "o/r" } }, event: "pr_opened", match: { match: true as const, subject: { kind: "pr" as const, number: k, repo: "o/r" } } });
+  assert.equal((await d.fire(row, ev(1))).outcome, "started");
+  assert.equal((await d.fire(row, ev(2))).outcome, "started");
+  // Both machines busy: the third and fourth PR wait in line (their rows name the PR and the reason), a manual run is refused outright.
+  t += 1000;
+  const held = await d.fire(row, ev(3));
+  assert.equal(held.outcome, "deferred");
+  const waiting = listDeliveries(db, "u1", row.id)[0];
+  assert.deepEqual([waiting.outcome, waiting.reason, waiting.facts?.subject?.number], ["deferred", "limit", 3]);
+  assert.match(waiting.detail ?? "", /2 of 2 machines running/);
+  t += 1000;
+  assert.equal((await d.fire(row, ev(4))).outcome, "deferred");
+  assert.equal((await d.fire(row, { manual: true })).outcome, "failed", "Run now gets the quota answer, it does not queue");
+  assert.equal(d.activeCount(row.id), 2, "a refused start holds no slot");
+  // Ticks with both machines busy ask for room once and start nothing.
+  roomAsked = 0;
+  await d.tick();
+  assert.equal(i, 2);
+  assert.equal(roomAsked, 1, "one room check per owner per tick, however many events wait");
+  // One run ends: the oldest held event starts, the other keeps waiting.
+  running--;
+  t += 1000;
+  await d.tick();
+  assert.equal(i, 3, "one held event started");
+  let log = listDeliveries(db, "u1", row.id).filter((e) => e.outcome !== "failed");
+  assert.deepEqual(log.slice(0, 2).map((e) => [e.outcome, e.facts?.subject?.number]), [["fired", 3], ["deferred", 4]]);
+  // The drain found room but the start lost the race (another lane took the slot): the event goes back in line, keeping its place and time.
+  roomLies = true;
+  const before = listDeliveries(db, "u1", row.id).find((e) => e.outcome === "deferred");
+  t += 1000;
+  await d.tick();
+  roomLies = false;
+  assert.equal(i, 3, "nothing started: the start was refused again");
+  const again = listDeliveries(db, "u1", row.id).find((e) => e.outcome === "deferred");
+  assert.equal(again?.facts?.subject?.number, 4);
+  assert.equal(again?.at, before?.at, "a re-queued event keeps its original time");
+  // Room again: it starts.
+  running--;
+  t += 1000;
+  await d.tick();
+  assert.equal(i, 4);
+  log = listDeliveries(db, "u1", row.id);
+  assert.equal(log.filter((e) => e.outcome === "deferred").length, 0, "the waiting rows were replaced by the fires");
+  assert.equal(log.filter((e) => e.outcome === "failed").length, 1, "only the manual run reads failed");
+});
+
 test("unattended preamble: the approved task outranks the PR-only default; permission is never a question", () => {
   const p = unattendedPreamble({ name: "Force-merge PR #196", kind: "schedule", prOnly: true });
   assert.match(p, /written and approved when this automation was created/);
