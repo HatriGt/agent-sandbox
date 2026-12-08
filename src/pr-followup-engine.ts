@@ -7,8 +7,8 @@ import {
   LISTEN_MS, parseAddressed, parseReply, reviewTask, subjectOf, summaryComment, threadReply, type FollowupPrefs, type ReviewComment, type Signal,
 } from "./pr-followups.js";
 import {
-  adoptPr, agentPrByBranch, attachBox, claimFollowup, detachBox, dropFollowup, expiredListeners, finishFollowup, getAgentPr, guardFacts, isListening, listeningFollowup,
-  recordAgentPrs, setListening, setPrBranch, updateFollowup, type AgentPr,
+  adoptPr, agentPrByBranch, attachBox, claimFollowup, detachBox, dropFollowup, expiredListeners, failRunningOnBox, finishFollowup, getAgentPr, guardFacts, isListening,
+  listeningFollowup, recordAgentPrs, setListening, setPrBranch, updateFollowup, type AgentPr,
 } from "./pr-followup-store.js";
 import { claimDelivery } from "./trigger-store.js";
 
@@ -404,8 +404,13 @@ export function makeFollowupEngine(d: EngineDeps) {
   const listening = (box: string): boolean => isListening(d.db, box, now());
   /** Boxes whose window closed since the last sweep (each handed back once). */
   const expired = () => expiredListeners(d.db, now());
+  /** The box is gone: a turn still "running" on it is closed as failed, so the PR is not held busy for hours. */
+  const onBoxGone = (box: string): void => {
+    const n = failRunningOnBox(d.db, box, now());
+    if (n) log(`[followup] ${box}: gone with ${n} turn${n === 1 ? "" : "s"} unfinished; the PR takes the next /agent`);
+  };
 
-  return { onArchived, claims, handle, onRunFinished, listening, expired };
+  return { onArchived, claims, handle, onRunFinished, listening, expired, onBoxGone };
 }
 
 export type FollowupEngine = ReturnType<typeof makeFollowupEngine>;

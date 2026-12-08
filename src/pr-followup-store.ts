@@ -179,6 +179,14 @@ export function detachBox(db: Db, id: number): void {
   db.prepare(`UPDATE pr_followups SET box = NULL, state = 'starting' WHERE id = ?`).run(id);
 }
 
+/**
+ * The box is gone (torn down, reaped, crashed): a turn still marked running on it will never finish,
+ * and would hold the PR "busy" for RUNNING_TTL_MS. Close such rows as failed. Returns how many.
+ */
+export function failRunningOnBox(db: Db, box: string, now = Date.now()): number {
+  return db.prepare(`UPDATE pr_followups SET state = 'failed', finished_at = ?, listen_until = NULL WHERE box = ? AND state IN ('starting', 'running')`).run(now, box).changes;
+}
+
 /* ───────────────────────────── the listening window ───────────────────────────── */
 
 /** Open (or close, with null) the window in which the next /agent on the PR continues in this row's box. */

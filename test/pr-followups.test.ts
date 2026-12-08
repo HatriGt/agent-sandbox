@@ -359,12 +359,21 @@ test("engine: a /agent inside the window continues in the same sandbox; the wind
   assert.ok(later.handled && later.outcome === "fired" && later.box === "cmd-2");
   assert.equal(starts.length, 2);
   assert.match(starts[1].task, /the 3rd request on this PR/);
-  // A continue the controller refuses (box gone mid-window) falls back to a fresh box, same row.
+  // The box dies mid-turn: the running row is closed as failed, so the next ask is not told "still working" for hours.
   await engine.onRunFinished("cmd-2", digest({ box: "cmd-2", headline: "ok", endedAt: clock.now }), `${REPLY_OPEN}\nDone.\n${REPLY_CLOSE}`, 11);
+  clock.now += 60_000;
+  const midTurn = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent one thing more", { id: 36 }), { adopt: true });
+  assert.ok(midTurn.handled && midTurn.outcome === "fired" && midTurn.box === "cmd-2", "continued in cmd-2");
+  engine.onBoxGone("cmd-2");
+  assert.ok(!engine.listening("cmd-2"));
+  const afterGone = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent are you there", { id: 37 }), { adopt: true });
+  assert.ok(afterGone.handled && afterGone.outcome === "fired" && afterGone.box === "cmd-3", JSON.stringify(afterGone));
+  await engine.onRunFinished("cmd-3", digest({ box: "cmd-3", headline: "ok", endedAt: clock.now }), `${REPLY_OPEN}\nHere.\n${REPLY_CLOSE}`, 12);
+  // A continue the controller refuses (box gone mid-window) falls back to a fresh box, same row.
   refuseContinue("this machine is gone");
   const fresh = await engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent again", { id: 35 }), { adopt: true });
-  assert.ok(fresh.handled && fresh.outcome === "fired" && fresh.box === "cmd-3");
-  assert.deepEqual(followupsForBox(db, "u1", "cmd-3").map((f) => [f.state, f.attempt, f.box]).at(-1), ["running", 4, "cmd-3"]);
+  assert.ok(fresh.handled && fresh.outcome === "fired" && fresh.box === "cmd-4");
+  assert.deepEqual(followupsForBox(db, "u1", "cmd-4").map((f) => [f.state, f.attempt, f.box]).at(-1), ["running", 6, "cmd-4"]);
 });
 
 test("engine: /agent on a line of the diff is a command answered in that review thread", async () => {

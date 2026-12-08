@@ -5247,6 +5247,8 @@ const destroyThread = async (session: string, opts: { force?: boolean; boxGone?:
   // The teardown forgets the box's host mapping itself; with no box to tear down, do it here, or
   // a paused host's remembered listing brings the closed thread back on the next sweep.
   else hostPool.forgetBox(session);
+  // A /agent turn still running on it would hold the PR busy for hours: closed as failed now.
+  followups.onBoxGone(session);
   readFleet.forget(session);
   watchHub.drop(session);
   inbox.clear(session);
