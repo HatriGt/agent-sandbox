@@ -527,7 +527,10 @@ export interface FollowupPrefs {
   /** `/agent …` on any PR the owner can push to (not only agent-opened ones), via the activity poller or a webhook. */
   commandAnywhere: boolean;
 }
-export const DEFAULT_PREFS: FollowupPrefs = { keepGreen: true, addressReviews: true, commandAnywhere: true };
+// "Answer /agent on any PR" starts OFF: every account that can read an org's repos polls the same
+// comments, and the first poller to see one adopts the PR for its owner, whoever wrote it. Each
+// person switches it on for themselves in Automations -> PR rules.
+export const DEFAULT_PREFS: FollowupPrefs = { keepGreen: true, addressReviews: true, commandAnywhere: false };
 
 export function normalizePrefs(raw: unknown): FollowupPrefs {
   const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

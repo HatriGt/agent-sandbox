@@ -45,7 +45,7 @@ the reply follows when the run finishes.
 
 ## Settings
 
-Dashboard → Automations → PR follow-ups → **Answer “/agent …” on any PR** (on by default). Turning
+Dashboard → Automations → PR follow-ups → **Answer “/agent …” on any PR** (off by default; each person switches it on for themselves). Turning
 it off stops the polling for that account and ignores `/agent` on PRs the agent did
 not open; `/agent` on agent-opened PRs still follows **Address review comments**.
 

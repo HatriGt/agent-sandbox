@@ -90,15 +90,15 @@ test("admit: loop guard, dedupe per sha, stale sha, closed, fork, disabled", () 
   assert.match((admitFollowup(cmd, { ...base, enabled: false }) as { reason: string }).reason, /any PR is off/);
 });
 
-test("prefs: default ON; an automation's explicit value wins", () => {
+test("prefs: green and reviews default ON, /agent anywhere OFF; an automation's explicit value wins", () => {
   const p = normalizePrefs(undefined);
-  assert.deepEqual(p, { keepGreen: true, addressReviews: true, commandAnywhere: true });
+  assert.deepEqual(p, { keepGreen: true, addressReviews: true, commandAnywhere: false });
   assert.equal(enabledFor("ci", { ...p, keepGreen: false }), false);
   assert.equal(enabledFor("ci", { ...p, keepGreen: false }, { keepGreen: true }), true);
   assert.equal(enabledFor("review", p, { addressReviews: false }), false);
   // A command on an agent PR rides on "Address review comments"; on an adopted PR on "Answer /agent on any PR".
   assert.equal(enabledFor("command", { ...p, addressReviews: false }), false);
-  assert.equal(enabledFor("command", { ...p, addressReviews: false }, undefined, true), true);
+  assert.equal(enabledFor("command", { ...p, addressReviews: false, commandAnywhere: true }, undefined, true), true);
   assert.equal(enabledFor("command", { ...p, commandAnywhere: false }, undefined, true), false);
 });
 
