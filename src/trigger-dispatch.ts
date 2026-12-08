@@ -16,9 +16,11 @@ import {
   type GithubMatch,
 } from "./triggers.js";
 import {
-  advanceNextFire, chainsAfter, countDeferred, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, markDeliveryFinished, markDeliveryReceipt, markFinished, markFired, markSkipped, takeDeferred,
+  advanceNextFire, chainsAfter, countDeferred, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, logDelivery, markDeliveryFinished, markDeliveryReceipt, markFinished, markFired, markSkipped, patchDeliveryFactsFor, takeDeferred,
   type TriggerResult, type TriggerRow,
 } from "./trigger-store.js";
+import { addMember, closeGroup, closeGroupsOfBox, createGroup, expireGroups, groupOfBox, holdingBox, listOpenGroups, openGroups, saveMembers, noteTurnFinished, type GroupMember, type PrGroup } from "./pr-groups.js";
+import { fingerprint, prShapeOf, siblingSection, siblingTurn, siblingVerdict, siblingVerdictWithFiles, type PrShape, type SiblingSide } from "./pr-siblings.js";
 
 /**
  * The trigger dispatcher: one controller loop (modelled on the pool maintainer — setInterval,
@@ -57,6 +59,15 @@ export interface DispatcherDeps {
    * refused start per waiting event. Absent (tests, token mode): always yes.
    */
   hasRoom?(owner: string): Promise<boolean>;
+  /**
+   * Send `text` to a finished sandbox as its next turn (the dashboard's reply lane). Refuses, with
+   * a reason, while the sandbox is mid-turn or waiting on a question; the turn then waits in its
+   * sibling group and goes out on the finish edge. Absent: siblings queue until a box is free of
+   * its first turn and never continue (tests).
+   */
+  sendTurn?(owner: string, box: string, text: string): Promise<{ ok: true } | { ok: false; question: string }>;
+  /** Paths a pull request changes, as the owner (the last word on whether two PRs are siblings). */
+  prFiles?(owner: string, repo: string, number: number): Promise<string[]>;
   log?(m: string): void;
   now?(): number;
 }
@@ -72,6 +83,20 @@ export interface FireContext {
   follow?: { round: number; preface: string };
   /** When the event first waited in the deferred queue: a re-deferral keeps its place and its row's time. */
   queuedAt?: number;
+  /** PRs that arrived together with this one and are its siblings (src/pr-siblings.ts): reviewed in the same sandbox, folded into the task. */
+  siblings?: Array<{ payload: unknown; subject: { kind: "pr"; number: number; repo: string } }>;
+}
+
+/** A PR-opened event (watch: pr_opened / pr_ready; webhook: pull_request opened / ready_for_review) that a sibling group may take. */
+function openedPr(ctx: FireContext): PrShape | undefined {
+  if (ctx.manual || ctx.follow || ctx.parent) return undefined;
+  const subj = ctx.match?.subject;
+  if (!subj || subj.kind !== "pr" || !subj.repo) return undefined;
+  const action = String((ctx.payload as { action?: unknown } | undefined)?.action ?? "");
+  const opened = ctx.event === "pr_opened" || ctx.event === "pr_ready" || (ctx.event === "pull_request" && (action === "opened" || action === "ready_for_review"));
+  if (!opened) return undefined;
+  const pr = prShapeOf(ctx.payload);
+  return pr && pr.number === subj.number && pr.author ? pr : undefined;
 }
 
 /** The per-user quota refused the start (src/tenancy.ts QuotaError): a slot frees when a run of theirs ends. */
@@ -116,6 +141,7 @@ export function makeDispatcher(d: DispatcherDeps) {
     const rows = d.db.prepare(`SELECT id, box FROM trigger_fires WHERE box IS NOT NULL AND finished_at IS NULL AND at < ?`).all(now() - 120_000) as Array<{ id: number; box: string }>;
     const close = d.db.prepare(`UPDATE trigger_fires SET finished_at = ? WHERE id = ?`);
     for (const r of rows) if (!live.has(r.box)) close.run(now(), r.id);
+    for (const g of listOpenGroups(d.db)) if (!live.has(g.box) && g.openedAt < now() - 120_000) closeGroupsOfBox(d.db, g.box, now());
     d.db.prepare(`DELETE FROM trigger_fires WHERE finished_at IS NOT NULL AND at < ?`).run(now() - 7 * 86_400_000);
   }
 
@@ -144,6 +170,14 @@ export function makeDispatcher(d: DispatcherDeps) {
     const at = now();
     const subjectRepo = ctx.match?.subject?.repo ?? (t.repos?.length === 1 ? t.repos[0] : undefined);
     const facts = subjectFacts(ctx.payload, ctx.match?.subject, subjectRepo, ctx.event);
+    // The same change for another landscape, while the sandbox reviewing the first copy is still
+    // around: this PR goes there as its next turn instead of starting a box of its own.
+    const opened = openedPr(ctx);
+    const me: SiblingSide | undefined = opened ? { pr: opened, fp: fingerprint(opened) } : undefined;
+    if (me && subjectRepo) {
+      const g = await findSiblingGroup(t, subjectRepo, me, at);
+      if (g) return joinGroup(t, g, me, ctx, at, facts);
+    }
     // A manual "Run now" still respects the storm cap, but not the enabled switch: testing a paused
     // automation is exactly what the button is for. Runs already going never block a new one.
     const adm = admits(t, ctx.manual);
@@ -162,8 +196,14 @@ export function makeDispatcher(d: DispatcherDeps) {
       ...(ctx.parent ? { parent: { box: ctx.parent.box, headline: ctx.parent.digest.headline, state: ctx.parent.digest.state, task: ctx.parent.digest.task } } : {}),
     };
     const rendered = renderTemplate(t.taskTemplate, templateContext(ctx.payload, extra));
+    const folded = opened ? (ctx.siblings ?? []).map((s) => prShapeOf(s.payload)).filter((p): p is PrShape => !!p && p.number !== opened.number) : [];
     const task =
-      rendered.text.trim() + (ctx.follow ? "\n" + ctx.follow.preface : "") + "\n" + unattendedPreamble({ name: t.name, kind: t.kind, prOnly: true }) + (t.quiet ? "\n" + quietPreamble(rendered.text) : "");
+      rendered.text.trim() +
+      (ctx.follow ? "\n" + ctx.follow.preface : "") +
+      (opened && folded.length ? "\n" + siblingSection(opened, folded) : "") +
+      "\n" +
+      unattendedPreamble({ name: t.name, kind: t.kind, prOnly: true }) +
+      (t.quiet ? "\n" + quietPreamble(rendered.text) : "");
 
     let repos: StartRunInput["repos"];
     // The repo this event came from (a multi-repo automation fires once per event, in that repo).
@@ -207,7 +247,28 @@ export function makeDispatcher(d: DispatcherDeps) {
       result = { at, outcome: "failed", reason: (e as Error).message.slice(0, 300) };
     }
     if (result.outcome !== "started") d.db.prepare(`UPDATE trigger_fires SET finished_at = ? WHERE id = ?`).run(now(), fireId);
-    markFired(d.db, t.id, result, at, { ...facts, ...(ctx.follow ? { round: ctx.follow.round } : {}) });
+    markFired(d.db, t.id, result, at, {
+      ...facts,
+      ...(ctx.follow ? { round: ctx.follow.round } : {}),
+      ...(folded.length ? { siblings: folded.map((p) => p.number) } : {}),
+    });
+    // A started review of an opened PR opens a sibling group on its sandbox; siblings that arrived
+    // with it are members from the start, each with its own delivery row.
+    if (opened && me && subjectRepo) {
+      const member = (pr: PrShape): GroupMember => ({ pr, fp: fingerprint(pr), state: "reviewing", joinedAt: at });
+      if (result.outcome === "started" && result.box) createGroup(d.db, { triggerId: t.id, repo: subjectRepo, box: result.box, members: [{ ...member(opened), ...(me.files ? { files: me.files } : {}) }, ...folded.map(member)] }, at);
+      for (const s of ctx.siblings ?? []) {
+        const sf = subjectFacts(s.payload, s.subject, subjectRepo, ctx.event);
+        logDelivery(d.db, t.id, {
+          at,
+          outcome: result.outcome === "started" ? "fired" : result.outcome,
+          ...(result.outcome !== "started" ? { reason: "error" as const } : {}),
+          detail: result.outcome === "started" ? `reviewed together with #${opened.number} in ${result.box}` : (result.reason ?? "did not start"),
+          ...(result.box ? { box: result.box } : {}),
+          facts: { v: 1, ...sf, joined: opened.number },
+        });
+      }
+    }
     d.audit?.(t.owner, "trigger.fire", { trigger: t.id, box: result.box, outcome: result.outcome });
     log(`[triggers] ${t.id} (${t.kind}) → ${result.outcome}${result.box ? ` ${result.box}` : ""}${result.reason ? `: ${result.reason}` : ""}`);
     for (const f of afterFire) {
@@ -275,6 +336,7 @@ export function makeDispatcher(d: DispatcherDeps) {
         await fire(t).catch((e) => log(`[triggers] tick ${t.id}: ${(e as Error).message}`));
       }
       await drainDeferred().catch((e) => log(`[triggers] deferred drain: ${(e as Error).message}`));
+      await drainGroups().catch((e) => log(`[triggers] sibling drain: ${(e as Error).message}`));
     } finally {
       ticking = false;
     }
@@ -286,18 +348,21 @@ export function makeDispatcher(d: DispatcherDeps) {
    * fires any chain that follows this trigger. Answers whether the automation's box policy wants the
    * box destroyed now; the caller does it after its own finish work (follow-ups) is through.
    */
-  async function onRunFinished(box: string, digest: RunDigest, startedBy: StartedBy | undefined, archiveId?: number, opts: { quiet?: boolean; events?: TraceEvent[] } = {}): Promise<{ destroy: boolean }> {
-    const id = triggerOfBox(box) ?? (startedBy?.kind === "trigger" ? startedBy.triggerId : undefined);
-    if (!id) return { destroy: false };
+  async function onRunFinished(box: string, digest: RunDigest, startedBy: StartedBy | undefined, archiveId?: number, opts: { quiet?: boolean; events?: TraceEvent[] } = {}): Promise<{ destroy: boolean; hold: boolean }> {
+    const group = groupOfBox(d.db, box);
+    const id = triggerOfBox(box) ?? group?.triggerId ?? (startedBy?.kind === "trigger" ? startedBy.triggerId : undefined);
+    if (!id) return { destroy: false, hold: false };
     closeBox(box);
     const t = getTriggerById(d.db, id);
-    if (!t) return { destroy: false };
+    if (!t) return { destroy: false, hold: false };
     markFinished(d.db, id, box, { state: digest.state, headline: digest.headline, ...(archiveId ? { archiveId } : {}) });
-    // The ledger row the Automations page reads: quiet (nothing needed the operator) or a report, plus the result facts.
-    markDeliveryFinished(d.db, id, box, opts.quiet === true, resultFacts(digest, opts.events ?? [], archiveId));
+    // The ledger row the Automations page reads: quiet (nothing needed the operator) or a report, plus
+    // the result facts. A sibling group stamps each member's own row and posts each receipt instead.
+    const hold = group ? (await onTurnFinished(box, digest, archiveId, opts)).hold : false;
+    if (!group) markDeliveryFinished(d.db, id, box, opts.quiet === true, resultFacts(digest, opts.events ?? [], archiveId));
     const subj = startedBy?.kind === "trigger" ? startedBy.subject : undefined;
     const receiptRepo = subj?.repo;
-    if (t.prComment && subj && receiptRepo && d.postComment) {
+    if (!group && t.prComment && subj && receiptRepo && d.postComment) {
       const body = formatReceiptComment({
         triggerName: t.name,
         headline: digest.headline,
@@ -324,12 +389,186 @@ export function makeDispatcher(d: DispatcherDeps) {
       if (c.spec.on !== "any" && digest.state !== "done") continue;
       await fire(c, { parent: { box, digest } }).catch((e) => log(`[triggers] chain ${c.id}: ${(e as Error).message}`));
     }
-    return { destroy: shouldDestroyBox(t.spec.destroy, digest.state) };
+    return { destroy: shouldDestroyBox(t.spec.destroy, digest.state), hold };
   }
 
-  /** A box torn down before it finished still frees its slot. */
+  /** A box torn down before it finished still frees its slot (and its sibling group closes: nobody can join a gone box). */
   function forget(box: string): void {
     closeBox(box);
+    closeGroupsOfBox(d.db, box, now());
+  }
+
+  /* ───────────────────────────── sibling groups ───────────────────────────── */
+
+  /**
+   * The open group in this repo this PR belongs to, if any. The cheap signals (ticket, title, branch)
+   * are tried against every group first; the files are read only when none of them decided and a
+   * group is still undecided, so a PR that names a ticket lands with its ticket, never with a
+   * stranger whose files happen to match.
+   */
+  async function findSiblingGroup(t: TriggerRow, repo: string, me: SiblingSide, at: number): Promise<PrGroup | undefined> {
+    const pr = me.pr;
+    const files = async (p: PrShape) => (d.prFiles ? d.prFiles(t.owner, repo, p.number) : Promise.reject(new Error("no files reader")));
+    const groups = openGroups(d.db, t.id, repo).filter((g) => !(g.listenUntil !== null && g.listenUntil <= at && g.members.every((m) => m.state === "done"))); // the sweep closes those
+    const found = (g: PrGroup, why: string) => (log(`[siblings] ${t.id} ${repo}#${pr.number} joins #${g.members[0].pr.number}'s review in ${g.box}: ${why}`), g);
+    const undecided: PrGroup[] = [];
+    let best: { g: PrGroup; why: string; strength: number } | undefined;
+    for (const g of groups) {
+      let open = false;
+      for (const m of g.members) {
+        const v = siblingVerdict(m, me, at - g.lastAt);
+        if (v.join) {
+          if (!best || v.strength > best.strength) best = { g, why: v.why, strength: v.strength };
+          break;
+        }
+        if (!v.filesWouldTell) break; // a hard no against the primary (author, ticket, window) is a no for the group
+        open = true;
+      }
+      if (open) undecided.push(g);
+    }
+    if (best) return found(best.g, best.why);
+    for (const g of undecided) {
+      let changed = false;
+      for (const m of g.members) {
+        const had = !!m.files;
+        const v = await siblingVerdictWithFiles(m, me, at - g.lastAt, files);
+        if (!had && m.files) changed = true;
+        if (v.join) {
+          if (changed) saveMembers(d.db, g.id, g.members, at);
+          return found(g, v.why);
+        }
+        if (!v.filesWouldTell) break;
+      }
+      if (changed) saveMembers(d.db, g.id, g.members, at);
+    }
+    return undefined;
+  }
+
+  /** The PR joins the group: its own delivery row, a member row, and the sibling turn to the sandbox now or on the finish edge. */
+  async function joinGroup(t: TriggerRow, g: PrGroup, me: SiblingSide, ctx: FireContext, at: number, facts: Partial<RunFacts>): Promise<TriggerResult> {
+    const pr = me.pr;
+    const primary = g.members[0].pr;
+    const member: GroupMember = { pr, fp: me.fp, ...(me.files ? { files: me.files } : {}), state: "queued", joinedAt: at };
+    const joined = addMember(d.db, g.id, member, at) ?? g;
+    const result: TriggerResult = { at, outcome: "started", box: g.box };
+    logDelivery(d.db, t.id, { at, outcome: "fired", detail: `joins the review of #${primary.number} in ${g.box}`, box: g.box, facts: { v: 1, ...facts, joined: primary.number } });
+    patchDeliveryFactsFor(d.db, t.id, g.box, primary.number, { siblings: joined.members.slice(1).map((m) => m.pr.number) });
+    d.audit?.(t.owner, "trigger.fire", { trigger: t.id, box: g.box, outcome: "joined" });
+    log(`[triggers] ${t.id} (${t.kind}) → #${pr.number} joined ${g.box} (reviewing #${primary.number})`);
+    await flushGroup(t, joined, at);
+    for (const f of afterFire) {
+      try {
+        f(t, ctx, result);
+      } catch (e) {
+        log(`[triggers] after-fire hook: ${(e as Error).message.slice(0, 200)}`);
+      }
+    }
+    return result;
+  }
+
+  /** Queued members go to the sandbox as one turn when nothing is running there. */
+  async function flushGroup(t: TriggerRow, g: PrGroup, at: number): Promise<boolean> {
+    const queued = g.members.filter((m) => m.state === "queued");
+    if (!queued.length || !d.sendTurn) return false;
+    if (g.members.some((m) => m.state === "reviewing")) return false; // mid-turn: the finish edge sends it
+    const reviewed = g.members.filter((m) => m.state === "done").map((m) => m.pr);
+    const text = siblingTurn(g.members[0].pr, queued.map((m) => m.pr), reviewed);
+    for (const m of queued) m.state = "reviewing";
+    saveMembers(d.db, g.id, g.members, at);
+    try {
+      const r = await d.sendTurn(t.owner, g.box, text);
+      if (r.ok) {
+        log(`[siblings] ${t.id}: ${queued.map((m) => `#${m.pr.number}`).join(", ")} sent to ${g.box} as its next turn`);
+        return true;
+      }
+      log(`[siblings] ${t.id}: ${g.box} did not take the turn (${r.question.slice(0, 160)}); it waits`);
+    } catch (e) {
+      log(`[siblings] ${t.id}: ${g.box} did not take the turn (${(e as Error).message.slice(0, 160)}); it waits`);
+    }
+    const fresh = groupOfBox(d.db, g.box);
+    if (fresh) {
+      for (const m of fresh.members) if (queued.some((q) => q.pr.number === m.pr.number) && m.state === "reviewing") m.state = "queued";
+      saveMembers(d.db, fresh.id, fresh.members, now());
+    }
+    return false;
+  }
+
+  /**
+   * Every finish edge of a sandbox (not only the one that made a new archive record): the members
+   * whose turn just ran get their delivery row stamped and their receipt; the window reopens; the
+   * members that joined mid-turn go out as the next turn. Answers whether the box must stay.
+   */
+  async function onTurnFinished(box: string, digest: RunDigest, archiveId?: number, opts: { quiet?: boolean; events?: TraceEvent[] } = {}): Promise<{ hold: boolean }> {
+    const g = groupOfBox(d.db, box);
+    if (!g) return { hold: false };
+    const t = getTriggerById(d.db, g.triggerId);
+    if (!t) {
+      closeGroup(d.db, g.id, now());
+      return { hold: false };
+    }
+    const at = now();
+    const ran = g.members.filter((m) => m.state === "reviewing");
+    const others = (n: number) => g.members.filter((m) => m.pr.number !== n && (m.state === "reviewing" || m.state === "done")).map((m) => `#${m.pr.number}`);
+    for (const m of ran) {
+      m.state = "done";
+      patchDeliveryFactsFor(d.db, t.id, box, m.pr.number, resultFacts(digest, opts.events ?? [], archiveId), opts.quiet === true);
+      if (t.prComment && d.postComment && !m.receiptUrl) {
+        const with_ = others(m.pr.number);
+        const body =
+          formatReceiptComment({
+            triggerName: t.name,
+            headline: digest.headline,
+            box,
+            state: digest.state,
+            agentLabel: digest.provenance?.agentLabel,
+            model: digest.provenance?.model,
+            files: digest.files.length,
+            questions: digest.questions.length,
+            ...(digest.verified ? { verified: digest.verified.pass } : {}),
+            ...(digest.usage ? { usage: digest.usage } : {}),
+            ...(digest.startedAt && digest.endedAt ? { durationMs: digest.endedAt - digest.startedAt } : {}),
+            ...(d.publicUrl ? { url: `${d.publicUrl.replace(/\/$/, "")}/dashboard/box/${encodeURIComponent(box)}` } : {}),
+          }) + (with_.length ? `\nReviewed together with ${with_.join(", ")} in the same sandbox.` : "");
+        try {
+          const url = await d.postComment(t.owner, g.repo, m.pr.number, body);
+          if (typeof url === "string" && url) {
+            m.receiptUrl = url;
+            patchDeliveryFactsFor(d.db, t.id, box, m.pr.number, { receiptUrl: url });
+          }
+        } catch (e) {
+          log(`[triggers] receipt comment on ${g.repo}#${m.pr.number} failed: ${(e as Error).message.slice(0, 200)}`);
+        }
+      }
+    }
+    saveMembers(d.db, g.id, g.members, at);
+    noteTurnFinished(d.db, g.id, digest.state, at);
+    const fresh = groupOfBox(d.db, box);
+    if (fresh) await flushGroup(t, fresh, at);
+    return { hold: true };
+  }
+
+  /** Is this box held by a sibling group (a turn queued or running, or the join window open)? The sweeps leave it alone. */
+  const holding = (box: string): boolean => holdingBox(d.db, box, now());
+
+  /** Groups whose window closed with nothing pending: closed; the caller destroys the boxes the automation's policy says to. */
+  function expiredGroups(): Array<{ box: string; triggerId: string; repo: string; destroy: boolean }> {
+    return expireGroups(d.db, now()).map((g) => {
+      const t = getTriggerById(d.db, g.triggerId);
+      return { box: g.box, triggerId: g.triggerId, repo: g.repo, destroy: shouldDestroyBox(t?.spec.destroy, g.lastState === "failed" ? "failed" : "done") };
+    });
+  }
+
+  /** Queued sibling turns whose sandbox is free now (a refused send, a restart) go out on the tick. */
+  async function drainGroups(): Promise<void> {
+    for (const g of listOpenGroups(d.db)) {
+      if (!g.members.some((m) => m.state === "queued") || g.members.some((m) => m.state === "reviewing")) continue;
+      const t = getTriggerById(d.db, g.triggerId);
+      if (!t) {
+        closeGroup(d.db, g.id, now());
+        continue;
+      }
+      await flushGroup(t, g, now()).catch((e) => log(`[siblings] ${g.box}: ${(e as Error).message.slice(0, 200)}`));
+    }
   }
 
   /** The quiet automation whose in-flight fire started `box`, if any (the finish edge asks before notifying). */
@@ -348,7 +587,7 @@ export function makeDispatcher(d: DispatcherDeps) {
   /** Register a hook that runs after every fire (immediate or deferred) with its context and result. */
   const onFire = (f: AfterFire) => void afterFire.push(f);
 
-  return { fire, admits, onFire, tick, onRunFinished, forget, start, activeCount, reconcile, quietTriggerOf };
+  return { fire, admits, onFire, tick, onRunFinished, onTurnFinished, holding, expiredGroups, forget, start, activeCount, reconcile, quietTriggerOf };
 }
 
 export type Dispatcher = ReturnType<typeof makeDispatcher>;

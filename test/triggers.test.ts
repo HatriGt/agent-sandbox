@@ -424,8 +424,8 @@ test("box policy: destroy only finished runs, per the automation's setting; norm
   const { row } = createTrigger(db, box, "u1", n.trigger);
   const d = makeDispatcher({ db, log: () => {}, startRun: async () => ({ ok: true, box: "b1" }) });
   assert.equal((await d.fire(row, { manual: true })).box, "b1");
-  assert.deepEqual(await d.onRunFinished("b1", digest({ box: "b1", state: "failed" }), undefined, 1), { destroy: true });
-  assert.deepEqual(await d.onRunFinished("stranger", digest({ box: "stranger" }), undefined, 2), { destroy: false }, "a box no automation started is never destroyed");
+  assert.deepEqual(await d.onRunFinished("b1", digest({ box: "b1", state: "failed" }), undefined, 1), { destroy: true, hold: false });
+  assert.deepEqual(await d.onRunFinished("stranger", digest({ box: "stranger" }), undefined, 2), { destroy: false, hold: false }, "a box no automation started is never destroyed");
 });
 
 test("PR-only: default branch and deletions refused; feature branches pass", () => {

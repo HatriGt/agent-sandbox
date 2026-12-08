@@ -20,6 +20,10 @@ export interface RunFacts {
   event?: string;
   /** A re-review round on a followed PR (src/pr-follow.ts), 1-based; unset on the first review. */
   round?: number;
+  /** Sibling PRs (src/pr-siblings.ts) reviewed in this delivery's sandbox alongside its subject. */
+  siblings?: number[];
+  /** This delivery joined the sandbox already reviewing that PR instead of starting its own. */
+  joined?: number;
   /* ── filled when the run finished ── */
   state?: RunDigest["state"];
   headline?: string;

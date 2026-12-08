@@ -1254,7 +1254,7 @@ const archiveFinishedRunInner = async (box: string, opts: { withFiles: boolean; 
   const archiveId = archiveRun(db, { box, owner: runOwner, digest, ...(diffText ? { diffText } : {}), ...(workflowId ? { workflowId } : {}) });
   // A trigger-started run finishing frees its slot, stamps the automation's last result, posts the
   // receipt comment and fires any chain. Only on a NEW record (null = this finish was already seen).
-  const fin = archiveId !== null ? await dispatcher.onRunFinished(box, digest, digest.provenance?.startedBy, archiveId, { quiet: opts.quiet === true, events }) : { destroy: false };
+  const fin = archiveId !== null ? await dispatcher.onRunFinished(box, digest, digest.provenance?.startedBy, archiveId, { quiet: opts.quiet === true, events }) : { destroy: false, hold: false };
   // Automations the agent proposed in its sign-off: created paused, pending the operator's approval.
   if (archiveId !== null) {
     try {
@@ -1276,13 +1276,17 @@ const archiveFinishedRunInner = async (box: string, opts: { withFiles: boolean; 
   // like the first within the hour (both stampless), and the reply of a /agent conversation's next
   // turn must still land. The engine answers each follow-up row once (finishFollowup's guard).
   await followups.onRunFinished(box, digest, snap.log ?? "", archiveId ?? undefined).catch((e) => console.error(`[followup] ${box}: ${(e as Error).message.slice(0, 200)}`));
+  // A sandbox reviewing sibling PRs (src/pr-groups.ts), on the finish edges the archive deduped too
+  // (onRunFinished covers the others): the members whose turn ran get their rows and receipts, a
+  // sibling that joined mid-turn goes out as the next turn, and the group holds the box through its window.
+  const grp = archiveId !== null ? { hold: fin.hold } : await dispatcher.onTurnFinished(box, digest, undefined, { quiet: opts.quiet === true, events }).catch((e) => (console.error(`[siblings] ${box}: ${(e as Error).message.slice(0, 200)}`), { hold: false }));
   // An attempt finishing may complete its group: score it now rather than at the next sweep tick.
   if (archiveId !== null) sweepAttempts(true);
   // The automation's box policy: destroy the finished box now instead of waiting out the global
   // sleep TTL. Last, so the archive, memory, chains and follow-ups above have read what they need.
   // A box the operator pinned (Keep) stays; a listing failure keeps it too (fail safe).
   // A /agent sandbox inside its listening window stays: the next comment on the PR is its next turn.
-  if (fin.destroy && opts.withFiles && !followups.listening(box)) {
+  if (fin.destroy && opts.withFiles && !followups.listening(box) && !grp.hold) {
     const kept = await listKept(hcfg(box)).catch(() => null);
     if (kept && !kept.has(box)) {
       await deps
@@ -5290,13 +5294,24 @@ const sleepReapTick = async (): Promise<void> => {
         console.error(`[followup] ${f.box}: could not destroy after the window closed: ${String((e as Error).message ?? e).slice(0, 200)}`);
       }
     }
+    // Sibling groups whose join window closed: the box goes the way the automation's policy says.
+    for (const g of dispatcher.expiredGroups()) {
+      if (!g.destroy) continue;
+      try {
+        await destroyThread(g.box);
+        console.error(`[siblings] ${g.box}: destroyed, the ${g.repo} sibling window closed`);
+      } catch (e) {
+        if (e instanceof KeptBoxError) continue;
+        console.error(`[siblings] ${g.box}: could not destroy after the window closed: ${String((e as Error).message ?? e).slice(0, 200)}`);
+      }
+    }
     const actions = reapVerdicts({
       rows: listThreads(db),
       startedBy: (id) => startedByOf(db, id),
       nowMs: now,
       sleepTtlSec,
       parkTtlSec: askParkEnabled() ? askParkTtlSec() : sleepTtlSec,
-      listening: (id) => followups.listening(id),
+      listening: (id) => followups.listening(id) || dispatcher.holding(id),
     });
     for (const a of actions) {
       if (a.action === "clock") upsertThread(db, { id: a.id, boxStatus: "stopped" }, now);
@@ -5532,6 +5547,22 @@ const dispatcher = makeDispatcher({
   postComment: async (owner, repo, number, body) => {
     const r = await ghAsOwner(owner, repo, { method: "POST", path: `/repos/${repo}/issues/${number}/comments`, body: { body: redactor.redact(body) } });
     return typeof r?.html_url === "string" ? r.html_url : undefined;
+  },
+  // A sibling PR (src/pr-siblings.ts) joining the sandbox that reviews the first copy: the same lane
+  // as a reply typed in the thread. A mid-turn or asking sandbox refuses; the turn waits in its
+  // group and the finish edge sends it.
+  sendTurn: async (_owner, box, text) => {
+    const snap = await watchHub.read(box).catch(() => undefined);
+    if (!snap || snap.boxStatus === "missing") return { ok: false, question: "the sandbox is gone" };
+    if (snap.runState === "running") return { ok: false, question: "the sandbox is mid-turn" };
+    if (snap.runState === "waiting") return { ok: false, question: "the sandbox is waiting on a question" };
+    await resumeQuietly(box, text);
+    return { ok: true };
+  },
+  // The files a PR changes, the last word on whether two PRs are the same change.
+  prFiles: async (owner, repo, number) => {
+    const r = await ghAsOwner(owner, repo, { path: `/repos/${repo}/pulls/${number}/files?per_page=100` });
+    return Array.isArray(r) ? r.map((f: { filename?: unknown }) => String(f.filename ?? "")).filter(Boolean) : [];
   },
 });
 // Repo activity (src/repo-watch.ts): polls GitHub as each automation's owner, conditional on the

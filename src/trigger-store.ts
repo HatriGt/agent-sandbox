@@ -378,6 +378,27 @@ export function markDeliveryReceipt(db: Db, triggerId: string, box: string, rece
   db.prepare(`UPDATE trigger_delivery_log SET facts_json = ? WHERE id = ?`).run(JSON.stringify(merged), row.id);
 }
 
+/**
+ * The delivery row of one pull request among those a sandbox reviews together (src/pr-groups.ts):
+ * the latest row for the box whose subject is that PR. A sibling group stamps each member's own
+ * row at its finish edge, where a single run stamps the box's latest row.
+ */
+function deliveryRowFor(db: Db, triggerId: string, box: string, number: number): { id: number; facts_json: string | null } | undefined {
+  return db
+    .prepare(`SELECT id, facts_json FROM trigger_delivery_log WHERE trigger_id = ? AND box = ? AND json_extract(facts_json, '$.subject.number') = ? ORDER BY id DESC LIMIT 1`)
+    .get(triggerId, box, number) as { id: number; facts_json: string | null } | undefined;
+}
+
+/** Merge facts into one member's delivery row (quiet is set when given). */
+export function patchDeliveryFactsFor(db: Db, triggerId: string, box: string, number: number, facts: Partial<RunFacts>, quiet?: boolean): boolean {
+  const row = deliveryRowFor(db, triggerId, box, number);
+  if (!row) return false;
+  const merged: RunFacts = { ...parse<RunFacts>(row.facts_json, { v: 1 }), ...facts, v: 1 };
+  if (quiet === undefined) db.prepare(`UPDATE trigger_delivery_log SET facts_json = ? WHERE id = ?`).run(JSON.stringify(merged), row.id);
+  else db.prepare(`UPDATE trigger_delivery_log SET quiet = ?, facts_json = ? WHERE id = ?`).run(quiet ? 1 : 0, JSON.stringify(merged), row.id);
+  return true;
+}
+
 export function quietCounts(db: Db, triggerId: string): QuietCounts {
   const r = db
     .prepare(`SELECT SUM(CASE WHEN quiet = 1 THEN 1 ELSE 0 END) AS checked, SUM(CASE WHEN quiet = 0 THEN 1 ELSE 0 END) AS reports FROM trigger_delivery_log WHERE trigger_id = ? AND outcome = 'fired'`)

@@ -1656,6 +1656,10 @@ export interface RunFacts {
   event?: string;
   /** Re-review round on a followed PR (1-based); unset on the first review. */
   round?: number;
+  /** Sibling PRs (the same change for other landscapes) reviewed in this delivery's sandbox alongside its subject. */
+  siblings?: number[];
+  /** This delivery joined the sandbox already reviewing that PR instead of starting its own. */
+  joined?: number;
   state?: "done" | "failed" | "waiting" | "running";
   headline?: string;
   archiveId?: number;

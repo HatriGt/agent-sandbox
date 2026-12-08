@@ -597,6 +597,26 @@ const MIGRATIONS: string[] = [
   -- up and the next /agent comment on the PR continues in it, as the next turn of the same thread.
   ALTER TABLE pr_followups ADD COLUMN listen_until INTEGER;
   `,
+  `
+  -- Sibling pull requests reviewed in one sandbox (src/pr-groups.ts): one row per automation x box;
+  -- the members and their states live in members_json; listen_until is the join window.
+  CREATE TABLE IF NOT EXISTS pr_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trigger_id TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    box TEXT NOT NULL,
+    members_json TEXT NOT NULL,
+    opened_at INTEGER NOT NULL,
+    last_at INTEGER NOT NULL,
+    listen_until INTEGER,
+    state TEXT NOT NULL DEFAULT 'open',
+    last_state TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS pr_groups_box ON pr_groups(box);
+  CREATE INDEX IF NOT EXISTS pr_groups_open ON pr_groups(trigger_id, repo, state);
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

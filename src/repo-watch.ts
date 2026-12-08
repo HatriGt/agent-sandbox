@@ -3,6 +3,7 @@ import type { Dispatcher } from "./trigger-dispatch.js";
 import type { TriggerSpec, WatchEvent } from "./triggers.js";
 import { claimDelivery, savePayload, watchTriggers, type TriggerRow } from "./trigger-store.js";
 import { clearRound, clearRoundBox, followDecision, followPr, followPreface, getFollowed, noteRoundStarted, openFollows, queueNote, roundGate, settleFollow, type FollowedPr, type FollowNote } from "./pr-follow.js";
+import { clusterSiblings, prShapeOf, type PrShape } from "./pr-siblings.js";
 
 /**
  * Repo activity without a webhook: the controller polls GitHub as the automation's owner and turns
@@ -539,9 +540,31 @@ export function makeRepoWatcher(d: WatchDeps) {
     }
 
     const fullRepo = repoInfo.full_name ?? repo;
-    for (const hit of hits) {
-      const payload = { ...hit.payload, repository, asb_event: hit.event };
+    const envelope = (hit: WatchHit) => ({ ...hit.payload, repository, asb_event: hit.event });
+    const isFollowed = (t: TriggerRow, hit: WatchHit) => !!t.spec.follow && hit.subject?.kind === "pr" && getFollowed(d.db, t.id, fullRepo, hit.subject.number)?.state === "open";
+    // PRs opened together that are the same change for other landscapes (src/pr-siblings.ts) are one
+    // review: the first fires with the others folded into its task, so one sandbox reads them all.
+    const siblingsOf = new Map<string, WatchHit[]>(); // `${t.id}\0${hit.key}` → the siblings folded into that primary
+    const folded = new Set<string>();
+    const openHits = hits.filter((h) => (h.event === "pr_opened" || h.event === "pr_ready") && h.subject?.kind === "pr");
+    if (openHits.length > 1) {
+      const files = async (pr: PrShape) => {
+        const r = await d.get(owner, repo, `/repos/${repo}/pulls/${pr.number}/files?per_page=100`);
+        return r.notModified ? [] : ((r.data as Array<{ filename?: string }>) ?? []).map((f) => String(f.filename ?? "")).filter(Boolean);
+      };
       for (const t of triggers) {
+        const mine = openHits.filter((h) => !isFollowed(t, h) && watchMatches(t.spec, h, login, defaultBranch).ok);
+        if (mine.length < 2) continue;
+        for (const cluster of await clusterSiblings(mine, (h) => prShapeOf(h.payload), files)) {
+          if (cluster.length < 2) continue;
+          siblingsOf.set(`${t.id}\0${cluster[0].key}`, cluster.slice(1));
+        }
+      }
+    }
+    for (const hit of hits) {
+      const payload = envelope(hit);
+      for (const t of triggers) {
+        if (folded.has(`${t.id}\0${hit.key}`)) continue;
         // A change on a PR this automation follows is a round (or the end of the follow), never a fresh fire.
         const followed = t.spec.follow && hit.subject?.kind === "pr" ? getFollowed(d.db, t.id, fullRepo, hit.subject.number) : undefined;
         if (followed && followed.state === "open") {
@@ -555,10 +578,18 @@ export function makeRepoWatcher(d: WatchDeps) {
         } catch {
           /* preview storage is best-effort */
         }
+        // Siblings ride with their primary: claimed here (a sibling whose claim fails was handled already), folded into the fire.
+        const siblings: Array<{ payload: unknown; subject: { kind: "pr"; number: number; repo: string } }> = [];
+        for (const sib of siblingsOf.get(`${t.id}\0${hit.key}`) ?? []) {
+          if (!claimDelivery(d.db, t.id, [`watch:${sib.key}`], now())) continue;
+          folded.add(`${t.id}\0${sib.key}`);
+          siblings.push({ payload: envelope(sib), subject: { kind: "pr", number: sib.subject!.number, repo: fullRepo } });
+        }
+        if (siblings.length) log(`[siblings] ${t.id} ${fullRepo}: #${hit.subject?.number} opened together with ${siblings.map((s) => `#${s.subject.number}`).join(", ")}; one review`);
         // The follow registration happens in the dispatcher's after-fire hook (below), so a review the
         // storm cap deferred registers its PR when it finally starts.
         await d.dispatcher
-          .fire(t, { payload, event: hit.event, match: { match: true, ...(hit.subject ? { subject: { ...hit.subject, repo: fullRepo } } : {}) } })
+          .fire(t, { payload, event: hit.event, match: { match: true, ...(hit.subject ? { subject: { ...hit.subject, repo: fullRepo } } : {}) }, ...(siblings.length ? { siblings } : {}) })
           .catch((e) => log(`[watch] ${t.id} ${hit.event}: ${(e as Error).message.slice(0, 200)}`));
       }
     }
@@ -578,10 +609,13 @@ export function makeRepoWatcher(d: WatchDeps) {
   d.dispatcher.onFire((t, ctx, r) => {
     const subj = ctx.match?.subject;
     if (r.outcome !== "started" || !r.box || !t.spec.follow || ctx.follow || !subj?.repo || subj.kind !== "pr" || !ctx.event?.startsWith("pr_")) return;
-    const pr = (ctx.payload as Record<string, unknown> | undefined)?.pull_request as { state?: string; head?: { sha?: string } } | undefined;
-    if (pr?.state !== "open") return;
-    followPr(d.db, { triggerId: t.id, repo: subj.repo, number: subj.number, headSha: String(pr.head?.sha ?? ""), box: r.box }, now());
-    log(`[follow] ${t.id} follows ${subj.repo}#${subj.number} until it merges`);
+    // Siblings folded into this review are followed from the same box.
+    for (const s of [{ payload: ctx.payload, subject: subj }, ...(ctx.siblings ?? [])]) {
+      const pr = (s.payload as Record<string, unknown> | undefined)?.pull_request as { state?: string; head?: { sha?: string } } | undefined;
+      if (pr?.state !== "open") continue;
+      followPr(d.db, { triggerId: t.id, repo: s.subject.repo!, number: s.subject.number, headSha: String(pr.head?.sha ?? ""), box: r.box }, now());
+      log(`[follow] ${t.id} follows ${s.subject.repo}#${s.subject.number} until it merges`);
+    }
   });
 
   /** Is a fire's box still running? (trigger_fires closes on finish, teardown and reconcile.) */
