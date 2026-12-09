@@ -80,6 +80,7 @@ import { sleepFor } from "./host-sleep.js";
 import { BLANK_OWNER, ownerTag } from "./warm-owners.js";
 import { ownerKey, sharedOwners, withOwner } from "./user-store.js";
 import { MOLI_BIN, MOLI_PROMPT_HINT, browserToolSetup, moliInstallSh } from "./browser.js";
+import { FIGURE_PROMPT_HINT, figureToolSetupSh } from "./figure-tool.js";
 import { orphanSandboxDirs, parseDfPk, parseDirListing, type DiskReading } from "./host-disk.js";
 import { PKG_STORE_MOUNT, STORE_BOX_PREFIX, isStoreBox, makePkgStore, specName, storable, storeKey, storedPathSh } from "./pkg-store.js";
 
@@ -1220,7 +1221,7 @@ export function agentEnvFlags(
   // The standing policy plus (when known) the goal-neutral repo-layout hint, so the agent knows
   // where each repo lives (/workspace/<name>). The TASK decides the goal. Passed as env, never argv.
   const driver = driverFor(agent);
-  const basePrompt = `${driver.systemPrompt} ${MOLI_PROMPT_HINT}`;
+  const basePrompt = `${driver.systemPrompt} ${MOLI_PROMPT_HINT} ${FIGURE_PROMPT_HINT}`;
   const sysPrompt = repos?.length
     ? `${basePrompt} ${reposPromptHint(repos)}`
     : basePrompt;
@@ -1491,7 +1492,8 @@ export function gitCredentialsScript(ownerTokens: Record<string, string>, fallba
 /** The agent's `browser` command (src/browser.ts). Best-effort: a run must not fail to start over it. */
 export async function installBrowserTool(cfg: Config, box: string): Promise<void> {
   const { sh, input } = browserToolSetup();
-  await exec(cfg, box, sh, { input }).catch((e) => console.error(`[browser] could not install the browser command in ${box}: ${String((e as Error)?.message ?? e).slice(0, 200)}`));
+  // `figure` rides along: it drives the same helper and needs the controller's address.
+  await exec(cfg, box, `${sh} && ${figureToolSetupSh(cfg.publicUrl)}`, { input }).catch((e) => console.error(`[browser] could not install the browser command in ${box}: ${String((e as Error)?.message ?? e).slice(0, 200)}`));
 }
 
 /** On-disk temp dir for everything that runs in a box (see agentEnvFlags: /tmp is a 256M tmpfs). */

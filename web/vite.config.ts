@@ -37,6 +37,9 @@ export default defineConfig({
     emptyOutDir: true,
     // Split the heavy, rarely-changing vendors so the app shell arrives first and stays cached.
     rollupOptions: {
+      // render.html: the bare fence page a sandbox's browser captures for a comment picture
+      // (web/src/render.tsx); the service worker precaches index.html's assets only.
+      input: { main: path.resolve(import.meta.dirname, "index.html"), render: path.resolve(import.meta.dirname, "render.html") },
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;

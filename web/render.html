@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en" data-motion="reduced">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>render</title>
+    <style>html, body { margin: 0; } body { background: var(--background); } .prose-agent { max-width: none; }</style>
+    <!-- No inline script here: the console CSP allows only the hashed lines of index.html; render.tsx sets the theme first thing. -->
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/render.tsx"></script>
+  </body>
+</html>

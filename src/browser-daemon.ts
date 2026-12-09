@@ -29,7 +29,7 @@ const clamp = (v, lo, hi, d) => { v = Math.round(+v); return Number.isFinite(v) 
 let moli = null, ws = null, seq = 0, loading = false, idle = null, vp = "";
 const pend = new Map();
 // The agent looks at the page at its own size, whatever width the person's pane happens to be.
-let agentVp = { w: 1280, h: 800 };
+let agentVp = { w: 1280, h: 800, dpr: 1 };
 // What the page logged or threw, and requests that failed, until the agent reads them.
 const logs = [];
 // The same, for the person: what went wrong on the page now showing. Not emptied by reading.
@@ -461,12 +461,13 @@ async function act(a) {
   }
   await ensure();
   const agent = a.agent === true;
-  if (agent && a.op === "size") agentVp = { w: clamp(a.w, 320, 1920, 1280), h: clamp(a.h, 240, 1600, 800) };
+  // The agent may ask for two device pixels per page pixel (a picture for a GitHub comment); the pane never does.
+  if (agent && a.op === "size") agentVp = { w: clamp(a.w, 320, 1920, 1280), h: clamp(a.h, 240, 1600, 800), dpr: clamp(a.dpr, 1, 3, 1) };
   const w = agent ? agentVp.w : clamp(a.w, 320, 1920, 1024), h = agent ? agentVp.h : clamp(a.h, 240, 2400, 720);
   // The pane asks for exactly the device pixels it will show (1.25 on a scaled display, under 1
   // when a desktop-width page is shown smaller): a picture drawn at another size is resampled by
   // the person's browser, which is what made text soft.
-  const dpr = agent ? 1 : Math.round(Math.min(3, Math.max(0.4, +a.dpr || 1)) * 100) / 100;
+  const dpr = agent ? agentVp.dpr || 1 : Math.round(Math.min(3, Math.max(0.4, +a.dpr || 1)) * 100) / 100;
   const key = w + "x" + h + "@" + dpr;
   if (key !== vp) {
     vpSpec = { w: w, h: h, dpr: dpr };
@@ -694,7 +695,7 @@ const HELP = [
   "  browser console               what the page logged, threw or failed to load since you last asked",
   "  browser back | forward | reload | url",
   "  browser reset                 forget cookies and stored data, then reload (a signed-out start)",
-  "  browser size <width> <height> the size you see the page at (default 1280 800; 390 844 is a phone)",
+  "  browser size <width> <height> [scale]  the size you see the page at (default 1280 800; 390 844 is a phone); scale 2 doubles the pixels of a shot",
   "",
   "Every command prints the page's title and address, and exits non-zero when it fails, so a list of",
   "commands in a script is an end to end test. The person may be watching the same page.",
@@ -728,7 +729,7 @@ async function cli(argv) {
   else if (verb === "wait") { if (!rest[0]) die("wait needs a selector or the visible words"); const last = rest[rest.length - 1], secs = rest.length > 1 && /^\d+(\.\d+)?$/.test(last) ? +last : 0; a = { op: "wait", q: (secs ? rest.slice(0, -1) : rest).join(" "), ms: secs ? secs * 1000 : 10000 }; }
   else if (verb === "scroll") a = { op: "scroll", dy: +(rest[0] || 600) || 600, x: 400, y: 300 };
   else if (verb === "eval") { if (!rest.length) die("eval needs some JavaScript"); a = { op: "eval", js: rest.join(" ") }; }
-  else if (verb === "size") { if (!(+rest[0] >= 320) || !(+rest[1] >= 240)) die("size needs a width (320 or more) and a height (240 or more)"); a = { op: "size", w: +rest[0], h: +rest[1] }; }
+  else if (verb === "size") { if (!(+rest[0] >= 320) || !(+rest[1] >= 240)) die("size needs a width (320 or more) and a height (240 or more)"); a = { op: "size", w: +rest[0], h: +rest[1], dpr: rest[2] ? +rest[2] : 1 }; }
   else if (verb === "quit") a = { op: "quit" };
   else die("unknown command " + JSON.stringify(verb) + ". Run: browser help");
   a.agent = true;

@@ -654,6 +654,34 @@ need the controller get a per-user API key from the Account page; `BOX_SELF_MCP=
 old behaviour on purpose. If a token was ever exposed this way, rotate `MCP_HTTP_TOKEN` and
 `DASHBOARD_TOKEN` in the host `.env` and restart.
 
+## A picture of a fence in a GitHub comment: `figure` (2026-12-09)
+
+GitHub cannot draw the console's fences (chart, graph, stats, flow, timeline, findings …), so a
+review that wants one posts a picture. `figure` (`src/figure-tool.ts`, installed beside `browser`
+on every turn as `/usr/local/bin/figure`) makes it inside the sandbox:
+
+- **The page.** `web/src/render.tsx` → `/dashboard/render.html`, a bare page that renders one
+  markdown document with the console's own Markdown and fence components, theme and column width
+  from the query, the page colour from `bg` (GitHub's white or `#0d1117`), the markdown in the URL
+  fragment (`#md=<base64url>`), which never reaches the server. Motion is off; `<html data-ready>`
+  says the fences have settled. It is public and carries no data of its own.
+- **The browser.** Moli, through the same helper as `browser`, on its own port (9336) so a capture
+  never navigates the page the Browser pane shares; `size <w> <h> 2` asks for two device pixels per
+  page pixel. Moli paints an SVG fill or stroke written as `var()` black and clips the graph
+  canvas's 0 x 0 edge layer, so the page writes every computed SVG colour back as a literal and
+  redraws the edges as a plain overlay before it says ready (`settleForMoli`); Chromium is
+  unchanged by that.
+- **Publishing.** `--publish` commits the light and dark PNGs through the git data API to the
+  repository's `asb/review-assets` branch (an orphan the first time, one commit per publish, the
+  working tree untouched) and prints a `<picture>` with a `prefers-color-scheme: dark` source,
+  pointing at `github.com/<repo>/blob/<commit>/<path>?raw=true`, which GitHub serves under the
+  reader's own session, so a private repository's picture stays private; the fence follows,
+  collapsed as "Figure source". A plain `raw.githubusercontent.com` link does not render for a
+  private repository.
+- **Who draws.** The `review-pr` owner skill (version 7) asks for at most two figures per review
+  and only for a measured number, a changed path or a reconstructed sequence; the system prompt
+  names the command for any run. One capture is about 1.3 s; the helper and Moli quit when done.
+
 ## A browser in every sandbox (2026-11-11)
 
 The dashboard's Browser pane and the agent share one headless browser, Moli (`/usr/local/bin/moli`,
