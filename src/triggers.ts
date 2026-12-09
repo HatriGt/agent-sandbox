@@ -955,10 +955,25 @@ export interface ReceiptFacts {
   usage?: { inputTokens: number; outputTokens: number };
   durationMs?: number;
   url?: string;
+  /**
+   * The run reviewed the pull request it was started for and opened none of its own: the receipt
+   * is one line under the review, not a table. Files changed, failed commands and tokens are the
+   * sandbox's story, told on the Runs page; on the PR they read as the PR's own numbers (a
+   * "Files changed 7" under a review of a 19-file PR, 2026-12-08) or as an alarm.
+   */
+  review?: boolean;
 }
 
 /** The PR/issue receipt comment. Only recorded facts; no cost unless the run carried one. */
 export function formatReceiptComment(r: ReceiptFacts): string {
+  if (r.review) {
+    const who = [r.agentLabel, r.model].filter(Boolean).join(" · ");
+    const head = [`**Agent Sandbox receipt** · reviewed by automation *${escapeValue(r.triggerName)}*`, ...(who ? [who] : []), ...(r.url ? [`[Open the run](${r.url})`] : [`machine \`${r.box}\``])].join(" · ");
+    const tail: string[] = [];
+    if (r.state !== "done") tail.push(`> ${r.state} · ${escapeValue(r.headline)}`);
+    if (r.questions) tail.push(`> ${r.questions === 1 ? "1 question" : `${r.questions} questions`} waiting on the dashboard`);
+    return [head, ...tail].join("\n");
+  }
   const rows: string[] = [
     `**Agent Sandbox receipt** — started by automation *${escapeValue(r.triggerName)}*`,
     ``,

@@ -207,8 +207,15 @@ const steps = (primary: PrShape) => [
   `For each of them, in this same sandbox:`,
   `1. \`git fetch origin <head branch>\` and read its change against its own base (\`git diff origin/<base branch>...FETCH_HEAD\`).`,
   `2. Compare that change with #${primary.number}'s. Say whether it is the same change. Name every difference (drift between the landscapes) and anything that only matters for its base branch: landscape-specific configuration, migrations, feature flags, versions.`,
-  `3. Post your review on that pull request too (\`gh pr review\` or \`gh pr comment\` on its number), linking your review of #${primary.number}. Each pull request gets its own verdict; a sibling is never approved on the strength of the first one.`,
-  `Do not repeat the full review for a sibling that is the same change: say so, link the first review, and list what differs.`,
+  `3. Post ONE review on that pull request (the body and any inline comments in a single \`gh api repos/<owner>/<repo>/pulls/<number>/reviews\` call, event COMMENT), in the sibling form below. Each pull request gets its own verdict; a sibling is never approved on the strength of the first one.`,
+  ``,
+  `The sibling form, whatever template a review skill prescribes for a first review (that template is for #${primary.number}; on a sibling it is noise):`,
+  `- the verdict line;`,
+  `- "Same change as #${primary.number}" with a link to that review, and the evidence in one sentence (identical diff, or the blob hashes);`,
+  `- drift: "none", or one bullet per difference;`,
+  `- what matters only for this base branch, one bullet each, with the code line when there is one;`,
+  `- its own verdict.`,
+  `No counts table, no "At a glance", no checks table, no repeat of findings already written on #${primary.number}: name them once ("Suggestion 1 on #${primary.number} applies here too") and link. Only the parts that drifted get a full review, under the drift list. Keep the whole sibling comment under 15 lines unless drift makes it longer.`,
 ];
 
 /** Folded into the first task: siblings that arrived together with the primary. */

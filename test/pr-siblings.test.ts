@@ -103,6 +103,11 @@ test("siblings: the payload reader and the words the sandbox gets", () => {
   assert.match(section, /## Sibling pull requests/);
   assert.match(section, /#319 "\[ENH\] Launch Manifest: Identifier filter.*`feature\/SPC-2480-prod` → `Production`/);
   assert.match(section, /Each pull request gets its own verdict/);
+  // The sibling form: one review, the short shape, no template tables (the 2026-12-08 reviews rendered
+  // the twelve-row checks table on the sibling too).
+  assert.match(section, /Post ONE review on that pull request/);
+  assert.match(section, /No counts table, no "At a glance", no checks table/);
+  assert.match(section, /"Same change as #318"/);
   const turn = siblingTurn(p318, [p319], [p318]);
   assert.match(turn, /^Another pull request by the same author looks like the same change as #318, which you reviewed earlier in this sandbox/);
   assert.match(turn, /You already reviewed #318 here/);
