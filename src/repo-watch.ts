@@ -543,9 +543,22 @@ export function makeRepoWatcher(d: WatchDeps) {
     const envelope = (hit: WatchHit) => ({ ...hit.payload, repository, asb_event: hit.event });
     const isFollowed = (t: TriggerRow, hit: WatchHit) => !!t.spec.follow && hit.subject?.kind === "pr" && getFollowed(d.db, t.id, fullRepo, hit.subject.number)?.state === "open";
     // PRs opened together that are the same change for other landscapes (src/pr-siblings.ts) are one
-    // review: the first fires with the others folded into its task, so one sandbox reads them all.
+    // review: the primary (the lowest landscape) fires with the others folded into its task, so one
+    // sandbox reads them all. GitHub lists newest first, so the primary may sit behind its siblings
+    // in `hits`: each automation walks the hits with every primary moved ahead of its cluster.
     const siblingsOf = new Map<string, WatchHit[]>(); // `${t.id}\0${hit.key}` → the siblings folded into that primary
     const folded = new Set<string>();
+    const hitsFor = (t: TriggerRow): WatchHit[] => {
+      const pos = new Map(hits.map((h, i) => [h.key, i]));
+      let moved = false;
+      for (const [k, sibs] of siblingsOf) {
+        if (!k.startsWith(`${t.id}\0`)) continue;
+        const primary = k.slice(t.id.length + 1);
+        const first = Math.min(pos.get(primary) ?? Infinity, ...sibs.map((h) => pos.get(h.key) ?? Infinity));
+        if (Number.isFinite(first)) (pos.set(primary, first - 0.5), (moved = true));
+      }
+      return moved ? [...hits].sort((a, b) => (pos.get(a.key) ?? 0) - (pos.get(b.key) ?? 0)) : hits;
+    };
     const openHits = hits.filter((h) => (h.event === "pr_opened" || h.event === "pr_ready") && h.subject?.kind === "pr");
     if (openHits.length > 1) {
       const files = async (pr: PrShape) => {
@@ -561,9 +574,9 @@ export function makeRepoWatcher(d: WatchDeps) {
         }
       }
     }
-    for (const hit of hits) {
-      const payload = envelope(hit);
-      for (const t of triggers) {
+    for (const t of triggers) {
+      for (const hit of hitsFor(t)) {
+        const payload = envelope(hit);
         if (folded.has(`${t.id}\0${hit.key}`)) continue;
         // A change on a PR this automation follows is a round (or the end of the follow), never a fresh fire.
         const followed = t.spec.follow && hit.subject?.kind === "pr" ? getFollowed(d.db, t.id, fullRepo, hit.subject.number) : undefined;

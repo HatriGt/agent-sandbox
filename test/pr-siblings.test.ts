@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { branchStem, clusterSiblings, fingerprint, fileOverlap, JOIN_WINDOW_MS, prShapeOf, siblingSection, siblingTurn, siblingVerdict, siblingVerdictWithFiles, ticketKeys, titleStem, type PrShape } from "../src/pr-siblings.ts";
+import { branchStem, clusterSiblings, fingerprint, fileOverlap, JOIN_WINDOW_MS, landscapeRank, orderSiblings, prShapeOf, siblingSection, siblingTurn, siblingVerdict, siblingVerdictWithFiles, ticketKeys, titleStem, UNKNOWN_LANDSCAPE, type PrShape } from "../src/pr-siblings.ts";
 
 const T0 = Date.UTC(2026, 11, 8, 9, 0);
 const pr = (number: number, title: string, o: Partial<PrShape> = {}): PrShape => ({
@@ -86,13 +86,31 @@ test("siblings: the files are read once per side, only when needed, and a failed
   assert.equal(bad.join, false);
 });
 
-test("siblings: four PRs opened together cluster into two pairs, in arrival order, the first of each the primary", async () => {
+test("siblings: four PRs opened together cluster into two pairs; the lowest landscape is each pair's primary, whatever the arrival order", async () => {
   const clusters = await clusterSiblings([p316, p318, p319, p317], (p) => p, async () => []);
   assert.deepEqual(clusters.map((c) => c.map((p) => p.number)), [[316, 317], [318, 319]]);
+  // GitHub lists newest first: the Production PR arrives ahead of its Pre-Production sibling. The
+  // 2026-12-08 reviews put the full review on Production for that reason; the lower landscape leads now.
+  const newestFirst = await clusterSiblings([p319, p317, p318, p316], (p) => p, async () => []);
+  assert.deepEqual(newestFirst.map((c) => c.map((p) => p.number)), [[318, 319], [316, 317]]);
   const single = await clusterSiblings([p316], (p) => p, async () => []);
   assert.deepEqual(single.map((c) => c.map((p) => p.number)), [[316]]);
   const noShape = await clusterSiblings([{ n: 1 }, { n: 2 }], () => undefined, async () => []);
   assert.equal(noShape.length, 2);
+});
+
+test("siblings: base branches rank in promotion order; the earliest-opened leads a tie; unknown bases keep arrival order", () => {
+  assert.deepEqual(["develop", "Development", "QA", "Quality", "uat", "Pre-Production", "release/preprod", "Production", "main", "master"].map(landscapeRank), [0, 0, 2, 2, 3, 4, 4, 5, 5, 5]);
+  assert.equal(landscapeRank("feature-x"), UNKNOWN_LANDSCAPE);
+  const dev = pr(10, "T | SPC-1 (Development)", { headRef: "f/dev", baseRef: "Development", createdAt: T0 + 30_000 });
+  const qa = pr(11, "T | SPC-1 (Quality)", { headRef: "f/qa", baseRef: "Quality", createdAt: T0 + 20_000 });
+  const prod = pr(12, "T | SPC-1 (Production)", { headRef: "f/prod", baseRef: "Production", createdAt: T0 });
+  assert.deepEqual(orderSiblings([prod, qa, dev], (p) => p).map((p) => p.number), [10, 11, 12]);
+  const a = pr(20, "T | SPC-1", { headRef: "f/a", baseRef: "topic-a", createdAt: T0 + 5_000 });
+  const b = pr(21, "T | SPC-1", { headRef: "f/b", baseRef: "topic-b", createdAt: T0 });
+  assert.deepEqual(orderSiblings([a, b], (p) => p).map((p) => p.number), [21, 20]);
+  const c = pr(22, "T | SPC-1", { headRef: "f/c", baseRef: "topic-c", createdAt: T0 });
+  assert.deepEqual(orderSiblings([c, b], (p) => p).map((p) => p.number), [22, 21]);
 });
 
 test("siblings: the payload reader and the words the sandbox gets", () => {
@@ -108,6 +126,8 @@ test("siblings: the payload reader and the words the sandbox gets", () => {
   assert.match(section, /Post ONE review on that pull request/);
   assert.match(section, /No counts table, no "At a glance", no checks table/);
   assert.match(section, /"Same change as #318"/);
+  // The evidence only a doubter reads is folded by default.
+  assert.match(section, /collapsed by default: `<details><summary>Evidence<\/summary>`/);
   const turn = siblingTurn(p318, [p319], [p318]);
   assert.match(turn, /^Another pull request by the same author looks like the same change as #318, which you reviewed earlier in this sandbox/);
   assert.match(turn, /You already reviewed #318 here/);

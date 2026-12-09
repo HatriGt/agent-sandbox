@@ -12,6 +12,13 @@
  * a ticket key found anywhere (title, head branch, body), the same title once landscape words and
  * bracketed tags are stripped, the same head-branch stem, or the same files changed. Two PRs
  * whose ticket keys are known and differ are never siblings, whatever else matches.
+ *
+ * The primary (the PR reviewed in full, the one the others point back to) is the lowest landscape
+ * by base branch: Development before Quality before Pre-Production before Production, the
+ * earliest-opened PR on a tie. GitHub lists newest first, so arrival order had put the full
+ * review on the Production PR every time (2026-12-08) while the branch that merges first got the
+ * pointer. A sibling that arrives after the primary's review began keeps that primary: the full
+ * review is already written.
  */
 
 export interface PrShape {
@@ -83,6 +90,37 @@ export function branchStem(ref: string): string {
     .join("-");
 }
 
+/** Landscapes in merge order, by the words a base branch is named with; an unknown base sorts last. */
+const LANDSCAPE_RANK: Array<[number, string[]]> = [
+  [0, ["dev", "develop", "development", "sandbox"]],
+  [1, ["test", "testing", "sit"]],
+  [2, ["qa", "quality"]],
+  [3, ["uat"]],
+  [4, ["stage", "staging", "preprod", "pre-prod", "pre-production", "preproduction"]],
+  [5, ["prod", "production", "live", "main", "master", "release"]],
+];
+export const UNKNOWN_LANDSCAPE = 9;
+
+/** Where a base branch sits in the promotion order (0 = the lowest landscape); `UNKNOWN_LANDSCAPE` when its name says nothing. */
+export function landscapeRank(baseRef: string): number {
+  const toks = baseRef.toLowerCase().split(/[^a-z-]+/).flatMap((t) => [t, ...t.split("-")]).filter(Boolean);
+  let best = UNKNOWN_LANDSCAPE;
+  for (const [rank, words] of LANDSCAPE_RANK) if (rank < best && words.some((w) => toks.includes(w))) best = rank;
+  return best;
+}
+
+/** A sibling cluster with its primary first: the lowest landscape, the earliest-opened on a tie, arrival order after that. */
+export function orderSiblings<T>(cluster: T[], prOf: (item: T) => PrShape | undefined): T[] {
+  return cluster
+    .map((item, i) => ({ item, i, pr: prOf(item) }))
+    .sort((a, b) => {
+      const ra = a.pr ? landscapeRank(a.pr.baseRef) : UNKNOWN_LANDSCAPE;
+      const rb = b.pr ? landscapeRank(b.pr.baseRef) : UNKNOWN_LANDSCAPE;
+      return ra - rb || (a.pr?.createdAt ?? 0) - (b.pr?.createdAt ?? 0) || a.i - b.i;
+    })
+    .map((x) => x.item);
+}
+
 export function fingerprint(pr: PrShape): PrFingerprint {
   return { keys: ticketKeys(pr.title, pr.headRef, pr.body), titleStem: titleStem(pr.title), branchStem: branchStem(pr.headRef) };
 }
@@ -148,8 +186,9 @@ export async function siblingVerdictWithFiles(a: SiblingSide, b: SiblingSide, si
 }
 
 /**
- * PRs that arrived together (one poll, one webhook burst) in sibling clusters, input order kept:
- * each cluster's first item is its primary. Singles come back as clusters of one.
+ * PRs that arrived together (one poll, one webhook burst) in sibling clusters, in input order; a
+ * cluster's members are ordered by `orderSiblings`, so its first item is its primary (the lowest
+ * landscape). Singles come back as clusters of one.
  */
 export async function clusterSiblings<T>(items: T[], prOf: (item: T) => PrShape | undefined, files: (pr: PrShape) => Promise<string[]>): Promise<T[][]> {
   const sides = items.map((item) => {
@@ -177,7 +216,7 @@ export async function clusterSiblings<T>(items: T[], prOf: (item: T) => PrShape 
     }
     if (!placed) clusters.push({ members: [i] });
   }
-  return clusters.map((c) => c.members.map((i) => items[i]));
+  return clusters.map((c) => orderSiblings(c.members.map((i) => items[i]), prOf));
 }
 
 /** The PR a GitHub pull_request payload describes, in the shape the matcher reads. */
@@ -211,10 +250,11 @@ const steps = (primary: PrShape) => [
   ``,
   `The sibling form, whatever template a review skill prescribes for a first review (that template is for #${primary.number}; on a sibling it is noise):`,
   `- the verdict line first: this pull request's own verdict (the 2026-12-09 proof wrote it a second time at the end; once is enough);`,
-  `- "Same change as #${primary.number}" with a link to that review, and the evidence in one sentence (identical diff, or the blob hashes);`,
+  `- "Same change as #${primary.number}" with a link to that review;`,
   `- drift: "none", or one bullet per difference;`,
-  `- what matters only for this base branch, one bullet each, with the code line when there is one.`,
-  `No counts table, no "At a glance", no checks table, no repeat of findings already written on #${primary.number}: name them once ("Suggestion 1 on #${primary.number} applies here too") and link. Only the parts that drifted get a full review, under the drift list. Keep the whole sibling comment under 15 lines unless drift makes it longer.`,
+  `- what matters only for this base branch, one bullet each, with the code line when there is one;`,
+  `- the evidence (identical diff, or the blob hashes, and anything else only a doubter needs) last, collapsed by default: \`<details><summary>Evidence</summary>\`, a blank line, the lines, \`</details>\`.`,
+  `No counts table, no "At a glance", no checks table, no repeat of findings already written on #${primary.number}: name them once ("Suggestion 1 on #${primary.number} applies here too") and link. Only the parts that drifted get a full review, under the drift list. Keep the open part of the sibling comment under 12 lines unless drift makes it longer.`,
 ];
 
 /** Folded into the first task: siblings that arrived together with the primary. */

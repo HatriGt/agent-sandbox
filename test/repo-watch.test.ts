@@ -120,6 +120,48 @@ test("watcher tick: conditional reads, one fire per change across ticks, 304 fir
   assert.deepEqual(etags, [undefined, '"0"', '"0"', '"1"']);
 });
 
+test("watcher tick: siblings listed newest first fire once, with the lowest landscape as the primary", async () => {
+  const db = openMemoryDb();
+  const box = makeSecretBox(crypto.randomBytes(32));
+  const v = normalizeTrigger({ name: "review", kind: "watch", repo: "o/r", taskTemplate: "Review #{{pr.number}}", spec: { watch: ["pr_opened"] } });
+  assert.ok(v.ok);
+  if (!v.ok) return;
+  createTrigger(db, box, "u1", v.trigger);
+  let now = T0;
+  let pulls: unknown[] = [];
+  const get: WatchGet = async (_o, _r, path) => {
+    if (path === "/repos/o/r") return { notModified: false, data: { full_name: "o/r", default_branch: "main" }, login: "me" };
+    if (path.includes("/files")) throw new Error("the ticket decides; files are never read");
+    return { notModified: false, data: pulls, login: "me" };
+  };
+  const fired: Array<{ n?: number; siblings: number[] }> = [];
+  const w = makeRepoWatcher({
+    db,
+    get,
+    redact: (s) => s,
+    now: () => now,
+    log: () => {},
+    dispatcher: {
+      fire: async (_t, ctx) => {
+        fired.push({ n: ctx.match?.subject?.number, siblings: (ctx.siblings ?? []).map((s) => s.subject.number) });
+        return { at: now, outcome: "started" as const, box: "b" };
+      },
+      admits: () => ({ ok: true as const }),
+      onFire: () => {},
+    },
+  });
+  await w.tick(); // baseline
+  now += 15_000;
+  const sib = (n: number, base: string, ago: number) => pr(n, { title: `Fix | SPC-7 (${base})`, user: { login: "dev" }, html_url: `https://github.com/o/r/pull/${n}`, head: { sha: `s${n}`, ref: `fix/SPC-7-${base.toLowerCase()}`, repo: { full_name: "o/r" } }, base: { ref: base, repo: { full_name: "o/r" } }, created_at: new Date(now - ago).toISOString() });
+  // GitHub's order: the Production PR, opened last, comes first.
+  pulls = [sib(9, "Production", 1000), sib(8, "Pre-Production", 3000)];
+  await w.tick();
+  assert.deepEqual(fired, [{ n: 8, siblings: [9] }]);
+  now += 15_000;
+  await w.tick();
+  assert.equal(fired.length, 1);
+});
+
 test("rate limit: headers parse; backoff honours Retry-After, reset, low quota; healthy quota never pauses", () => {
   const h = (o: Record<string, string>) => ({ get: (k: string) => o[k] ?? null });
   assert.deepEqual(rateInfoOf(h({ "x-ratelimit-remaining": "12", "x-ratelimit-reset": "1700000000", "retry-after": "30" })), { remaining: 12, resetAt: 1_700_000_000_000, retryAfterMs: 30_000 });

@@ -214,7 +214,7 @@ test("sibling groups: a different ticket, a different author, or a PR without an
   assert.equal((await h.d.fire(h.row, wh)).box, "box-2");
 });
 
-test("sibling groups: the watcher folds PRs opened in one poll into one fire, claims each, and follows all of them from that box", async () => {
+test("sibling groups: the watcher folds PRs opened in one poll into one fire led by the lowest landscape, claims each, and follows all of them from that box", async () => {
   const db = openMemoryDb();
   const box = makeSecretBox(crypto.randomBytes(32));
   const v = normalizeTrigger({ name: "review", kind: "watch", repo: "o/r", taskTemplate: "Review #{{pr.number}}", spec: { watch: ["pr_opened"], follow: { onPush: true, onComment: false, rounds: 2, resolve: false } } });
@@ -246,7 +246,8 @@ test("sibling groups: the watcher folds PRs opened in one poll into one fire, cl
   const mk = (n: number, title: string, base: string) => ({ ...ghPr(n, title, { base, created: now - 1000 }), head: { sha: `s${n}`, ref: `f/${n}`, repo: { full_name: "o/r" } }, base: { ref: base, repo: { full_name: "o/r" } } });
   pulls = [mk(319, T319, "Production"), mk(318, T318, "Pre-Production"), mk(317, T317, "Production"), mk(316, T316, "Pre-Production")];
   await w.tick();
-  assert.deepEqual(fires.map((f) => [f.match?.subject?.number, (f.siblings ?? []).map((s) => s.subject.number)]), [[319, [318]], [317, [316]]]);
+  // GitHub listed the Production PRs first; the Pre-Production PR of each pair is still the primary.
+  assert.deepEqual(fires.map((f) => [f.match?.subject?.number, (f.siblings ?? []).map((s) => s.subject.number)]), [[318, [319]], [316, [317]]]);
   // Each PR was claimed: the next poll fires nothing for them.
   now += 15_000;
   await w.tick();
