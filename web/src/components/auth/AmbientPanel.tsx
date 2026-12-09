@@ -64,7 +64,7 @@ export function AmbientPanel() {
         <div className="mt-10 flex flex-col gap-3">
           <ProofRow
             pill={
-              <span className="bg-card text-attention-text ring-attention/60 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-micro font-semibold ring-1 ring-inset">
+              <span className="bg-card text-attention-text ring-attention/60 inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-micro font-semibold whitespace-nowrap ring-1 ring-inset">
                 <Pause className="size-3" strokeWidth={2.5} />
                 action needed
               </span>
@@ -73,7 +73,7 @@ export function AmbientPanel() {
           />
           <ProofRow
             pill={
-              <span className="bg-live/10 text-live ring-live/20 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-micro font-semibold ring-1 ring-inset">
+              <span className="bg-live/10 text-live ring-live/20 inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-micro font-semibold whitespace-nowrap ring-1 ring-inset">
                 <CircleDot className={cn("size-3", !reduced && "breathe")} strokeWidth={2.5} />
                 working
               </span>
@@ -82,7 +82,7 @@ export function AmbientPanel() {
           />
           <ProofRow
             pill={
-              <span className="bg-ok/10 text-ok ring-ok/20 inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-micro font-semibold ring-1 ring-inset">
+              <span className="bg-ok/10 text-ok ring-ok/20 inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-micro font-semibold whitespace-nowrap ring-1 ring-inset">
                 <Check className="size-3" strokeWidth={2.5} />
                 done
               </span>
