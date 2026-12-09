@@ -28,9 +28,10 @@ export default function Landing() {
   const consoleHref = { pathname: !saas || signedIn ? "/dashboard" : config?.signup ? "/signup" : "/signin" };
   const beta = !!config?.beta;
   const trialDays = config?.trialDays ?? 0;
-  const primaryLabel = !ready ? "Open the console" : !saas || signedIn ? "Open the console" : config?.signup ? "Start for free" : "Sign in";
+  const byInvite = !!config?.inviteCode;
+  const primaryLabel = !ready ? "Open the console" : !saas || signedIn ? "Open the console" : config?.signup ? (byInvite ? "Join with an invite" : "Start for free") : "Sign in";
   const hostedLabel = saas && !signedIn && primaryLabel !== "Sign in" ? "Use the hosted beta" : primaryLabel;
-  const hostedNote = saas && !signedIn ? (beta ? "Hosted is free during the public beta. No card." : trialDays ? `Hosted: ${trialDays} days free. No card.` : "") : "";
+  const hostedNote = saas && !signedIn ? (beta ? `Hosted is free during the public beta. No card.${byInvite ? " Invite only for now." : ""}` : trialDays ? `Hosted: ${trialDays} days free. No card.` : "") : "";
   const [dark, setDark] = useLandingTheme();
 
   return (
@@ -232,7 +233,7 @@ export default function Landing() {
                   <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
                     {(saas || signedIn) && (
                       <Link to={consoleHref} className={cn(focusRing, secondaryBtn)}>
-                        {signedIn ? primaryLabel : saas && config?.signup ? "Sign up for hosted" : primaryLabel}
+                        {signedIn ? primaryLabel : saas && config?.signup ? (byInvite ? "Join with an invite" : "Sign up for hosted") : primaryLabel}
                         <ArrowRight className="size-3.5" aria-hidden />
                       </Link>
                     )}

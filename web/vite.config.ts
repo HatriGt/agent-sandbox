@@ -108,6 +108,7 @@ export default defineConfig({
         "/skills.json",
         "/sleep.json",
         "/users.json",
+        "/invites.json",
         "/harnesses.json",
         "/harnesses/export.json",
         "/harnesses/import.json",

@@ -456,7 +456,7 @@ skipped. See [`docs/hosts.md`](docs/hosts.md) and [`docs/instabox-host.md`](docs
 
 ```
 AUTH_MODE=saas          # accounts, sessions, ownership, per-user integrations
-SIGNUP=open             # public "Create an account"; omit for invite-only
+SIGNUP=open             # public "Create an account"; code = the form needs an invite code (Admin → Invite codes); omit for invite-only
 ADMIN_GITHUB_LOGINS=…   # who becomes admin when signing in with GitHub (optional)
 GITHUB_OAUTH_CLIENT_ID / GITHUB_OAUTH_CLIENT_SECRET   # optional "Continue with GitHub"
 ```

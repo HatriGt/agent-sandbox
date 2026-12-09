@@ -25,6 +25,8 @@ export interface UserRow {
   last_seen_at: string | null;
   plan: "trial" | "pro" | "free";
   trial_ends_at: string | null;
+  /** The invite code this account was created with (SIGNUP=code), else null. */
+  invited_with: string | null;
 }
 
 /* ───────────── plans: trial clock, upgrade, gating ───────────── */
@@ -79,25 +81,33 @@ const sha256 = (s: string) => crypto.createHash("sha256").update(s).digest("hex"
 
 /* ───────────── users ───────────── */
 
+/**
+ * The account a GitHub identity signs into, or undefined when signing in would create one. The
+ * callback asks this first so an invite-only controller can refuse before anything is written.
+ */
+export function findGithubUser(db: Db, u: { githubId: string; login: string; email?: string | null }): UserRow | undefined {
+  const byId = db.prepare(`SELECT * FROM users WHERE github_id = ?`).get(u.githubId) as UserRow | undefined;
+  if (byId) return byId;
+  // An admin-created invite account (no GitHub id, no password) may be the same person — but a
+  // GitHub login is chosen by whoever registers it, so a login match ALONE is squattable: anyone
+  // who grabs the name on GitHub would inherit the invited account's role and quota. Link only
+  // when the invite carries an email and the OAuth identity presents the same one; an invite
+  // without an email can only be claimed with its access token, never via OAuth.
+  const byLogin = db.prepare(`SELECT * FROM users WHERE github_id IS NULL AND lower(login) = lower(?)`).get(u.login) as UserRow | undefined;
+  const emailMatches = !!byLogin?.email && !!u.email && byLogin.email.toLowerCase() === u.email.toLowerCase();
+  return byLogin && !byLogin.password_hash && emailMatches ? byLogin : undefined;
+}
+
 export function upsertGithubUser(
   db: Db,
   u: { githubId: string; login: string; email?: string | null; avatarUrl?: string | null },
-  opts: { adminLogins?: string[] } = {}
+  opts: { adminLogins?: string[]; invitedWith?: string | null } = {}
 ): UserRow {
-  let existing = db.prepare(`SELECT * FROM users WHERE github_id = ?`).get(u.githubId) as UserRow | undefined;
+  let existing = findGithubUser(db, u);
   const now = nowIso();
-  if (!existing) {
-    // An admin-created invite account (no GitHub id, no password) may be the same person — but a
-    // GitHub login is chosen by whoever registers it, so a login match ALONE is squattable: anyone
-    // who grabs the name on GitHub would inherit the invited account's role and quota. Link only
-    // when the invite carries an email and the OAuth identity presents the same one; an invite
-    // without an email can only be claimed with its access token, never via OAuth.
-    const byLogin = db.prepare(`SELECT * FROM users WHERE github_id IS NULL AND lower(login) = lower(?)`).get(u.login) as UserRow | undefined;
-    const emailMatches = !!byLogin?.email && !!u.email && byLogin.email.toLowerCase() === u.email.toLowerCase();
-    if (byLogin && !byLogin.password_hash && emailMatches) {
-      db.prepare(`UPDATE users SET github_id = ? WHERE id = ?`).run(u.githubId, byLogin.id);
-      existing = { ...byLogin, github_id: u.githubId };
-    }
+  if (existing && !existing.github_id) {
+    db.prepare(`UPDATE users SET github_id = ? WHERE id = ?`).run(u.githubId, existing.id);
+    existing = { ...existing, github_id: u.githubId };
   }
   if (existing) {
     // A GitHub-side rename must not steal another row's login (unique identity in this table): on
@@ -111,7 +121,7 @@ export function upsertGithubUser(
   const role = (opts.adminLogins ?? []).map((l) => l.toLowerCase()).includes(u.login.toLowerCase()) ? "admin" : "user";
   let login = u.login;
   for (let n = 2; db.prepare(`SELECT 1 FROM users WHERE lower(login) = lower(?)`).get(login); n++) login = `${u.login}-${n}`;
-  db.prepare(`INSERT INTO users (id, github_id, login, email, avatar_url, role, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, u.githubId, login, u.email ?? null, u.avatarUrl ?? null, role, now, now);
+  db.prepare(`INSERT INTO users (id, github_id, login, email, avatar_url, role, invited_with, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, u.githubId, login, u.email ?? null, u.avatarUrl ?? null, role, opts.invitedWith ?? null, now, now);
   return db.prepare(`SELECT * FROM users WHERE id = ?`).get(id) as UserRow;
 }
 
@@ -148,7 +158,7 @@ export function validateSignup(u: { login?: unknown; name?: unknown; email?: unk
 }
 
 /** Self sign-up: username + password account. First account on an empty controller becomes admin. */
-export function createPasswordUser(db: Db, u: { login: string; name: string; email: string | null; password: string }, opts: { adminLogins?: string[]; firstIsAdmin?: boolean } = {}): UserRow {
+export function createPasswordUser(db: Db, u: { login: string; name: string; email: string | null; password: string }, opts: { adminLogins?: string[]; firstIsAdmin?: boolean; invitedWith?: string | null } = {}): UserRow {
   const clash = db.prepare(`SELECT id FROM users WHERE lower(login) = lower(?) OR (email IS NOT NULL AND ? IS NOT NULL AND lower(email) = lower(?))`).get(u.login, u.email, u.email);
   if (clash) throw new Error("That username or email is already taken.");
   const count = (db.prepare(`SELECT COUNT(*) AS n FROM users`).get() as { n: number }).n;
@@ -157,7 +167,7 @@ export function createPasswordUser(db: Db, u: { login: string; name: string; ema
   void opts.adminLogins;
   const role = opts.firstIsAdmin && count === 0 ? "admin" : "user";
   const id = `u_${rand(12)}`;
-  db.prepare(`INSERT INTO users (id, login, name, email, password_hash, role, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, u.login, u.name, u.email, hashPassword(u.password), role, nowIso(), nowIso());
+  db.prepare(`INSERT INTO users (id, login, name, email, password_hash, role, invited_with, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, u.login, u.name, u.email, hashPassword(u.password), role, opts.invitedWith ?? null, nowIso(), nowIso());
   return db.prepare(`SELECT * FROM users WHERE id = ?`).get(id) as UserRow;
 }
 
@@ -284,19 +294,20 @@ export function revokeApiKey(db: Db, userId: string, id: string, now = Date.now(
 
 /* ───────────── OAuth login state (single use, short-lived) ───────────── */
 
-export function newLoginState(db: Db, redirectTo: string | undefined, now = Date.now()): string {
+/** `inviteCode` rides along so a first GitHub sign-in under SIGNUP=code can spend it in the callback. */
+export function newLoginState(db: Db, redirectTo: string | undefined, now = Date.now(), inviteCode?: string): string {
   const state = rand(32);
   db.prepare(`DELETE FROM login_states WHERE expires_at < ?`).run(nowIso(now));
-  db.prepare(`INSERT INTO login_states (state, expires_at, redirect_to) VALUES (?, ?, ?)`).run(state, nowIso(now + LOGIN_STATE_TTL_MS), redirectTo ?? null);
+  db.prepare(`INSERT INTO login_states (state, expires_at, redirect_to, invite_code) VALUES (?, ?, ?, ?)`).run(state, nowIso(now + LOGIN_STATE_TTL_MS), redirectTo ?? null, inviteCode ?? null);
   return state;
 }
 
-export function consumeLoginState(db: Db, state: string | undefined, now = Date.now()): { ok: boolean; redirectTo?: string } {
+export function consumeLoginState(db: Db, state: string | undefined, now = Date.now()): { ok: boolean; redirectTo?: string; inviteCode?: string } {
   if (!state) return { ok: false };
-  const row = db.prepare(`SELECT expires_at, redirect_to FROM login_states WHERE state = ?`).get(state) as { expires_at: string; redirect_to: string | null } | undefined;
+  const row = db.prepare(`SELECT expires_at, redirect_to, invite_code FROM login_states WHERE state = ?`).get(state) as { expires_at: string; redirect_to: string | null; invite_code: string | null } | undefined;
   db.prepare(`DELETE FROM login_states WHERE state = ?`).run(state);
   if (!row || Date.parse(row.expires_at) <= now) return { ok: false };
-  return { ok: true, redirectTo: row.redirect_to ?? undefined };
+  return { ok: true, redirectTo: row.redirect_to ?? undefined, ...(row.invite_code ? { inviteCode: row.invite_code } : {}) };
 }
 
 /* ───────────── box ownership — the one lookup every route uses ───────────── */

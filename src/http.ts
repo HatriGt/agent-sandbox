@@ -32,8 +32,9 @@ import { auditFields, formatAudit, listAuditEvents, MUTATING, pruneAuditEvents }
 import { openDb } from "./db.js";
 import {
   API_KEY_PREFIX, clearSessionCookie, consumeLoginState, createApiKey, createSession, csrfOk, deleteSession, getUser, listApiKeys, newLoginState, parseCookies,
-  principalFromApiKey, principalFromSession, revokeApiKey, SESSION_COOKIE, sessionCookie, upsertGithubUser, mayAccess, type Principal,
+  principalFromApiKey, principalFromSession, revokeApiKey, SESSION_COOKIE, sessionCookie, upsertGithubUser, findGithubUser, mayAccess, type Principal,
 } from "./identity.js";
+import { checkInvite, consumeInvite, createInvite, inviteStatus, listInvites, normalizeInviteCode, revokeInvite, INVITE_DEFAULT_DAYS } from "./invites.js";
 import { githubAuthorizeUrl, githubExchangeCode, githubIdentity } from "./github-oauth.js";
 import { keyFromEnvOrFile, makeSecretBox } from "./secretbox.js";
 import { allBlobs, loadBlob, ownerKey, registerSharedOwners, registerUserStoreBackend, saveBlob, withOwner, OPERATOR_OWNER } from "./user-store.js";
@@ -1956,13 +1957,19 @@ export function clientError(e: unknown, maxLen = 2000): string {
 // Public: tells the SPA which front door to show.
 app.get("/auth/config.json", (_req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
-  res.json({ mode: cfg.authMode, providers: SAAS && cfg.githubOauthClientId && cfg.githubOauthClientSecret ? ["github"] : [], tokenLogin: true, password: SAAS, signup: SAAS && cfg.signup === "open", passwordMin: PASSWORD_MIN, trialDays: SAAS ? cfg.trialDays : 0, billingUrl: cfg.billingUrl ?? null, beta: cfg.beta });
+  // `signup` says whether the form exists at all; `inviteCode` says it (and a first GitHub sign-in) needs a code.
+  res.json({ mode: cfg.authMode, providers: SAAS && cfg.githubOauthClientId && cfg.githubOauthClientSecret ? ["github"] : [], tokenLogin: true, password: SAAS, signup: SAAS && cfg.signup !== "invite", inviteCode: SAAS && cfg.signup === "code", passwordMin: PASSWORD_MIN, trialDays: SAAS ? cfg.trialDays : 0, billingUrl: cfg.billingUrl ?? null, beta: cfg.beta });
 });
+/** A configured admin login is trusted by the operator's config: it never needs an invite. */
+const isConfiguredAdmin = (login: string) => cfg.adminLogins.some((l) => l.toLowerCase() === login.toLowerCase());
 if (GITHUB_LOGIN) {
   const redirectUri = `${cfg.publicUrl}/auth/github/callback`;
   app.get("/auth/github", (req: Request, res: Response) => {
     const to = typeof req.query.to === "string" && /^\/dashboard(\/|$)/.test(req.query.to) ? req.query.to : "/dashboard/";
-    res.redirect(githubAuthorizeUrl(cfg.githubOauthClientId!, redirectUri, newLoginState(db, to)));
+    // The invite code travels in the login state, never in the GitHub round trip; it is only
+    // spent in the callback, and only if the identity turns out to be new.
+    const invite = cfg.signup === "code" ? normalizeInviteCode(req.query.invite) ?? undefined : undefined;
+    res.redirect(githubAuthorizeUrl(cfg.githubOauthClientId!, redirectUri, newLoginState(db, to, Date.now(), invite)));
   });
   app.get("/auth/github/callback", async (req: Request, res: Response) => {
     const st = consumeLoginState(db, typeof req.query.state === "string" ? req.query.state : undefined);
@@ -1974,7 +1981,30 @@ if (GITHUB_LOGIN) {
     try {
       const token = await githubExchangeCode(cfg.githubOauthClientId!, cfg.githubOauthClientSecret!, code, redirectUri);
       const gh = await githubIdentity(token);
-      const user = upsertGithubUser(db, { githubId: gh.id, login: gh.login, email: gh.email, avatarUrl: gh.avatarUrl }, { adminLogins: cfg.adminLogins });
+      const identity = { githubId: gh.id, login: gh.login, email: gh.email, avatarUrl: gh.avatarUrl };
+      const known = !!findGithubUser(db, identity);
+      const needsDoor = !known && !isConfiguredAdmin(gh.login);
+      if (needsDoor && cfg.signup === "invite") {
+        res.status(403).type("text/plain").send("Sign-up is by invitation on this controller. Ask an admin for an access token, then sign in with it.");
+        return;
+      }
+      let user: ReturnType<typeof upsertGithubUser>;
+      if (needsDoor && cfg.signup === "code") {
+        // Spend the code and create the account in one transaction: no code is spent on a
+        // sign-in that fails, and no account is created on a code that was spent in between.
+        const chk = checkInvite(db, st.inviteCode);
+        if (!chk.ok) {
+          const back = new URLSearchParams({ github: chk.error, ...(st.redirectTo && st.redirectTo !== "/dashboard/" ? { to: st.redirectTo } : {}) });
+          res.redirect(`/signup?${back.toString()}`);
+          return;
+        }
+        user = db.transaction(() => {
+          if (!consumeInvite(db, chk.code)) throw new Error("That invite code has already been used.");
+          return upsertGithubUser(db, identity, { adminLogins: cfg.adminLogins, invitedWith: chk.code });
+        })();
+      } else {
+        user = upsertGithubUser(db, identity, { adminLogins: cfg.adminLogins });
+      }
       if (user.plan === "trial" && !user.trial_ends_at) {
         // First sign-in of a brand-new account: stamp the trial and seed the starter skills.
         startTrial(db, user.id, cfg.trialDays);
@@ -2001,7 +2031,7 @@ if (SAAS) {
       res.status(429).json({ error: "too many attempts — try again later" });
       return;
     }
-    if (cfg.signup !== "open") {
+    if (cfg.signup === "invite") {
       res.status(403).json({ error: "sign-up is by invitation on this controller — ask an admin for an access token" });
       return;
     }
@@ -2014,11 +2044,25 @@ if (SAAS) {
       res.status(400).json({ error: v.error });
       return;
     }
+    let invite: string | null = null;
+    if (cfg.signup === "code") {
+      const chk = checkInvite(db, (req.body as Record<string, unknown> | undefined)?.code);
+      if (!chk.ok) {
+        authThrottle.fail(client); // a wrong code is a guess like a wrong password
+        res.status(400).json({ error: chk.error });
+        return;
+      }
+      invite = chk.code;
+    }
     try {
       // Bootstrap rule: the very first account becomes admin ONLY when no admin is designated by
       // config — a self-hoster starting from nothing. With ADMIN_GITHUB_LOGINS set, nobody is promoted
       // by being first (open sign-up on a public instance must never hand out admin).
-      const u = createPasswordUser(db, v, { adminLogins: cfg.adminLogins, firstIsAdmin: cfg.adminLogins.length === 0 });
+      // The code is spent in the same transaction that creates the account.
+      const u = db.transaction(() => {
+        if (invite && !consumeInvite(db, invite)) throw new Error("That invite code has already been used.");
+        return createPasswordUser(db, v, { adminLogins: cfg.adminLogins, firstIsAdmin: cfg.adminLogins.length === 0, invitedWith: invite });
+      })();
       startTrial(db, u.id, cfg.trialDays);
       void seedStarterSkills(cfg, u.id); // best-effort: a seeding failure never fails signup
       startSession(req, res, u.id);
@@ -2130,7 +2174,47 @@ app.get("/users.json", (req: Request, res: Response) => {
     res.status(403).json({ error: "admins only" });
     return;
   }
-  res.json({ users: listUsers(db).map((u) => ({ id: u.id, login: u.login, name: u.name, email: u.email, role: u.role, maxBoxes: u.max_boxes, createdAt: u.created_at, lastSeenAt: u.last_seen_at, github: !!u.github_id, keys: u.keys, boxes: u.boxes, ...planOf(u) })) });
+  res.json({ users: listUsers(db).map((u) => ({ id: u.id, login: u.login, name: u.name, email: u.email, role: u.role, maxBoxes: u.max_boxes, createdAt: u.created_at, lastSeenAt: u.last_seen_at, github: !!u.github_id, keys: u.keys, boxes: u.boxes, invitedWith: u.invited_with ?? null, ...planOf(u) })) });
+});
+// Invite codes — admins only. Minted here, spent by /auth/signup or a first GitHub sign-in when
+// SIGNUP=code; listed with their status so an admin can see what is still open.
+const inviteView = (r: ReturnType<typeof listInvites>[number]) => ({ code: r.code, label: r.label, maxUses: r.max_uses, uses: r.uses, expiresAt: r.expires_at, createdBy: r.created_by, createdAt: r.created_at, revokedAt: r.revoked_at, status: inviteStatus(r) });
+app.get("/invites.json", (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  if (!isAdmin(principalOf(res))) {
+    res.status(403).json({ error: "admins only" });
+    return;
+  }
+  res.json({ mode: cfg.signup, invites: listInvites(db).map(inviteView) });
+});
+app.post("/invites.json", (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const p = principalOf(res);
+  if (!isAdmin(p)) {
+    res.status(403).json({ error: "admins only" });
+    return;
+  }
+  const { label, maxUses, expiresDays } = (req.body ?? {}) as { label?: unknown; maxUses?: unknown; expiresDays?: unknown };
+  const row = createInvite(db, {
+    label: typeof label === "string" ? label : null,
+    maxUses: typeof maxUses === "number" ? maxUses : 1,
+    expiresDays: expiresDays === null ? null : typeof expiresDays === "number" ? expiresDays : INVITE_DEFAULT_DAYS,
+    createdBy: p.kind === "user" ? p.login : "operator",
+  });
+  res.json({ invite: inviteView(row), link: `${cfg.publicUrl ?? ""}/signup?code=${row.code}` });
+});
+app.delete("/invites.json", (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  if (!isAdmin(principalOf(res))) {
+    res.status(403).json({ error: "admins only" });
+    return;
+  }
+  const code = normalizeInviteCode((req.body as Record<string, unknown> | undefined)?.code);
+  if (!code || !revokeInvite(db, code)) {
+    res.status(404).json({ error: "no such invite, or it was already withdrawn" });
+    return;
+  }
+  res.json({ ok: true });
 });
 app.post("/users.json", (req: Request, res: Response) => {
   if (!dashAuthed(req, res)) return;

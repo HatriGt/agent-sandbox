@@ -850,6 +850,17 @@ export interface SessionRow {
   ip: string | null;
   userAgent: string | null;
 }
+export interface InviteRow {
+  code: string;
+  label: string | null;
+  maxUses: number;
+  uses: number;
+  expiresAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  revokedAt: string | null;
+  status: "active" | "spent" | "expired" | "revoked";
+}
 export interface UserRow {
   id: string;
   login: string;
@@ -862,6 +873,8 @@ export interface UserRow {
   keys: number;
   boxes: number;
   name?: string | null;
+  /** The invite code the account was created with, when sign-up needed one. */
+  invitedWith?: string | null;
   plan: "trial" | "pro" | "free";
   trialEndsAt: string | null;
   daysLeft: number | null;
@@ -921,7 +934,10 @@ export interface AuthConfig {
   providers: string[];
   tokenLogin?: boolean;
   password?: boolean;
+  /** The sign-up form exists (open or code mode). */
   signup?: boolean;
+  /** The form, and a first GitHub sign-in, need an invite code (SIGNUP=code). */
+  inviteCode?: boolean;
   passwordMin?: number;
   trialDays?: number;
   billingUrl?: string | null;
@@ -1107,7 +1123,7 @@ export const api = {
   /** Does the controller accept this token? (Used by the token gate before storing it.) */
   /** Which front door: one operator token, or sign-in. Public. */
   authConfig: () => fetch(url("/auth/config.json")).then(parse<AuthConfig>),
-  signup: (u: { login: string; name: string; email: string; password: string }) => post<{ ok: true; id: string; login: string; role: string }>("/auth/signup", u),
+  signup: (u: { login: string; name: string; email: string; password: string; code?: string }) => post<{ ok: true; id: string; login: string; role: string }>("/auth/signup", u),
   login: (login: string, password: string) => post<{ ok: true; id: string; login: string; role: string }>("/auth/login", { login, password }),
   updateAccount: (p: { name?: string; email?: string | null; currentPassword?: string; newPassword?: string }) => post<{ ok: true }>("/account.json", p),
   /** Prove a bearer works, from the browser — the "Test connection" on the connect page. */
@@ -1122,6 +1138,11 @@ export const api = {
   setUserPlan: (id: string, plan: "trial" | "pro" | "free", days?: number) => post<{ ok: true }>("/users/plan.json", { id, plan, days }),
   deleteUser: (id: string) =>
     fetch(url("/users.json"), { method: "DELETE", headers: { ...authHeaders, "Content-Type": "application/json" }, body: JSON.stringify({ id }) }).then(parse<{ ok: true }>),
+  /** Invite codes (admin): minted here, spent by a sign-up when the controller runs SIGNUP=code. */
+  invites: () => fetch(url("/invites.json"), { headers: authHeaders }).then(parse<{ mode: "open" | "code" | "invite"; invites: InviteRow[] }>),
+  createInvite: (o: { label?: string; maxUses?: number; expiresDays?: number | null }) => post<{ invite: InviteRow; link: string }>("/invites.json", o),
+  revokeInvite: (code: string) =>
+    fetch(url("/invites.json"), { method: "DELETE", headers: { ...authHeaders, "Content-Type": "application/json" }, body: JSON.stringify({ code }) }).then(parse<{ ok: true }>),
   /** Who am I (401 when nobody). */
   me: async (): Promise<Me | null> => {
     const res = await fetch(url("/me.json"), { headers: authHeaders });

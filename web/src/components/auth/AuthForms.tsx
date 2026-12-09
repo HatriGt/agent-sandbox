@@ -1,6 +1,6 @@
 import * as React from "react";
-import { Link } from "react-router";
-import { ArrowRight, Check, Github, KeyRound, ShieldCheck } from "lucide-react";
+import { Link, useLocation } from "react-router";
+import { ArrowRight, Check, Github, KeyRound, ShieldCheck, Ticket } from "lucide-react";
 import { api, type AuthConfig } from "@/lib/api";
 import { setMe, setToken } from "@/lib/auth";
 import { Logo } from "@/components/ui/logo";
@@ -88,14 +88,55 @@ export function OrDivider() {
   );
 }
 
-export function GithubButton({ to }: { to: string }) {
+/** `invite` is the code a first sign-in will spend (SIGNUP=code); `disabled` holds the door until one is typed. */
+export function GithubButton({ to, invite, disabled }: { to: string; invite?: string; disabled?: boolean }) {
+  if (disabled) {
+    return (
+      <Button type="button" variant="outline" size="lg" disabled className="w-full justify-center">
+        <Github />
+        Continue with GitHub
+      </Button>
+    );
+  }
+  const q = new URLSearchParams({ to });
+  if (invite) q.set("invite", invite);
   return (
     <Button asChild variant="outline" size="lg" className="w-full justify-center">
-      <a href={`/auth/github?to=${encodeURIComponent(to)}`}>
+      <a href={`/auth/github?${q.toString()}`}>
         <Github />
         Continue with GitHub
       </a>
     </Button>
+  );
+}
+
+/** Whatever is typed → `XXXX-XXXX-XXXX` as it grows; the server accepts any spelling, this just keeps the field tidy. */
+export function formatInviteCode(raw: string): string {
+  const s = raw.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+  return [s.slice(0, 4), s.slice(4, 8), s.slice(8, 12)].filter(Boolean).join("-");
+}
+export const INVITE_CODE_RE = /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
+/** The invite code field: mono, self-formatting, with a note when a GitHub sign-up bounced back without one. */
+function InviteCodeField({ value, onChange, error }: { value: string; onChange: (v: string) => void; error: string | null }) {
+  return (
+    <Field label="Invite code" hint="from whoever invited you">
+      <div className={cn("border-input focus-within:border-live/50 focus-within:ring-live/25 bg-background flex items-center gap-2 rounded-md border px-3 focus-within:ring-[3px]", focusTransition)}>
+        <Ticket className="text-muted-foreground size-4 shrink-0" aria-hidden />
+        <input
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="characters"
+          value={value}
+          onChange={(e) => onChange(formatInviteCode(e.target.value))}
+          placeholder="XXXX-XXXX-XXXX"
+          aria-label="Invite code"
+          className="placeholder:text-faint h-10 min-w-0 flex-1 bg-transparent font-mono text-meta tracking-[0.08em] outline-none"
+        />
+      </div>
+      <ErrorNote error={error} />
+    </Field>
   );
 }
 
@@ -203,20 +244,21 @@ export function PasswordLogin({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function SignUpForm({ min, onDone }: { min: number; onDone: () => void }) {
+/** `code` (with `codeOk`) is the invite code the card collected above the form; `offset` shifts the rise so the two read as one sequence. */
+export function SignUpForm({ min, onDone, code, codeOk = true, offset = 0 }: { min: number; onDone: () => void; code?: string; codeOk?: boolean; offset?: number }) {
   const [f, setF] = React.useState({ name: "", login: "", email: "", password: "" });
   const [busy, setBusy] = React.useState(false);
   const [done, setDone] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
   const strength = f.password.length >= min + 6 ? 3 : f.password.length >= min ? 2 : f.password.length > 0 ? 1 : 0;
-  const ready = f.name.trim() && /^[A-Za-z0-9][A-Za-z0-9_-]{1,38}$/.test(f.login) && f.password.length >= min;
+  const ready = f.name.trim() && /^[A-Za-z0-9][A-Za-z0-9_-]{1,38}$/.test(f.login) && f.password.length >= min && codeOk;
   const submit = async () => {
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await api.signup({ login: f.login.trim(), name: f.name.trim(), email: f.email.trim(), password: f.password });
+      await api.signup({ login: f.login.trim(), name: f.name.trim(), email: f.email.trim(), password: f.password, ...(code !== undefined ? { code } : {}) });
       setMe(await api.me());
       setDone(true);
       await settle();
@@ -229,28 +271,28 @@ export function SignUpForm({ min, onDone }: { min: number; onDone: () => void })
   };
   return (
     <form
-      className="mt-6 flex flex-col gap-4"
+      className={cn("flex flex-col gap-4", offset ? "mt-4" : "mt-6")}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
-      <Rise index={0}>
+      <Rise index={offset}>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Your name">
-            <input autoFocus autoComplete="name" value={f.name} onChange={set("name")} placeholder="Neo Mak" className={inputCls} />
+            <input autoFocus={!offset} autoComplete="name" value={f.name} onChange={set("name")} placeholder="Neo Mak" className={inputCls} />
           </Field>
           <Field label="Username" hint="letters, digits, - _">
             <input autoComplete="username" value={f.login} onChange={set("login")} placeholder="neo" spellCheck={false} className={cn(inputCls, "font-mono")} />
           </Field>
         </div>
       </Rise>
-      <Rise index={1}>
+      <Rise index={offset + 1}>
         <Field label="Email" hint="optional · for sign-in and recovery">
           <input type="email" autoComplete="email" value={f.email} onChange={set("email")} placeholder="neo@example.com" className={inputCls} />
         </Field>
       </Rise>
-      <Rise index={2}>
+      <Rise index={offset + 2}>
         <Field label="Password" hint={`at least ${min} characters`}>
           <input type="password" autoComplete="new-password" value={f.password} onChange={set("password")} className={inputCls} />
           <span className="mt-1 flex gap-1" aria-hidden>
@@ -260,12 +302,12 @@ export function SignUpForm({ min, onDone }: { min: number; onDone: () => void })
           </span>
         </Field>
       </Rise>
-      <Rise index={3}>
+      <Rise index={offset + 3}>
         <SubmitRow error={error}>
           <SubmitButton busy={busy} done={done} disabled={busy || !ready} idle="Create account" pending="Creating…" settled="Account created" />
         </SubmitRow>
       </Rise>
-      <Rise index={4}>
+      <Rise index={offset + 4}>
         <p className="text-faint text-micro leading-relaxed">You get a private workspace on this controller: your machines, GitHub accounts and MCP servers are yours alone.</p>
       </Rise>
     </form>
@@ -361,7 +403,7 @@ export function SignInCard({ config, to, onDone }: { config: AuthConfig; to: str
         <h1 className="text-h2 font-semibold tracking-[-0.02em]">Sign in</h1>
         {config.signup && (
           <Link to={`/signup${to !== "/dashboard" ? `?to=${encodeURIComponent(to)}` : ""}`} className="text-muted-foreground hover:text-foreground text-meta whitespace-nowrap underline-offset-4 hover:underline">
-            Create an account
+            {config.inviteCode ? "Have an invite code?" : "Create an account"}
           </Link>
         )}
       </div>
@@ -391,8 +433,19 @@ export function SignInCard({ config, to, onDone }: { config: AuthConfig; to: str
   );
 }
 
-/** The multi-user sign-up page body. */
+/**
+ * The multi-user sign-up page body. Under SIGNUP=code the invite code is the first field and the
+ * same code rides on the GitHub button; `?code=` prefills it (the share link an admin copies) and
+ * `?github=<message>` is a first GitHub sign-in bounced back because its code did not open the door.
+ */
 export function SignUpCard({ config, to, onDone }: { config: AuthConfig; to: string; onDone: () => void }) {
+  const { search } = useLocation();
+  const params = React.useMemo(() => new URLSearchParams(search), [search]);
+  const needCode = !!config.inviteCode;
+  const [code, setCode] = React.useState(() => formatInviteCode(params.get("code") ?? ""));
+  const bounced = params.get("github");
+  const [githubError, setGithubError] = React.useState<string | null>(bounced);
+  const codeOk = !needCode || INVITE_CODE_RE.test(code);
   return (
     <AuthShell wide>
       <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
@@ -402,15 +455,29 @@ export function SignUpCard({ config, to, onDone }: { config: AuthConfig; to: str
         </Link>
       </div>
       <p className="text-muted-foreground mt-2 text-body leading-relaxed">
-        {config.beta ? "Free during the public beta — no card required. " : config.trialDays ? `${config.trialDays}-day free trial, no card required. ` : ""}Start tasks from the dashboard right away, or connect your IDE later from Account.
+        {config.beta ? "Free during the public beta — no card required. " : config.trialDays ? `${config.trialDays}-day free trial, no card required. ` : ""}
+        {needCode ? "Sign-up is by invite for now: enter the code you were given, then pick a password or continue with GitHub." : "Start tasks from the dashboard right away, or connect your IDE later from Account."}
       </p>
       {config.signup ? (
         <>
-          <SignUpForm min={config.passwordMin ?? 10} onDone={onDone} />
+          {needCode && (
+            <Rise index={0} className="mt-6">
+              <InviteCodeField
+                value={code}
+                error={githubError}
+                onChange={(v) => {
+                  setCode(v);
+                  setGithubError(null);
+                }}
+              />
+            </Rise>
+          )}
+          <SignUpForm min={config.passwordMin ?? 10} onDone={onDone} code={needCode ? code : undefined} codeOk={codeOk} offset={needCode ? 1 : 0} />
           {config.providers.includes("github") && (
             <>
               <OrDivider />
-              <GithubButton to={to} />
+              <GithubButton to={to} invite={needCode ? code : undefined} disabled={!codeOk} />
+              {needCode && !codeOk && <p className="text-faint mt-2 text-center text-micro">Enter your invite code first.</p>}
             </>
           )}
         </>

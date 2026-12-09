@@ -617,6 +617,22 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS pr_groups_box ON pr_groups(box);
   CREATE INDEX IF NOT EXISTS pr_groups_open ON pr_groups(trigger_id, repo, state);
   `,
+  `
+  -- Invite codes (src/invites.ts): SIGNUP=code makes every new account spend one. A user keeps the
+  -- code it came in with; a GitHub sign-in carries the code through the OAuth state.
+  CREATE TABLE IF NOT EXISTS invite_codes (
+    code TEXT PRIMARY KEY,
+    label TEXT,
+    max_uses INTEGER NOT NULL DEFAULT 1,
+    uses INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT,
+    created_by TEXT,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT
+  );
+  ALTER TABLE users ADD COLUMN invited_with TEXT;
+  ALTER TABLE login_states ADD COLUMN invite_code TEXT;
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

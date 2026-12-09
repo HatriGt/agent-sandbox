@@ -132,6 +132,7 @@ export function Users() {
               <span className="sm:hidden">{planTone(u).label} · </span>
               {u.boxes} {u.boxes === 1 ? "machine" : "machines"} · {u.keys} {u.keys === 1 ? "key" : "keys"}
               {u.github ? " · GitHub linked" : ""}
+              {u.invitedWith ? " · by invite" : ""}
             </span>
           </span>
         </span>

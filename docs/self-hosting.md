@@ -22,7 +22,7 @@ Add to `.env` and restart:
 
 ```
 AUTH_MODE=saas
-SIGNUP=open                           # public "Create an account" form; omit for invite-only
+SIGNUP=open                           # public "Create an account" form; code = form + invite code; omit for invite-only
 ADMIN_GITHUB_LOGINS=<your-login>      # optional: who becomes admin when signing in with GitHub
 ```
 
@@ -34,6 +34,13 @@ once admins are configured, nobody is promoted by being first — set `ADMIN_GIT
 opening sign-up on a public instance. A new account lands on **Connect your IDE**:
 an API key is minted, dropped into ready-to-paste configs for Claude Code / Cursor / VS Code /
 Windsurf, and a *Test connection* button proves it works before they leave the page.
+
+**Invite codes** (`SIGNUP=code`): the sign-up form is public but asks for an invite code, and a first
+**Continue with GitHub** needs one too (an existing account signs in as usual; a login named in
+`ADMIN_GITHUB_LOGINS` never needs a code). Admins mint codes under **Admin → Invite codes**: one use
+for a person or several for a team, 30 days, withdrawable; each comes with a `/signup?code=…` link
+that prefills the field. The code is spent in the same transaction that creates the account, so a
+failed sign-up never burns one, and the account keeps the code it came in with.
 
 **Invite-only** (`SIGNUP` unset): sign in with `MCP_HTTP_TOKEN` (you are the **operator**), go to
 **Account → Manage users → Add user**, and hand over the access token shown once. They paste it at the
