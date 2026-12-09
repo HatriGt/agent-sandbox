@@ -62,8 +62,10 @@ function capture(md, o) {
       const file = path.join(o.out, o.name + "-" + scheme + ".png");
       browser(["goto", renderUrl(RENDER_URL, md, scheme, o.width)]);
       browser(["wait", "html[data-ready]", "45"]);
-      // The viewport becomes the content's height, so the picture ends where the fence ends.
-      const h = Math.ceil(Number(browser(["eval", "document.documentElement.scrollHeight"]).trim())) || 900;
+      // The viewport becomes the column's height, so the picture ends where the fence ends. The
+      // column is measured, not the document: a document's scroll height never drops below the
+      // viewport, so a short figure came out 900 px tall with the page's blank under the card.
+      const h = Math.ceil(Number(browser(["eval", "document.getElementById('figure').getBoundingClientRect().height"]).trim())) || 900;
       browser(["size", String(o.width), String(Math.max(240, Math.min(h, 8000))), String(o.scale)]);
       browser(["shot", file]);
       files[scheme] = file;

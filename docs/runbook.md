@@ -667,8 +667,9 @@ on every turn as `/usr/local/bin/figure`) makes it inside the sandbox:
   says the fences have settled. It is public and carries no data of its own.
 - **The browser.** Moli, through the same helper as `browser`, on its own port (9336) so a capture
   never navigates the page the Browser pane shares; `size <w> <h> 2` asks for two device pixels per
-  page pixel, and after the page is ready the viewport is resized to the content's height so the
-  picture ends where the fence ends. What Moli does differently from Chromium, and what the page
+  page pixel, and after the page is ready the viewport is resized to the column's own height (the
+  `#figure` box, never the document's scroll height, which never drops below the viewport) so
+  the picture ends where the fence ends. What Moli does differently from Chromium, and what the page
   does about it (`settleForMoli`, `GraphFigure`): an SVG fill or stroke written as `var()` paints
   black and an `oklch()` one is not drawn at all, so every computed SVG colour is written back as
   `rgb()` (`web/src/lib/css-color.ts`); an SVG without a `viewBox`, or a stroke width with a unit,
