@@ -388,6 +388,17 @@ export interface QuietCounts {
   reports: number;
 }
 
+/**
+ * When the delivery that started `box` fired (ms since the epoch), or undefined with no such row.
+ * The receipt measures a run from here when the digest has no clock of its own: a run that never
+ * posted a plan has no startedAt/endedAt (src/digest.ts), and the fire is the moment the operator saw
+ * the automation begin.
+ */
+export function deliveryFiredAt(db: Db, triggerId: string, box: string): number | undefined {
+  const row = db.prepare(`SELECT at FROM trigger_delivery_log WHERE trigger_id = ? AND box = ? ORDER BY id DESC LIMIT 1`).get(triggerId, box) as { at: number } | undefined;
+  return row?.at;
+}
+
 /** Stamp the fired delivery for `box` with how its run finished: quiet (nothing to show) or a report, plus the result facts. */
 export function markDeliveryFinished(db: Db, triggerId: string, box: string, quiet: boolean, facts?: Partial<RunFacts>): void {
   const row = db.prepare(`SELECT id, facts_json FROM trigger_delivery_log WHERE trigger_id = ? AND box = ? ORDER BY id DESC LIMIT 1`).get(triggerId, box) as { id: number; facts_json: string | null } | undefined;

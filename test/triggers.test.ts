@@ -239,6 +239,8 @@ test("dispatcher: fires through startRun with trigger provenance; overlapping ev
   assert.equal(figures[0].box, "box-1");
   assert.equal(figures[0].repo, "o/r");
   assert.match(figures[0].fence, /^```receipt\nautomation: /);
+  // The run posted no plan, so the digest has no clock: the duration is measured from the fire.
+  assert.match(figures[0].fence, /\nduration: \d+ s\n/);
   assert.match(comments[0].body, /^<picture>card<\/picture>\n\n\*\*Agent Sandbox receipt\*\*/);
   assert.equal(d.activeCount(row.id), 1);
 });

@@ -18,7 +18,7 @@ import {
   type GithubMatch,
 } from "./triggers.js";
 import {
-  advanceNextFire, chainsAfter, countDeferred, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, logDelivery, markDeliveryFinished, markDeliveryReceipt, markFinished, markFired, markSkipped, patchDeliveryFactsFor, takeDeferred,
+  advanceNextFire, chainsAfter, countDeferred, deliveryFiredAt, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, logDelivery, markDeliveryFinished, markDeliveryReceipt, markFinished, markFired, markSkipped, patchDeliveryFactsFor, takeDeferred,
   type TriggerResult, type TriggerRow,
 } from "./trigger-store.js";
 import { addMember, closeGroup, closeGroupsOfBox, createGroup, expireGroups, groupOfBox, holdingBox, listOpenGroups, openGroups, saveMembers, noteTurnFinished, type GroupMember, type PrGroup } from "./pr-groups.js";
@@ -372,6 +372,16 @@ export function makeDispatcher(d: DispatcherDeps) {
    * fires any chain that follows this trigger. Answers whether the automation's box policy wants the
    * box destroyed now; the caller does it after its own finish work (follow-ups) is through.
    */
+  /**
+   * How long the run took, for the receipt: the digest's own clock when the run posted a plan,
+   * else from the moment this delivery fired to now (the box is still up, so "now" is the finish).
+   */
+  function durationOf(digest: RunDigest, triggerId: string, box: string): { durationMs?: number } {
+    if (digest.startedAt && digest.endedAt && digest.endedAt > digest.startedAt) return { durationMs: digest.endedAt - digest.startedAt };
+    const fired = deliveryFiredAt(d.db, triggerId, box);
+    return fired !== undefined && Date.now() >= fired ? { durationMs: Math.max(1, Date.now() - fired) } : {};
+  }
+
   async function onRunFinished(box: string, digest: RunDigest, startedBy: StartedBy | undefined, archiveId?: number, opts: { quiet?: boolean; events?: TraceEvent[] } = {}): Promise<{ destroy: boolean; hold: boolean }> {
     const group = groupOfBox(d.db, box);
     const id = triggerOfBox(box) ?? group?.triggerId ?? (startedBy?.kind === "trigger" ? startedBy.triggerId : undefined);
@@ -399,7 +409,7 @@ export function makeDispatcher(d: DispatcherDeps) {
         questions: digest.questions.length,
         ...(digest.verified ? { verified: digest.verified.pass } : {}),
         ...(digest.usage ? { usage: digest.usage } : {}),
-        ...(digest.startedAt && digest.endedAt ? { durationMs: digest.endedAt - digest.startedAt } : {}),
+        ...durationOf(digest, id, box),
         ...(d.publicUrl ? { url: `${d.publicUrl.replace(/\/$/, "")}/dashboard/box/${encodeURIComponent(box)}` } : {}),
       };
       const body = formatReceiptComment(facts, await receiptPicture(t.owner, box, receiptRepo, facts));
@@ -563,7 +573,7 @@ export function makeDispatcher(d: DispatcherDeps) {
             questions: digest.questions.length,
             ...(digest.verified ? { verified: digest.verified.pass } : {}),
             ...(digest.usage ? { usage: digest.usage } : {}),
-            ...(digest.startedAt && digest.endedAt ? { durationMs: digest.endedAt - digest.startedAt } : {}),
+            ...durationOf(digest, t.id, box),
             ...(d.publicUrl ? { url: `${d.publicUrl.replace(/\/$/, "")}/dashboard/box/${encodeURIComponent(box)}` } : {}),
             ...(with_.length ? { with: with_ } : {}),
           };
