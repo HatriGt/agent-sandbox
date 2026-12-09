@@ -244,7 +244,7 @@ const line = (pr: PrShape) => `- #${pr.number} "${pr.title.replace(/\s+/g, " ").
 
 const steps = (primary: PrShape) => [
   `For each of them, in this same sandbox:`,
-  `1. \`git fetch origin <head branch>\` and read its change against its own base (\`git diff origin/<base branch>...FETCH_HEAD\`).`,
+  `1. \`git fetch --unshallow origin 2>/dev/null; git fetch origin <head branch>\` and read its change against its own base (\`git diff origin/<base branch>...FETCH_HEAD\`). The clone starts shallow (depth 1), so without the unshallow a head looks like a parentless root commit and \`git merge-base\` finds nothing; never report history from a shallow clone.`,
   `2. Compare that change with #${primary.number}'s. Say whether it is the same change. Name every difference (drift between the landscapes) and anything that only matters for its base branch: landscape-specific configuration, migrations, feature flags, versions.`,
   `3. Post ONE review on that pull request (the body and any inline comments in a single \`gh api repos/<owner>/<repo>/pulls/<number>/reviews\` call, event COMMENT), in the sibling form below. Each pull request gets its own verdict; a sibling is never approved on the strength of the first one.`,
   ``,
@@ -253,7 +253,7 @@ const steps = (primary: PrShape) => [
   `- "Same change as #${primary.number}" with a link to that review;`,
   `- drift: "none", or one bullet per difference;`,
   `- what matters only for this base branch, one bullet each, with the code line when there is one;`,
-  `- the evidence (identical diff, or the blob hashes, and anything else only a doubter needs) last, collapsed by default: \`<details><summary>Evidence</summary>\`, a blank line, the lines, \`</details>\`.`,
+  `- the evidence (identical diff, or the blob hashes) last, as one or two open lines; nothing in the comment is collapsed, no disclosure block anywhere.`,
   `No counts table, no "At a glance", no checks table, no repeat of findings already written on #${primary.number}: name them once ("Suggestion 1 on #${primary.number} applies here too") and link. Only the parts that drifted get a full review, under the drift list. Keep the open part of the sibling comment under 12 lines unless drift makes it longer.`,
 ];
 

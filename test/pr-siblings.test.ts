@@ -126,8 +126,10 @@ test("siblings: the payload reader and the words the sandbox gets", () => {
   assert.match(section, /Post ONE review on that pull request/);
   assert.match(section, /No counts table, no "At a glance", no checks table/);
   assert.match(section, /"Same change as #318"/);
-  // The evidence only a doubter reads is folded by default.
-  assert.match(section, /collapsed by default: `<details><summary>Evidence<\/summary>`/);
+  // The evidence is open (2026-12-09: the user wants nothing collapsed), and history is judged after an unshallow.
+  assert.match(section, /as one or two open lines; nothing in the comment is collapsed/);
+  assert.doesNotMatch(section, /<details>/);
+  assert.match(section, /git fetch --unshallow origin/);
   const turn = siblingTurn(p318, [p319], [p318]);
   assert.match(turn, /^Another pull request by the same author looks like the same change as #318, which you reviewed earlier in this sandbox/);
   assert.match(turn, /You already reviewed #318 here/);
