@@ -35,7 +35,8 @@ const HELP = [
   "  figure <name> [--file fence.md] [--publish] [--repo owner/name] [--width 776] [--scale 2]",
   "                [--light | --dark] [--out dir]",
   "",
-  "Reads the markdown from --file or stdin: usually one fence, optionally a line of text above it.",
+  "Reads the markdown from --file or stdin: one fenced block (\`\`\`graph … \`\`\`), optionally a line of",
+  "text above it. Lines without a fence are refused: the page would draw them as a paragraph.",
   "Writes <out>/<name>-light.png and <name>-dark.png (out defaults to $TMPDIR/figures). With",
   "--publish the pair is committed to the repository's " + "@@BRANCH@@" + " branch (the repository of the",
   "current directory, or --repo) and the markup is printed: a <picture> that follows the reader's",
@@ -44,6 +45,12 @@ const HELP = [
 ].join("\n");
 
 function b64url(s) { return Buffer.from(s, "utf8").toString("base64url"); }
+// The kind of the first fence in the markdown, or null. On clearingtemp#11 (2026-12-09) a graph was
+// given as bare lines and the picture was a paragraph of arrows; a fence is the whole point here.
+function fenceKind(md) {
+  const m = /(?:^|\n)[ \t]*(?:\`\`\`|~~~)[ \t]*([a-zA-Z][\w-]*)?/.exec(md);
+  return m ? (m[1] || "") : null;
+}
 function renderUrl(base, md, scheme, width) {
   const t = THEMES[scheme];
   return base + "?theme=" + t.theme + "&w=" + width + "&bg=" + encodeURIComponent(t.bg) + "#md=" + b64url(md);
@@ -142,6 +149,9 @@ function main(argv) {
   if (!/^https?:\/\//.test(RENDER_URL)) throw new Error("this sandbox has no address for the console's render page (PUBLIC_URL is not set); write the fence in text instead");
   const md = o.file ? fs.readFileSync(o.file, "utf8") : fs.readFileSync(0, "utf8");
   if (!md.trim()) throw new Error("nothing to draw: give a fence on stdin or with --file");
+  const kind = fenceKind(md);
+  if (kind === null) throw new Error("nothing to draw: the markdown has no fenced block, so the page would show it as plain text. Wrap the lines in \`\`\`graph … \`\`\` (or chart, stats, flow, timeline, findings …) and run again");
+  if (kind === "") throw new Error("nothing to draw: the fence names no kind (\`\`\` alone is a code block). Open it as \`\`\`graph, \`\`\`chart, \`\`\`stats, \`\`\`flow, \`\`\`timeline …");
   const files = capture(md, o);
   for (const s of Object.keys(files)) process.stderr.write("figure: " + files[s] + "\n");
   if (!o.publish) { process.stdout.write(Object.values(files).join("\n") + "\n"); return 0; }
@@ -157,7 +167,7 @@ if (require.main === module) {
   try { process.exit(main(process.argv.slice(2))); }
   catch (e) { process.stderr.write("figure: " + String((e && e.message) || e) + "\n"); process.exit(1); }
 } else {
-  module.exports = { renderUrl, markup, parse, b64url, blobUrl, THEMES };
+  module.exports = { renderUrl, markup, parse, b64url, blobUrl, fenceKind, THEMES };
 }
 `;
 

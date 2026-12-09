@@ -688,6 +688,10 @@ on every turn as `/usr/local/bin/figure`) makes it inside the sandbox:
   reader's own session, so a private repository's picture stays private; the fence follows,
   collapsed as "Figure source". A plain `raw.githubusercontent.com` link does not render for a
   private repository.
+- **What it refuses.** Markdown without a fence that names its kind: the page would draw bare
+  lines as a paragraph, and on clearingtemp#11 (2026-12-09) it did, a picture of arrows in
+  prose. `figure` now exits 1 before any capture and names the fences to use; a fence of
+  short content captures at its own height (the column is measured, never the document).
 - **Who draws.** The `review-pr` owner skill (version 7) asks for at most two figures per review
   and only for a measured number, a changed path or a reconstructed sequence; the system prompt
   names the command for any run. One capture is about 1.3 s; the helper and Moli quit when done.

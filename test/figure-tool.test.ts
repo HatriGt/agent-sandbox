@@ -87,3 +87,13 @@ test("the install step writes the script and a launcher, and the prompt names th
   assert.match(FIGURE_PROMPT_HINT, /`figure <name> --publish < fence\.md`/);
   assert.equal(FIGURE_BRANCH, "asb/review-assets");
 });
+
+test("markdown without a named fence is refused before any capture: the page would draw it as text", () => {
+  const f = load("https://asb.example.com");
+  assert.equal(f.fenceKind("```graph\na -> b\n```"), "graph");
+  assert.equal(f.fenceKind("A line above.\n\n```chart\nx 1\n```\n"), "chart");
+  assert.equal(f.fenceKind("~~~stats\nn 3\n~~~"), "stats");
+  // clearingtemp#11: the graph's lines pasted bare.
+  assert.equal(f.fenceKind("(tick) -> setBusy(true) -> {selected?} -|yes|-> done"), null);
+  assert.equal(f.fenceKind("```\nplain code\n```"), "");
+});
