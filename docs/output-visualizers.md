@@ -283,6 +283,15 @@ bead hovers that take the head over, printing the head and tooltip text at each 
   there is no duration), the state as a dotted chip, the agent as a chip at the right, the facts as
   mono rows on the stage. On GitHub the controller posts a picture of it (src/figure-tool.ts) over a
   one-line text receipt. No automation and no state → plain code.
+- **````schedule```** — the brief an agent hands to a run it schedules from this chat
+  (src/schedule-brief.ts; the controller stores the same fence whole and makes it the run's task):
+  `when`, `title`, `does`, `repo`, `gives`, `needs` (CLIs, `mcp:<server>`, `skill:<name>`,
+  `secret:<ENV>`), `goal: |`, `inputs` (name: value, resolved), `steps`, `done when`, `stop if`,
+  `report`, optional `target`/`into`/`if`/`how` and `approve: yes`. The sheet (`viz/ScheduleBriefBlock.tsx`):
+  the title in bold with the time as a chip, the `does` line, repo/gives/needs/report as mono rows
+  on the stage, then the steps numbered (the run's board opens with exactly these), the inputs as
+  mono rows, done-when and stop-if. A fence that does not parse stays a code block; the card under
+  the message (`thread/ScheduledCard.tsx`) says why it was not scheduled.
 
 ### Prose upgrades (no fence)
 

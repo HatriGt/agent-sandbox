@@ -70,7 +70,7 @@ import { askHookScript, autoCompactEnv, claudeDriver, claudeInstallSh, claudeRep
 import { parseImageLsJson, planImagePrune, type ImagePrunePlan } from "./image-prune.js";
 import { ompInstallSh, ompSeedSh } from "./drivers/omp.js";
 import { NEED_HOOK, needSetup } from "./drivers/need.js";
-import { AGENT_LOG, AT_MARK, MCP_CONFIG_PATH, isCompactCommand, PROVIDER_ENV_PATH, QUESTION_MARK, USAGE_OPEN, YOU_MARK_CLOSE, YOU_MARK_OPEN } from "./drivers/sentinels.js";
+import { AGENT_LOG, AT_MARK, MCP_CONFIG_PATH, isCompactCommand, PLAN_CLOSE, PLAN_OPEN, PROVIDER_ENV_PATH, QUESTION_MARK, USAGE_OPEN, YOU_MARK_CLOSE, YOU_MARK_OPEN } from "./drivers/sentinels.js";
 import { INBOX_APPEND_SH, INBOX_RESET_SH, INBOX_TAKE_DELIVERED_SH, inboxLine, inboxUnmirrorSh, type InboxLine } from "./drivers/inbox-gate.js";
 import { isStalled } from "./stall.js";
 import { EXIT_DISK_FULL } from "./run-health.js";
@@ -1216,7 +1216,9 @@ export function agentEnvFlags(
   modelOverride?: string,
   agent: AgentKind = "claude",
   /** Harness rules text (src/harness.ts rulesPreamble) for the FIRST turn; see harnessPromptHint. */
-  rules?: string
+  rules?: string,
+  /** Steps the first turn seeds as the plan board (src/schedule-brief.ts briefPlanLines); first turn only. */
+  seedPlan?: string[]
 ): string[] {
   // The standing policy plus (when known) the goal-neutral repo-layout hint, so the agent knows
   // where each repo lives (/workspace/<name>). The TASK decides the goal. Passed as env, never argv.
@@ -1262,6 +1264,10 @@ export function agentEnvFlags(
   // prompt on every turn, so a follow-up from any resume lane keeps the harness without the caller
   // knowing about it. Only the first turn carries a value; resumes read the stored copy.
   if (rulesHint) flags.push("-e", `AGENT_RULES=${rulesHint}`);
+  // A task list the controller already knows (a schedule brief's steps): the first turn writes it
+  // into the log as a ⟦plan⟧ block before the agent starts, so the board is on screen from the
+  // first second and the agent's own TodoWrite revises it instead of starting from nothing.
+  if (seedPlan?.length) flags.push("-e", `AGENT_PLAN=${seedPlan.map((s) => s.replace(/[\r\n]+/g, " ").trim()).map((s) => (/^\[( |x|>)\] /.test(s) ? s : `[ ] ${s}`)).join("\n")}`);
   // Driver-specific env (e.g. omp's "smol" model role) — see each driver's envFlags.
   flags.push(...driver.envFlags(cfg));
   // When Claude Code compacts on its own: the box OWNER's setting (the ambient owner — every run and
@@ -2313,6 +2319,10 @@ export function agentSh(workdir: string, resume: boolean, agent: AgentKind = "cl
     // reused box); every turn then appends the stored text to the system prompt. This is the ONE
     // place the rules join the prompt, so the task the operator typed is never rewritten.
     (resume ? `` : `{ if [ -n "$AGENT_RULES" ]; then printf '%s\\n' "$AGENT_RULES" > ${RULES_MARK}; else rm -f ${RULES_MARK}; fi; } && `) +
+    // A seeded plan (a schedule brief's steps, agentEnvFlags AGENT_PLAN) opens the log as a plan
+    // block stamped now, so the board shows the steps before the agent's first token; the agent's
+    // TodoWrite then revises the same board. The lines come defanged, so a step never closes the block.
+    (resume ? `` : `{ if [ -n "$AGENT_PLAN" ]; then { printf '%s %s000\\n' ${shellQuote(PLAN_OPEN)} "$(date +%s)"; printf '%s\\n' "$AGENT_PLAN" | ${DEFANG_SENTINELS_SED}; printf '%s\\n' ${shellQuote(PLAN_CLOSE)}; } >> ${AGENT_LOG}; fi; } && `) +
     `{ if [ -s ${RULES_MARK} ]; then AGENT_SYS_PROMPT="$AGENT_SYS_PROMPT $(cat ${RULES_MARK})"; export AGENT_SYS_PROMPT; fi; } && ` +
     // Skills index (installSkills writes it each turn): appended the same way for every driver, so
     // codex/opencode/omp learn the playbooks exist too, not only Claude Code's native loader.
@@ -2440,9 +2450,11 @@ export async function runAgentTask(
   /** Harness rules for the thread (src/harness.ts rulesPreamble); stored in the box by the first turn. */
   rules?: string,
   /** Vault secrets granted to the run (src/secrets-store.ts): -e flags on the agent exec only, same path as resume secrets. */
-  secrets?: Record<string, string>
+  secrets?: Record<string, string>,
+  /** Steps the first turn seeds as the plan board (a schedule brief's steps); see agentEnvFlags. */
+  seedPlan?: string[]
 ) {
-  const env = agentEnvFlags(cfg, task, repos, creds?.primaryToken, model, agent, rules);
+  const env = agentEnvFlags(cfg, task, repos, creds?.primaryToken, model, agent, rules, seedPlan);
   const agentEnv = [...env, ...secretEnvFlags(secrets)];
   const workdir = agentWorkdir(repos);
   // Publish the task BEFORE bootstrap, not only when agentSh launches. The thread view treats

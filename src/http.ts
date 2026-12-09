@@ -144,7 +144,9 @@ import { followupsForBox } from "./pr-followup-store.js";
 import { followupLine, normalizePrefs, type FollowupPrefs } from "./pr-followups.js";
 import { registerTriggerRoutes } from "./trigger-routes.js";
 import { hookAuditPath, hookBodyParser } from "./hooks.js";
-import { bumpScheduleStamp, createTrigger, firstSighting, getTriggerById, listTriggers, logDelivery, pruneDeliveries, scheduleStamp, type TriggerRow } from "./trigger-store.js";
+import { bumpScheduleStamp, createTrigger, firstSighting, getTriggerById, heldBySchedule, listTriggers, logDelivery, pruneDeliveries, scheduleStamp, setBriefChecks, type TriggerRow } from "./trigger-store.js";
+import { describeCheck, userTurnsOf, type Need, type NeedCheck } from "./schedule-brief.js";
+import { checkNeeds as judgeNeeds, type NeedsWorld } from "./needs-check.js";
 import { automateNeedsApproval, isQuietRun, parseAutomate, parseAutomateRejects, type AutomateReject } from "./triggers.js";
 import { registerIntakeRoutes } from "./intake-routes.js";
 import { candidateAccounts, ownerOf as repoOwnerOf } from "./gh-token-store.js";
@@ -1160,6 +1162,11 @@ const proposeAutomations = (box: string, owner: string, log: string, startedBy: 
     const ask = automateNeedsApproval(p.cron ?? "", p.task, p.asked);
     // A repo the task names ("in repo acme/api", a github.com URL) is cloned when it fires.
     const repo = p.repo ?? parent?.repos?.[0] ?? p.task.match(/(?:\brepo(?:sitory)?\s+|github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?(?=[\s,;:)]|\.?$|\.\s)/i)?.[1];
+    // A brief (a ```schedule fence) travels whole, with where it came from: the chat, the user's
+    // first message there and their later replies, verbatim, so the run reads the ask in the
+    // user's words and never only the agent's paraphrase.
+    const request = p.brief ? getThread(db, box)?.task : undefined;
+    const origin = p.brief ? { thread: box, ...(request ? { request } : {}), replies: userTurnsOf(log), at: Date.now() } : undefined;
     const { row } = createTrigger(
       db,
       secretBox,
@@ -1173,6 +1180,8 @@ const proposeAutomations = (box: string, owner: string, log: string, startedBy: 
         ...(p.summary ? { summary: p.summary } : {}),
         ...(p.outcome ? { outcome: p.outcome } : {}),
         ...(p.facts ? { facts: p.facts } : {}),
+        ...(p.brief ? { handoff: p.brief } : {}),
+        ...(origin ? { origin } : {}),
         enabled: !ask,
         prComment: false,
         // Something asked for once ("merge the PR at 2pm") always reports back; a repeating check stays quiet when nothing is wrong.
@@ -1183,9 +1192,32 @@ const proposeAutomations = (box: string, owner: string, log: string, startedBy: 
     );
     existing.push(row);
     auditTrigger(owner, ask ? "trigger.propose" : "trigger.auto-create", { trigger: row.id, box, scope: p.scope, ...(ask ? { why: ask } : {}) });
-    console.error(`[triggers] ${box} ${ask ? `proposed (${ask})` : "scheduled"} ${p.scope} ${row.id}: ${p.at ? new Date(p.at).toISOString() : p.cron} — ${name}`);
+    console.error(`[triggers] ${box} ${ask ? `proposed (${ask})` : "scheduled"} ${p.scope} ${row.id}: ${p.at ? new Date(p.at).toISOString() : p.cron} — ${name}${p.brief ? ` (brief: ${p.brief.steps.length} steps, ${p.brief.needs.length} needs)` : ""}`);
+    // The brief's needs are judged now, while the user is still in the chat that wrote it, so a
+    // missing sign-in shows on the card today and not as a stalled box at fire time.
+    if (p.brief?.needs.length) {
+      const id = row.id;
+      void checkNeedsAsOwner(owner, p.brief.needs)
+        .then((checks) => {
+          setBriefChecks(db, id, checks, Date.now());
+          const failing = checks.filter((c) => !c.ok);
+          if (failing.length) console.error(`[triggers] ${box} brief ${id}: ${failing.map(describeCheck).join(", ")}`);
+        })
+        .catch((e) => console.error(`[triggers] ${box} brief ${id}: the needs check failed: ${String((e as Error).message ?? e).slice(0, 200)}`));
+    }
   }
 };
+
+/** What the owner's account has for a brief's needs (src/needs-check.ts), read under their principal. */
+const needsWorldOf = async (): Promise<NeedsWorld> => {
+  const [mcp, skills] = await Promise.all([loadMcpStore(cfg), loadSkillStore(cfg)]);
+  return {
+    mcp: Object.values(mcp.servers).map((s) => ({ name: s.name, enabled: s.enabled, ...(s.auth === "oauth" ? { oauth: true, signIn: signInView(s) } : {}) })),
+    skills: Object.keys(skills.skills),
+    secrets: listSecrets(db, ownerKey()).map((x) => x.name),
+  };
+};
+const checkNeedsAsOwner = (owner: string, needs: Need[]): Promise<NeedCheck[]> => withOwner(owner, async () => judgeNeeds(needs, await needsWorldOf()));
 
 // Boxes whose finish edge is being wrapped up right now: the diff and changed files, the repo
 // setup, a verify clause, the turn checkpoint - SSHes to the box's host for seconds (a verify:
@@ -5418,8 +5450,16 @@ const sleepReapTick = async (): Promise<void> => {
     for (const a of actions) {
       if (a.action === "clock") upsertThread(db, { id: a.id, boxStatus: "stopped" }, now);
     }
+    // A chat a schedule brief was written in stays until that run has fired and finished: the run
+    // may ask for it (its transcript, its files), and the user comes back to it to see the result.
+    const held = (a: { id: string; action: string }): boolean => {
+      if (a.action !== "destroy") return false;
+      const why = heldBySchedule(db, a.id);
+      if (why) console.error(`[sleep] ${a.id}: kept, ${why}`);
+      return !!why;
+    };
     await Promise.all(
-      [...groupByHost(actions.filter((a) => a.action !== "clock"))].map(async ([host, list]) => {
+      [...groupByHost(actions.filter((a) => a.action !== "clock" && !held(a)))].map(async ([host, list]) => {
         for (const a of list) {
           try {
             await destroyThread(a.id, { boxGone: a.action === "forget" });
@@ -5561,6 +5601,7 @@ const startTriggerRun = (input: StartRunInput): Promise<{ ok: true; box: string 
           ...(hEgress?.length ? { allowDomains: hEgress } : {}),
           ...(hSkills ? { skills: hSkills } : {}),
           ...(hRules ? { rules: hRules } : {}),
+          ...(input.seedPlan?.length ? { seedPlan: input.seedPlan } : {}),
           // A harness-pinned partial-supervision driver carries its own acknowledgement (applyHarness).
           allowPartialSupervision: hb.allowPartialSupervision === true,
           detach: true,
@@ -5636,6 +5677,8 @@ const dispatcher = makeDispatcher({
   // fresh sweep here was the one SSH that kept a sleeping host from pausing (seen live 2026-11-16).
   liveBoxes: async () => (await sweepHosts(cfg)).boxes.map((b) => b.name),
   startRun: startTriggerRun,
+  // A brief's needs, judged against the owner's account just before the fire (src/needs-check.ts).
+  checkNeeds: checkNeedsAsOwner,
   // The owner's concurrent-box quota, judged as runDelegation will (same principal, same listing):
   // a held event stays in line until one of their runs ends. The operator and admins have no quota.
   hasRoom: (owner) =>

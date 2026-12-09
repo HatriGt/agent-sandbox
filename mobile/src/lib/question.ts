@@ -117,10 +117,25 @@ export interface Choice {
   answer: string;
 }
 export const CHOICE_LABEL_MAX = 32;
+/** An option whose label ends with an ellipsis ("Paste the full step…") asks for typed text: the card opens its field instead of sending the label. */
+export function needsTypedText(option: string): boolean {
+  const t = option.trim();
+  const bar = t.indexOf(" | ");
+  return /(?:…|\.\.\.)\s*$/.test((bar > 0 ? t.slice(0, bar) : t).trim());
+}
+
+/** The prefix the field opens with for a typed option: the label without its ellipsis, then a colon. */
+export function typedPrefix(option: string): string {
+  const t = option.trim();
+  const bar = t.indexOf(" | ");
+  return `${(bar > 0 ? t.slice(0, bar) : t).replace(/(?:…|\.\.\.)\s*$/, "").trim()}: `;
+}
+
 export function questionChoices(parsed: ParsedQuestion): Choice[] {
   const out: Choice[] = [];
   const seen = new Set<string>();
   for (const opt of parsed.options) {
+    if (needsTypedText(opt)) continue;
     const answer = opt.trim();
     const bar = answer.indexOf(" | ");
     const raw = (bar > 0 ? answer.slice(0, bar) : answer).trim();

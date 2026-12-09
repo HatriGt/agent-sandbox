@@ -102,6 +102,12 @@ export interface DelegatePlan {
   secrets?: Record<string, string>;
   /** A box host id an admin chose for this run (src/host-pool.ts placeRun): placed there alone, no failover. */
   host?: string;
+  /**
+   * Steps the controller already knows for this run (a schedule brief's, src/schedule-brief.ts):
+   * the first turn writes them into the log as the opening ⟦plan⟧ block so the task list is on
+   * screen before the agent's first token.
+   */
+  seedPlan?: string[];
   /** Back-compat accessor: the first repo's identifier. */
   repo: string;
   /** Back-compat accessor: the first repo's ref. */

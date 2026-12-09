@@ -36,6 +36,8 @@ import { CommitsBlock, DepsBlock, DiffstatBlock } from "./GitBlocks";
 import { GraphBlock } from "./GraphBlock";
 import { JsonBlock } from "./JsonBlock";
 import { ReceiptBlock } from "./ReceiptBlock";
+import { ScheduleBriefBlock } from "./ScheduleBriefBlock";
+import { parseBrief } from "@/lib/schedule-brief";
 import { HttpBlock, LogBlock, TestsBlock } from "./OpsBlocks";
 import { BadgesBlock, KeysBlock, KvBlock, PaletteBlock, ProgressBlock, ScoreBlock } from "./SmallBlocks";
 import { StatsBlock } from "./StatsBlock";
@@ -138,6 +140,13 @@ export function smartBlock(language: string, code: string, { open = false }: { o
     case "receipt": {
       const receipt = parseReceipt(tidy);
       el = receipt && <ReceiptBlock receipt={receipt} source={src} />;
+      break;
+    }
+    case "schedule": {
+      // The brief parses whole or not at all (src/schedule-brief.ts): a half-streamed fence holds
+      // the skeleton below; a finished one with an error stays a code block the reject card explains.
+      const brief = parseBrief(tidy).brief ?? null;
+      el = brief && <ScheduleBriefBlock brief={brief} source={src} />;
       break;
     }
     case "badges": {
@@ -308,7 +317,7 @@ export function smartBlock(language: string, code: string, { open = false }: { o
 const LINE_FENCES = new Set([
   "stats", "flow", "tree", "csv", "tsv", "timeline", "steps", "algorithm", "procedure", "progress", "kv", "badges", "score", "keys", "shortcuts",
   "palette", "http", "tests", "log", "diffstat", "commits", "deps", "graph", "dag", "sequence", "findings", "issues", "risks", "funnel", "gantt", "spans", "heatmap",
-  "compare", "annotate", "layers", "jira", "receipt",
+  "compare", "annotate", "layers", "jira", "receipt", "schedule",
   ...Object.keys(ACTIVITY_LANGS),
 ]);
 /** JSON fences: a streaming one is parsed from its repaired prefix. */

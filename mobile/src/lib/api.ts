@@ -666,7 +666,27 @@ export interface ThreadScheduleItem {
   repos?: string[];
   enabled: boolean;
   task: string;
+  summary?: string;
+  outcome?: string;
   why?: string;
+  /** The handoff the run starts from when the agent wrote a schedule brief. */
+  brief?: ThreadScheduleBrief;
+}
+export interface ThreadScheduleNeed {
+  kind: "cli" | "mcp" | "skill" | "secret";
+  name: string;
+  ok?: boolean;
+  why?: string;
+  resolved?: string;
+}
+export interface ThreadScheduleBrief {
+  goal: string;
+  inputs: Array<{ name: string; value: string }>;
+  steps: string[];
+  needs: ThreadScheduleNeed[];
+  doneWhen: string;
+  stopIf: string[];
+  report: "this chat" | "pr comment" | "issue comment" | "nothing";
 }
 export interface ThreadScheduleReject {
   scope: AutomationScope;

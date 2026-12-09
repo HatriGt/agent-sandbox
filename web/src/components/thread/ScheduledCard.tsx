@@ -1,8 +1,9 @@
 import * as React from "react";
-import { ArrowUpRight, CalendarClock, Loader2 } from "lucide-react";
+import { ArrowUpRight, CalendarClock, ChevronDown, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@/lib/motion-pref";
-import type { ThreadScheduleItem, ThreadScheduleReject } from "@/lib/api";
+import type { ThreadScheduleBrief, ThreadScheduleItem, ThreadScheduleReject } from "@/lib/api";
+import { Collapse } from "@/components/ui/collapse";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { CATEGORY, fmtNext, useActions, useThreadSchedule } from "./SchedulePill";
@@ -108,6 +109,7 @@ function Card({ it, now, still, busy, actions, onDiscuss }: { it: ThreadSchedule
           {it.outcome ? <span className="text-faint"> · gives {it.outcome}</span> : null}
         </p>
         {pending && <p className="text-muted-foreground mt-1 text-meta leading-relaxed">{it.why ?? "The agent asked you to confirm it first"}. It stays paused until you approve.</p>}
+        {it.brief && <BriefDetails brief={it.brief} />}
       </div>
       <div className="flex items-center justify-between gap-3 border-t px-3 py-2">
         {pending ? (
@@ -139,6 +141,101 @@ function Card({ it, now, still, busy, actions, onDiscuss }: { it: ThreadSchedule
         )}
       </div>
     </motion.div>
+  );
+}
+
+/**
+ * What the run will start from (src/thread-schedule.ts ScheduleItemBrief): one summary line that
+ * opens into the needs with their verdicts, the steps as the run's board will show them, the
+ * inputs as mono rows, and the stop conditions. A missing need is the one coloured line — it is
+ * machine state the owner can fix now (sign in, add the secret) rather than at fire time.
+ */
+function BriefDetails({ brief: b }: { brief: ThreadScheduleBrief }) {
+  const [open, setOpen] = React.useState(false);
+  const checked = b.needs.filter((n) => n.ok !== undefined);
+  const missing = b.needs.filter((n) => n.ok === false);
+  const parts = [`${b.steps.length} ${b.steps.length === 1 ? "step" : "steps"}`];
+  if (b.inputs.length) parts.push(`${b.inputs.length} ${b.inputs.length === 1 ? "input" : "inputs"}`);
+  if (b.needs.length) parts.push(missing.length ? `${missing.length} of ${b.needs.length} needs missing` : checked.length ? `${b.needs.length} needs ready` : `${b.needs.length} needs`);
+  const needName = (n: ThreadScheduleBrief["needs"][number]) => (n.kind === "cli" ? n.name : `${n.kind}:${n.resolved ?? n.name}`);
+  return (
+    <div className="mt-2">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className={cn("inline-flex cursor-pointer items-center gap-1 text-micro font-medium", missing.length ? "text-attention-text" : "text-muted-foreground hover:text-foreground")}
+      >
+        Brief · {parts.join(" · ")}
+        <ChevronDown className={cn("size-3 transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]", open && "rotate-180")} aria-hidden />
+      </button>
+      <Collapse open={open}>
+        <div className="bg-muted mt-2 flex flex-col gap-3 rounded-lg px-3 py-2.5" data-brief>
+          {b.needs.length > 0 && (
+            <Part label="needs">
+              <ul className="flex flex-col gap-0.5 font-mono text-[11px]">
+                {b.needs.map((n) => (
+                  <li key={`${n.kind}:${n.name}`} className={cn("flex items-baseline gap-2", n.ok === false ? "text-attention-text" : "text-foreground")}>
+                    <span className="w-3 shrink-0 text-center">{n.ok === undefined ? "·" : n.ok ? "✓" : "✗"}</span>
+                    <span className="min-w-0 truncate">{needName(n)}</span>
+                    {n.why && <span className="text-muted-foreground min-w-0 truncate">{n.why}</span>}
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+          <Part label="steps">
+            <ol className="flex flex-col gap-0.5">
+              {b.steps.map((s, i) => (
+                <li key={i} className="text-foreground flex gap-2 text-meta leading-relaxed">
+                  <span className="text-faint w-4 shrink-0 text-right font-mono text-[11px] tabular-nums">{i + 1}</span>
+                  <span className="min-w-0">{s}</span>
+                </li>
+              ))}
+            </ol>
+          </Part>
+          {b.inputs.length > 0 && (
+            <Part label="inputs">
+              <dl className="flex flex-col gap-0.5 font-mono text-[11px]">
+                {b.inputs.map((i) => (
+                  <div key={i.name} className="flex items-baseline gap-3">
+                    <dt className="text-muted-foreground w-24 shrink-0 truncate" title={i.name}>
+                      {i.name}
+                    </dt>
+                    <dd className="text-foreground min-w-0 break-words">{i.value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </Part>
+          )}
+          <Part label="done when">
+            <p className="text-foreground text-meta leading-relaxed">{b.doneWhen}</p>
+          </Part>
+          {b.stopIf.length > 0 && (
+            <Part label="stop if">
+              <ul className="flex flex-col gap-0.5">
+                {b.stopIf.map((s, i) => (
+                  <li key={i} className="text-foreground flex gap-2 text-meta leading-relaxed">
+                    <span className="text-faint shrink-0 font-mono text-[11px]">–</span>
+                    <span className="min-w-0">{s}</span>
+                  </li>
+                ))}
+              </ul>
+            </Part>
+          )}
+          <p className="text-faint font-mono text-[10px]">reports to {b.report}</p>
+        </div>
+      </Collapse>
+    </div>
+  );
+}
+
+function Part({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="text-faint mb-1 font-mono text-[10px] uppercase tracking-[0.08em]">{label}</p>
+      {children}
+    </div>
   );
 }
 

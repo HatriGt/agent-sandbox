@@ -894,7 +894,7 @@ async function runOnHost(runCfg: Config, cfg: Config, plan: DelegatePlan, allowD
   // Harness rules ride beside the task (system prompt), never inside it — see DelegatePlan.rules.
   interact?.phase?.("agent");
   try {
-    await runAgentTask(runCfg, box, plan.task, layout, runCreds, plan.model, plan.agent, plan.rules, plan.secrets);
+    await runAgentTask(runCfg, box, plan.task, layout, runCreds, plan.model, plan.agent, plan.rules, plan.secrets, plan.seedPlan);
   } catch (e) {
     // The box's own preflight found no disk for the run: the box holds nothing of the user's yet
     // (the checkout is re-staged), so it goes, and placeRun tries the next host with this error.

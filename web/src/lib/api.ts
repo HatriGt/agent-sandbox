@@ -1779,6 +1779,25 @@ export interface ThreadScheduleItem {
   /** What the user gets ("Three merged PRs"), from the agent's `gives:` field. */
   outcome?: string;
   why?: string;
+  /** The handoff the run starts from when the agent wrote a ```schedule brief (src/thread-schedule.ts ScheduleItemBrief). */
+  brief?: ThreadScheduleBrief;
+}
+export interface ThreadScheduleNeed {
+  kind: "cli" | "mcp" | "skill" | "secret";
+  name: string;
+  /** Present once the controller checked it against your account. */
+  ok?: boolean;
+  why?: string;
+  resolved?: string;
+}
+export interface ThreadScheduleBrief {
+  goal: string;
+  inputs: Array<{ name: string; value: string }>;
+  steps: string[];
+  needs: ThreadScheduleNeed[];
+  doneWhen: string;
+  stopIf: string[];
+  report: "this chat" | "pr comment" | "issue comment" | "nothing";
 }
 /** A schedule the agent tried to set up from this thread that the controller could not read. */
 export interface ThreadScheduleReject {

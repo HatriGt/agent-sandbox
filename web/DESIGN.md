@@ -2528,3 +2528,30 @@ beyond the state dot. 26rem wide, so the picture is 464 px with the page's paddi
 Proof: `node .shots/receipt-card-shot.mjs [fence.md] [width]` → `.shots/receipt-card-{light,dark}.png`
 from the local web build; live on clearingtemp pull requests from #14 on.
 
+## Round: the schedule brief (2026-12-09)
+
+A run scheduled from a chat used to be one line the parser cut at 500 characters; now the agent
+writes a ` ```schedule ` brief and three places show it, none of them new drawings:
+
+- **The fence in the transcript** (`viz/ScheduleBriefBlock.tsx`) is the receipt card's sheet one
+  size up (34rem): the title in bold with the `when` as the mono chip at the right, the one-line
+  `does` under it in muted meta, then repo / gives / needs / report as mono rows on the recessed
+  stage. Below the stage the sections the run reads: steps as a numbered list (faint mono numbers,
+  body text), inputs as mono name/value rows, done-when, stop-if with a faint dash. Section labels
+  are the 10px uppercase mono eyebrow. No icon, no colour.
+- **The card under the message** (`thread/ScheduledCard.tsx`) keeps its shape and gains one
+  line, `Brief · 4 steps · 3 inputs · 1 of 3 needs missing`, that opens a tonal `bg-muted` panel
+  with the same sections. The needs line is the only coloured text, and only when a need is
+  missing (`text-attention-text`): it is machine state the owner can fix now (sign in, add the
+  secret). Verdicts are mono `✓` / `✗` / `·` (unchecked) with the reason beside the name.
+- **The seeded board**: a box the schedule starts opens with the brief's steps already on the
+  plan board at the right, before the agent's first token (`AGENT_PLAN` → `⟦plan⟧` block). Nothing
+  changed in `PlanBoard`; the data arrives earlier.
+- **An option that needs typing** ends with `…` (`Something stricter, I'll describe it…`): the
+  row reads "type it in" in faint micro, picking it opens the answer field with the label as the
+  prefix, and the bare label can never be sent. The same rule removes it from the notification's
+  one-tap choices (src/answer-choice.ts).
+
+Proof: `.shots/thread-fixture.mjs done out --schedule=brief --interact=brief`, `… scheduled out`,
+`… question out --typed --interact=typed`, light and dark (`.shots/brief-*.png`).
+

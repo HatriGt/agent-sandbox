@@ -37,6 +37,13 @@ export interface Choice {
 const OPTIONS_HEADER = /^\s*options?\s*:?\s*$/i;
 const OPTION_LINE = /^\s*(?:[-*•]\s+|\d+[.)]\s+|\(?[A-Za-z]\)\s+)(.+?)\s*$/;
 
+/** An option whose label ends with an ellipsis asks for typed text ("Paste the full step…"): never a one-tap button. */
+export const needsTypedText = (option: string): boolean => {
+  const t = option.trim();
+  const bar = t.indexOf(" | ");
+  return /(?:…|\.\.\.)\s*$/.test((bar > 0 ? t.slice(0, bar) : t).trim());
+};
+
 /** Label/answer for one option line (web/mobile question.ts mirror this). */
 export function toChoice(option: string): Choice {
   const answer = option.trim();
@@ -60,6 +67,7 @@ export function questionChoices(raw: string | undefined): Choice[] {
   for (const l of lines.slice(hdr + 1)) {
     const m = l.match(OPTION_LINE);
     if (!m) continue;
+    if (needsTypedText(m[1])) continue;
     const c = toChoice(m[1]);
     if (!c.label || seen.has(c.answer)) continue;
     seen.add(c.answer);

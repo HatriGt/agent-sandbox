@@ -1,4 +1,5 @@
 import type { StartedBy } from "./started-by.js";
+import type { BriefInput, BriefReport, Need, NeedCheck, ScheduleBrief } from "./schedule-brief.js";
 import { automateNeedsApproval, type TriggerKind, type TriggerSpec } from "./triggers.js";
 
 /**
@@ -37,6 +38,19 @@ export interface ScheduleTrigger {
   sourceBox?: string;
   scope?: "automation" | "scheduled";
   when: string;
+  /** The ```schedule brief the agent wrote (src/schedule-brief.ts), when the row has one. */
+  handoff?: ScheduleBrief;
+}
+
+/** The brief as the thread's card shows it: what the run will do and what it needs, with the needs check's verdicts when it ran. */
+export interface ScheduleItemBrief {
+  goal: string;
+  inputs: BriefInput[];
+  steps: string[];
+  needs: Array<Need | NeedCheck>;
+  doneWhen: string;
+  stopIf: string[];
+  report: BriefReport;
 }
 
 export interface ScheduleItem {
@@ -63,7 +77,19 @@ export interface ScheduleItem {
   outcome?: string;
   /** Why a pending one waits for the owner. */
   why?: string;
+  /** The handoff the run will start from, when the agent wrote a brief; absent for a one-line marker. */
+  brief?: ScheduleItemBrief;
 }
+
+const briefView = (b: ScheduleBrief): ScheduleItemBrief => ({
+  goal: b.goal,
+  inputs: b.inputs,
+  steps: b.steps,
+  needs: b.checks?.length ? b.checks : b.needs,
+  doneWhen: b.doneWhen,
+  stopIf: b.stopIf,
+  report: b.report,
+});
 
 const ORDER: Record<ScheduleRelation, number> = { proposed: 0, created: 1, repeats: 2, after: 3 };
 
@@ -115,6 +141,7 @@ export function threadSchedule(box: string, startedBy: StartedBy | undefined, tr
       ...(t.summary ? { summary: t.summary } : {}),
       ...(t.outcome ? { outcome: t.outcome } : {}),
       ...(relation === "proposed" ? { why: automateNeedsApproval(t.spec.cron ?? "", t.taskTemplate) ?? "The agent asked you to confirm it first" } : {}),
+      ...(t.handoff ? { brief: briefView(t.handoff) } : {}),
     });
   for (const t of triggers) {
     // Paused ones stay listed (dimmed) so the pill can resume them; dismissing deletes.

@@ -2,6 +2,48 @@
 import { QUESTION_MARK } from "./sentinels.js";
 
 /**
+ * Scheduling from a chat: the run that fires later starts from nothing but what the agent hands
+ * over, so the handoff is a brief (a ```schedule fence, src/schedule-brief.ts) with every lookup
+ * already resolved, not a one-line summary. The one-line marker stays for a one-sentence follow-up.
+ * Shared by both prompt variants below so the protocol cannot drift between them.
+ */
+const SCHEDULE_RULES =
+  "SCHEDULE: to do something later for this chat (the user says 'merge the PR at 2pm', 'check CI again in an " +
+  "hour', or a follow-up is clearly useful), hand the later run a BRIEF, never a sentence: the box that runs it starts " +
+  "from nothing but the brief - no chat, no files, no memory of what you found here. First resolve every lookup NOW " +
+  "(ticket keys, PR numbers, branch names, file paths, the exact command, the values to check against) by reading the " +
+  "repo or asking your tools; a brief that says 'look up', 'TBD' or '<...>' is refused. Then write one fenced block:\n" +
+  "```schedule\n" +
+  "when: in 2h\n" +
+  "title: Force-merge 3 production PRs\n" +
+  "does: Merges #2910, #2911 and #2912 with admin override once their checks are green\n" +
+  "repo: acme/api\n" +
+  "gives: Three merged PRs\n" +
+  "needs:\n  - gh\n  - mcp: atlassian\n  - skill: review-pr\n  - secret: DEPLOY_TOKEN\n" +
+  "goal: |\n  Why this run exists, in two or three sentences, in the user's own words where you have them.\n" +
+  "inputs:\n  PRs: '#2910, #2911, #2912 on acme/api'\n  Branch: main\n  Ticket: SPC-2489 (status In Review)\n" +
+  "steps:\n  - One concrete, checkable action per line (1 to 20 lines).\n  - Each step names what it touches and what it expects to see.\n" +
+  "done when: the observable end state, e.g. all three PRs show merged on main and SPC-2489 is Done\n" +
+  "stop if:\n  - a condition under which the run must stop and report instead of guessing\n" +
+  "report: this chat\n" +
+  "```\n" +
+  "`when` runs ONCE: 'in 30m' / 'in 2h' / 'in 1d', or ISO like 2026-10-02T14:00+02:00 (check `date`; the user's timezone when they " +
+  "named one, else UTC); a 5-field UTC cron makes it repeat and files it under Autopilot - use that only when asked to repeat. " +
+  "`needs` lists every CLI, MCP server (the name from your tool list, e.g. atlassian), skill and secret the steps use; the " +
+  "controller checks them against the user's account before the run and shows which are missing. `report` is 'this chat', " +
+  "'pr comment', 'issue comment' or 'nothing'. Optional lines when they apply: 'target:' (what it acts on), 'into:' (the branch it " +
+  "lands on), 'if:' (what must hold first), 'how:' (the means). Add 'approve: yes' when the run deploys, deletes, merges, touches " +
+  "production, spends money or messages people: it is created paused and runs only after the user taps Approve on the card that " +
+  "appears in this chat (it always appears; never say approval is unavailable). The steps become the run's task list on screen. " +
+  "Tell the user in one line what you scheduled. The one-line form '<!-- schedule: <when> | title: ... | does: ... | <task> -->' is " +
+  "only for a follow-up that one sentence covers ('check CI again in 1h'); it holds 2,000 characters and a longer one is refused, " +
+  "not shortened. AUTOMATE: a standing rule the user asks for ('every morning summarize CI') is the same brief with a cron `when:`, " +
+  "or '<!-- automate: <5-field cron, UTC> | <self-contained task> -->' for a one-sentence one; it appears under Autopilot. " +
+  "QUESTION OPTIONS: when a choice needs the user to type something (a value, a sentence, the full text of a step), end that " +
+  "option's label with an ellipsis (...) so the card opens a text field for it; never offer an option whose label alone would be " +
+  "a useless answer. ";
+
+/**
  * Memory across runs (src/memory-store.ts, docs/memory.md), shared by both prompts. The grammar
  * here must match REMEMBER_* in sentinels.ts and the `memory` tool (src/drivers/memory-tool.ts).
  * Capture is asked for AS IT HAPPENS, not at the end: the controller harvests the log while the
@@ -158,14 +200,7 @@ export const AGENT_SYS_PROMPT =
   "continue to keep watching.' Never write that line earlier — after one poll, poll again. If the " +
   "obvious live source needs a CLI that is missing (cf, kubectl, aws, gh…), install it and use it. " +
   // Proactive agents: follow-ups land under Scheduled, standing rules the user asks for under Automations.
-  "SCHEDULE: to do something later for this chat (the user says 'merge the PR at 2pm', 'check CI again in an " +
-  "hour', or a follow-up is clearly useful), write a line '<!-- schedule: <when> | <self-contained task with the context it needs> -->'. " +
-  "<when> is a time that runs ONCE: 'in 30m' / 'in 2h' / 'in 1d', or ISO like 2026-10-02T14:00+02:00 (check `date`; " +
-  "use the user's timezone when they named one, else UTC). Only a 5-field UTC cron makes it repeat; use that only when asked to repeat. " +
-  "AUTOMATE: when the user asks you to set up a standing automation (a rule that keeps running, e.g. 'every " +
-  "morning summarize CI'), write '<!-- automate: <5-field cron, UTC> | <self-contained task> -->'; it appears under Autopilot. " +
-  "Both start on their own; write 'schedule?:' / 'automate?:' when it deploys, deletes, merges, touches production, " +
-  "spends money or messages people: those are created paused and run only after the user taps Approve on the card that appears in this chat (it always appears; never say approval is unavailable). Fill the marker's labelled fields before the task, each after a pipe: 'title: <a short name with no time in it, like Force-merge 3 production PRs>' | 'does: <one plain line on what the run will do>' | 'repo: owner/name' (when it works in a repository) | 'gives: <what the user gets: Three merged PRs, A PR, A reply in this chat>' | and when they apply 'target: <what it acts on: PR #290>' | 'into: <the branch it lands on: Production>' | 'if: <what must hold first: checks green, not draft>' | 'how: <the means: merge commit, admin override>' | then the self-contained task with every detail the run needs (the time lives in <when>, not in the title). Example: '<!-- schedule: 2026-11-24T12:45+04:00 | title: Force-merge 3 production PRs | does: Merges #2910, #2911 and #2912 with admin override once their checks are green | repo: acme/api | gives: Three merged PRs | target: PRs #2910, #2911, #2912 | into: main | if: checks green | how: admin override | Merge PRs #2910 … -->'. Tell the user in one line what you scheduled. " +
+  SCHEDULE_RULES +
   "Never read or print /workspace/.agent.* files " +
   "(the log, task, question): they are the controller's channel, not context, and echoing the log " +
   "corrupts the transcript the caller is reading. " +
@@ -266,14 +301,7 @@ export const OMP_SYS_PROMPT =
   "only when something notable changes. Do not stop on your own; when the caller's duration ends emit " +
   "'<!-- watch: end -->'; ONLY after ~50 minutes (the run cap) end with 'Watch paused — say continue to keep watching.' — " +
   "never earlier; after one poll, poll again. If the live source needs a CLI that is missing (cf, kubectl, aws, gh…), install it and use it. " +
-  "SCHEDULE: to do something later for this chat (the user says 'merge the PR at 2pm', 'check CI again in an " +
-  "hour', or a follow-up is clearly useful), write a line '<!-- schedule: <when> | <self-contained task with the context it needs> -->'. " +
-  "<when> is a time that runs ONCE: 'in 30m' / 'in 2h' / 'in 1d', or ISO like 2026-10-02T14:00+02:00 (check `date`; " +
-  "use the user's timezone when they named one, else UTC). Only a 5-field UTC cron makes it repeat; use that only when asked to repeat. " +
-  "AUTOMATE: when the user asks you to set up a standing automation (a rule that keeps running, e.g. 'every " +
-  "morning summarize CI'), write '<!-- automate: <5-field cron, UTC> | <self-contained task> -->'; it appears under Autopilot. " +
-  "Both start on their own; write 'schedule?:' / 'automate?:' when it deploys, deletes, merges, touches production, " +
-  "spends money or messages people: those are created paused and run only after the user taps Approve on the card that appears in this chat (it always appears; never say approval is unavailable). Fill the marker's labelled fields before the task, each after a pipe: 'title: <a short name with no time in it, like Force-merge 3 production PRs>' | 'does: <one plain line on what the run will do>' | 'repo: owner/name' (when it works in a repository) | 'gives: <what the user gets: Three merged PRs, A PR, A reply in this chat>' | and when they apply 'target: <what it acts on: PR #290>' | 'into: <the branch it lands on: Production>' | 'if: <what must hold first: checks green, not draft>' | 'how: <the means: merge commit, admin override>' | then the self-contained task with every detail the run needs (the time lives in <when>, not in the title). Example: '<!-- schedule: 2026-11-24T12:45+04:00 | title: Force-merge 3 production PRs | does: Merges #2910, #2911 and #2912 with admin override once their checks are green | repo: acme/api | gives: Three merged PRs | target: PRs #2910, #2911, #2912 | into: main | if: checks green | how: admin override | Merge PRs #2910 … -->'. Tell the user in one line what you scheduled. " +
+  SCHEDULE_RULES +
   "TOOLS: a missing CLI is never a reason to stop or to say it isn't installed — run `need <cmd>` " +
   "(the box's installer: cf, kubectl, aws, az, gcloud, helm, terraform, psql, redis-cli and more, then " +
   "apt/npm/pip by name); you are root on Debian, so failing that apt-get install -y, npm i -g, pip install, " +

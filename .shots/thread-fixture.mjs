@@ -132,6 +132,73 @@ const QUESTION = [
   "- Fail open (log once, allow traffic)",
   "- Fail closed (503 until Redis returns)",
   "- Fail open, but alert via the ops webhook",
+  ...(flags.includes("--typed") ? ["- Something stricter, I'll describe it…"] : []),
+].join("\n");
+
+/* ───────────────────────────── the schedule brief ─────────────────────────────
+ * --schedule=brief   the agent wrote a ```schedule fence at the end of its answer: the card under the
+ *                    message carries the brief (needs checked, one missing), the transcript draws the fence.
+ * scenario scheduled a box the schedule started: the log opens with the brief's steps as the plan board.
+ */
+const BRIEF_STEPS = [
+  "Run gh pr view 482 --json state,mergedAt and confirm it reads MERGED.",
+  "Read ORD-1187 with the Atlassian tools and confirm its status is In Review.",
+  "Transition ORD-1187 to Done and add the note from the inputs as a comment.",
+  "Reply here with the ticket link and the comment id.",
+];
+const BRIEF_FENCE = [
+  "```schedule",
+  "when: in 2h",
+  "title: Close ORD-1187 once PR #482 is merged",
+  "does: Checks PR #482 merged, then moves ORD-1187 to Done with the release note",
+  `repo: ${REPO}`,
+  "gives: ORD-1187 closed with a note",
+  "needs:",
+  "  - gh",
+  "  - mcp: atlassian",
+  "  - secret: JIRA_RELEASE_NOTE_KEY",
+  "goal: |",
+  "  You want the ticket closed as soon as the limiter PR is in, with the note you dictated,",
+  "  and nothing else on the board touched.",
+  "inputs:",
+  `  PR: '#482 on ${REPO}'`,
+  "  Ticket: ORD-1187 (status In Review)",
+  "  Note: \"Sliding-window limiter shipped; bursts at :59 no longer double the quota.\"",
+  "steps:",
+  ...BRIEF_STEPS.map((s) => `  - ${s}`),
+  "done when: ORD-1187 shows Done with the comment, and the reply is posted here",
+  "stop if:",
+  "  - the PR is not merged",
+  "  - the ticket is already Done or has moved to another status",
+  "report: this chat",
+  "```",
+];
+const BRIEF_TASK = [
+  "Close ORD-1187 once PR #482 is merged",
+  "",
+  "Goal",
+  "You want the ticket closed as soon as the limiter PR is in, with the note you dictated, and nothing else on the board touched.",
+  "",
+  "What the user asked, in their words",
+  "> Replace the fixed-window rate limiter … and open a PR.",
+  "> Once it's merged, close ORD-1187 with the note I pasted — nothing else on the board.",
+  "",
+  "Inputs (resolved when this was scheduled, 2026-12-09 14:02 UTC; use them as given)",
+  `- PR: '#482 on ${REPO}'`,
+  "- Ticket: ORD-1187 (status In Review)",
+  "- Note: \"Sliding-window limiter shipped; bursts at :59 no longer double the quota.\"",
+  "",
+  "Steps",
+  ...BRIEF_STEPS.map((s, i) => `${i + 1}. ${s}`),
+  "",
+  "Done when",
+  "ORD-1187 shows Done with the comment, and the reply is posted here",
+  "",
+  "Stop if (then report what you found and change nothing further)",
+  "- the PR is not merged",
+  "- the ticket is already Done or has moved to another status",
+  "",
+  "Report: this chat",
 ].join("\n");
 
 function log(kind) {
@@ -238,17 +305,38 @@ function log(kind) {
     L.push(at(2, 10), ...ANSWER.slice(0, 20));
     return L.join("\n");
   }
+  if (kind === "scheduled") return scheduledLog();
   if (kind === "running") {
     // Mid-answer: the client sees a `say` as the last event of a running box → streaming render.
     L.push(...ANSWER.slice(0, 20));
   } else {
     L.push(...ANSWER);
+    if (flag("schedule", "") === "brief") L.push("", "Once #482 is merged the ticket closes on its own — I scheduled this for two hours from now:", "", ...BRIEF_FENCE, "", "The card below shows how it stands.");
     L.push("⟦usage⟧ in=91320 out=12880 ctx=88200");
   }
   return L.join("\n");
 }
 
-const RUNNING = ["running", "question", "done", "idle", "pressure", "resized"].includes(scenario);
+// A box the schedule started: the launcher wrote the brief's steps as the opening plan block before
+// the agent's first token (AGENT_PLAN, src/msb.ts), so the board on the right is full from second one.
+function scheduledLog() {
+  const L = [];
+  // Twenty-two seconds in, not fourteen minutes: the box the schedule started is seconds old.
+  const S0 = Date.now() - 22_000;
+  const at = (_m, sec = 0) => `⟦at⟧ ${S0 + sec * 1000}`;
+  L.push(`⟦plan⟧ ${S0}`, ...BRIEF_STEPS.map((s) => `[ ] ${s}`), "⟦/plan⟧");
+  L.push(at(0, 3), "● session started (model ak-claude-opus-4.8)");
+  L.push(at(0, 6), "⟦think⟧", "The brief gives me the PR number, the ticket key and the note verbatim, so there is nothing to look up before step 1. I'll confirm the merge first; if it is not merged the brief says to stop and report.", "⟦/think⟧");
+  L.push(`⟦plan⟧ ${S0 + 8_000}`, `[>] ${BRIEF_STEPS[0]}`, ...BRIEF_STEPS.slice(1).map((s) => `[ ] ${s}`), "⟦/plan⟧");
+  L.push(at(0, 9), "Starting with the merge check, exactly as the brief lays it out.");
+  L.push(at(0, 10), "→ Bash: gh pr view 482 --json state,mergedAt ⟦#b1⟧", at(0, 12), "  ⟦#b1⟧ {", '  "mergedAt": "2026-12-09T15:41:08Z",', '  "state": "MERGED"', "  }");
+  L.push(`⟦plan⟧ ${S0 + 14_000}`, `[x] ${BRIEF_STEPS[0]}`, `[>] ${BRIEF_STEPS[1]}`, ...BRIEF_STEPS.slice(2).map((s) => `[ ] ${s}`), "⟦/plan⟧");
+  L.push(at(0, 15), "Merged at 15:41 UTC. Reading ORD-1187 next to confirm it is still In Review before I move it.");
+  L.push(at(0, 16), "→ mcp__atlassian__getJiraIssue: ORD-1187 ⟦#m1⟧");
+  return L.join("\n");
+}
+
+const RUNNING = ["running", "question", "done", "idle", "pressure", "resized", "scheduled"].includes(scenario);
 // The lost scenario: the fleet is empty until the restore lands, then the box is back as "done".
 let restored = false;
 // --interact=stamp: the controller's schedule exists only once the stream has pushed its stamp.
@@ -288,6 +376,8 @@ const boxFor = (s) => {
       return { ...common, runState: "running", mem: "3.8G/4G", memUsage: { usedMib: 3860, totalMib: 4096 } };
     case "resized":
       return { ...common, runState: "running", mem: "1.2G/8G", memUsage: { usedMib: 1240, totalMib: 8192 } };
+    case "scheduled":
+      return { ...common, runState: "running", task: BRIEF_TASK, title: "Close ORD-1187 once PR #482 is merged", uptime: "22s", startedBy: "schedule", repos: [{ name: "orders-api", branch: "main" }] };
     default:
       return { ...common, runState: "running" };
   }
@@ -508,6 +598,43 @@ function scheduleItems(kind) {
     summary: "Merges PR #290 (SPC-2406 baseline rate) into the Production branch after 6:30 PM Dubai time, once its checks are green",
     outcome: "PR #290 merged to Production",
   };
+  if (kind === "brief")
+    return [
+      {
+        id: "trg_ord1187",
+        name: "Close ORD-1187 once PR #482 is merged",
+        relation: "created",
+        category: "follow-up",
+        when: "once, in 2 hours",
+        at: inMs(2),
+        scope: "scheduled",
+        status: "waiting",
+        nextFire: inMs(2),
+        lastFired: null,
+        repos: [REPO],
+        enabled: true,
+        task: BRIEF_TASK,
+        summary: "Checks PR #482 merged, then moves ORD-1187 to Done with the release note",
+        outcome: "ORD-1187 closed with a note",
+        brief: {
+          goal: "You want the ticket closed as soon as the limiter PR is in, with the note you dictated, and nothing else on the board touched.",
+          inputs: [
+            { name: "PR", value: `'#482 on ${REPO}'` },
+            { name: "Ticket", value: "ORD-1187 (status In Review)" },
+            { name: "Note", value: "\"Sliding-window limiter shipped; bursts at :59 no longer double the quota.\"" },
+          ],
+          steps: BRIEF_STEPS,
+          needs: [
+            { kind: "cli", name: "gh", ok: true },
+            { kind: "mcp", name: "atlassian", ok: true, why: "signed in as ak@acme.dev", resolved: "atlassian-rovo-mcp" },
+            { kind: "secret", name: "JIRA_RELEASE_NOTE_KEY", ok: false, why: "not in the vault" },
+          ],
+          doneWhen: "ORD-1187 shows Done with the comment, and the reply is posted here",
+          stopIf: ["the PR is not merged", "the ticket is already Done or has moved to another status"],
+          report: "this chat",
+        },
+      },
+    ];
   if (kind === "pending") return [{ ...merge, relation: "proposed", status: "needs-ok", enabled: false, nextFire: null, why: "It merges into Production" }];
   if (kind === "many")
     return [
@@ -1248,6 +1375,26 @@ row: inner ${Math.round(h?.clientWidth ?? 0)} = ${row}; scrollWidth ${h?.scrollW
   await page.getByRole("row").nth(1).click();
   await page.waitForTimeout(700);
   await shot("-detail");
+} else if (interact === "brief") {
+  // --schedule=brief: the fence drawn in the transcript, then the card's brief opened.
+  const fence = page.locator("[data-schedule-brief]").first();
+  await fence.scrollIntoViewIfNeeded().catch((e) => errors.push("brief: " + e.message));
+  await page.waitForTimeout(500);
+  await shot("-fence");
+  const toggle = page.getByRole("button", { name: /^Brief · / });
+  await toggle.scrollIntoViewIfNeeded().catch((e) => errors.push("brief toggle: " + e.message));
+  await toggle.click();
+  await page.waitForTimeout(700);
+  await page.locator("[data-brief]").first().scrollIntoViewIfNeeded().catch(() => {});
+  await page.waitForTimeout(300);
+  await shot("-card");
+} else if (interact === "typed") {
+  // --typed: the option that ends with an ellipsis opens the field with its label as the prefix.
+  await page.getByRole("radio", { name: /I'll describe it/ }).click();
+  await page.waitForTimeout(500);
+  await page.keyboard.type("block the client for 60s after three 429s");
+  await page.waitForTimeout(400);
+  await shot("-typed");
 } else if (interact === "resolve") {
   // The failed `deploy-preview.sh` call: its Resolve row ("Provide DEPLOY_TOKEN") under the terminal panel.
   await page.locator("[data-resolve-row]").first().scrollIntoViewIfNeeded().catch((e) => errors.push("resolve: " + e.message));

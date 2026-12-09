@@ -708,6 +708,27 @@ on every turn as `/usr/local/bin/figure`) makes it inside the sandbox:
   says so in text. No address, no token, a gone box, a Moli failure: the text receipt goes alone,
   exactly as before, and the controller log says why (`[receipt] no picture from <box>`).
 
+- **Scheduling from a chat is a brief, not a line (2026-12-09).** A one-line
+  `<!-- schedule: … -->` marker cut its task at 500 characters without a word, and the run that
+  fired from it (delegate-1796825702808-0p5s7h) stalled on "look up accoun". The prompt now asks
+  the agent to resolve every lookup first and write a ```schedule fence (src/schedule-brief.ts:
+  when, title, does, repo, gives, needs, goal, inputs, steps, done when, stop if, report;
+  `approve: yes` for a critical one). `parseAutomate` (src/triggers.ts) reads the fence first;
+  a brief that does not parse is a reject the chat shows with the line and the reason; a marker
+  over 2,000 characters is refused, never cut. The row keeps the brief whole in `triggers.brief_json`
+  and where it came from (the chat, the user's first message, their later turns) in `origin_json`.
+  The needs are judged against the owner's account (src/needs-check.ts: MCP servers by loose name
+  and sign-in, skills, vault secrets) at proposal and again before the fire; a failing need defers
+  the fire (an event waits in the queue, a one-time schedule tries again in ten minutes, the log
+  says `waits for mcp:atlassian ✗ not signed in`). The fire renders the brief in reading order
+  with the user's own words quoted (`renderBriefTask`), and the box's first turn opens its log with
+  the steps as a `⟦plan⟧` block (`AGENT_PLAN`, src/msb.ts agentSh) so the task list is on screen
+  before the agent's first token and its TodoWrite revises the same board. The chat the brief was
+  written in is held from the sleep reaper (`heldBySchedule`) until the run has fired and finished.
+  Proof: `node .shots/thread-fixture.mjs done out --schedule=brief --interact=brief` (the fence and
+  the card), `… scheduled out` (the seeded board), `… question out --typed --interact=typed` (an
+  option ending with "…" opens the field prefilled instead of sending its label).
+
 ## A browser in every sandbox (2026-11-11)
 
 The dashboard's Browser pane and the agent share one headless browser, Moli (`/usr/local/bin/moli`,

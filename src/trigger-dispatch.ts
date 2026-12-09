@@ -18,9 +18,10 @@ import {
   type GithubMatch,
 } from "./triggers.js";
 import {
-  advanceNextFire, chainsAfter, countDeferred, deliveryFiredAt, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, logDelivery, markDeliveryFinished, markDeliveryReceipt, markFinished, markFired, markSkipped, patchDeliveryFactsFor, takeDeferred,
+  advanceNextFire, chainsAfter, countDeferred, deliveryFiredAt, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, logDelivery, markDeliveryFinished, markDeliveryReceipt, markFinished, markFired, markSkipped, patchDeliveryFactsFor, setBriefChecks, takeDeferred,
   type TriggerResult, type TriggerRow,
 } from "./trigger-store.js";
+import { briefPlanLines, describeCheck, failedChecks, renderBriefTask, type Need, type NeedCheck } from "./schedule-brief.js";
 import { addMember, closeGroup, closeGroupsOfBox, createGroup, expireGroups, groupOfBox, holdingBox, listOpenGroups, openGroups, saveMembers, noteTurnFinished, type GroupMember, type PrGroup } from "./pr-groups.js";
 import { fingerprint, prShapeOf, siblingSection, siblingTurn, siblingVerdict, siblingVerdictWithFiles, type PrShape, type SiblingSide } from "./pr-siblings.js";
 
@@ -40,6 +41,8 @@ export interface StartRunInput {
   /** chain: the parent box to hand off from (src/handoff.ts). */
   after?: string;
   startedBy: StartedBy;
+  /** A brief's steps (src/schedule-brief.ts): the box's first turn opens its log with them as the plan board. */
+  seedPlan?: string[];
 }
 
 export interface DispatcherDeps {
@@ -76,6 +79,13 @@ export interface DispatcherDeps {
   sendTurn?(owner: string, box: string, text: string): Promise<{ ok: true } | { ok: false; question: string }>;
   /** Paths a pull request changes, as the owner (the last word on whether two PRs are siblings). */
   prFiles?(owner: string, repo: string, number: number): Promise<string[]>;
+  /**
+   * A brief's `needs` checked against the owner's account right now (src/schedule-brief.ts): the
+   * MCP servers configured and signed in, the skills installed, the secrets in the vault. A
+   * failing need defers the fire instead of starting a box that would stall on it. Absent: every
+   * need passes (tests, token mode).
+   */
+  checkNeeds?(owner: string, needs: Need[]): Promise<NeedCheck[]>;
   log?(m: string): void;
   now?(): number;
 }
@@ -111,6 +121,9 @@ function openedPr(ctx: FireContext): PrShape | undefined {
 const isQuotaRefusal = (e: unknown): boolean => e instanceof Error && e.name === "QuotaError";
 /** No host had disk for the run (src/host-pool.ts HostDiskFullError, or the box's own preflight): disk frees when images are pruned or a machine goes. */
 const isDiskRefusal = (e: unknown): boolean => e instanceof Error && (e.name === "HostDiskFullError" || e.name === "DiskFullError" || /No (other )?box host can take this run.*out of disk/.test(e.message));
+
+/** A one-time schedule whose brief waits for a need tries again this much later (a sign-in takes minutes, not a minute). */
+const BRIEF_RETRY_MS = 10 * 60_000;
 
 /** Runs after every fire that passed admission, immediate or deferred (src/repo-watch.ts registers the PRs it follows here). */
 export type AfterFire = (t: TriggerRow, ctx: FireContext, result: TriggerResult) => void;
@@ -199,6 +212,30 @@ export function makeDispatcher(d: DispatcherDeps) {
       log(`[triggers] ${t.id} skipped: ${adm.reason}`);
       return r;
     }
+    // A brief's needs are checked once more at the fire: the sign-in that lapsed, the server the
+    // owner removed since the proposal. A failing need waits (an event in the deferred queue, a
+    // schedule at its next slot, a one-time schedule ten minutes on) rather than starting a box
+    // that would stall on "not configured" — the stall the brief exists to prevent.
+    if (t.handoff?.needs.length && d.checkNeeds && !ctx.manual) {
+      let checks: NeedCheck[] | undefined;
+      try {
+        checks = await d.checkNeeds(t.owner, t.handoff.needs);
+        setBriefChecks(d.db, t.id, checks, at);
+      } catch (e) {
+        log(`[triggers] ${t.id}: the needs check failed, firing anyway: ${(e as Error).message.slice(0, 200)}`);
+      }
+      const failing = checks ? failedChecks({ checks }) : [];
+      if (failing.length) {
+        const reason = `waits for ${failing.map(describeCheck).join(", ")}`;
+        if (canDefer(t, ctx)) return defer(t, ctx, at, `a need is missing`, reason, facts);
+        const r: TriggerResult = { at, outcome: "deferred", reason };
+        markSkipped(d.db, t.id, r, at, facts);
+        if (t.spec.at) d.db.prepare(`UPDATE triggers SET next_fire = ? WHERE id = ? AND enabled = 1`).run(at + BRIEF_RETRY_MS, t.id);
+        d.audit?.(t.owner, "trigger.defer", { trigger: t.id, outcome: reason });
+        log(`[triggers] ${t.id} deferred: ${reason}`);
+        return r;
+      }
+    }
     const extra: Record<string, unknown> = {
       trigger: { name: t.name, kind: t.kind },
       now: new Date(at).toISOString(),
@@ -207,8 +244,10 @@ export function makeDispatcher(d: DispatcherDeps) {
     };
     const rendered = renderTemplate(t.taskTemplate, templateContext(ctx.payload, extra));
     const folded = opened ? (ctx.siblings ?? []).map((s) => prShapeOf(s.payload)).filter((p): p is PrShape => !!p && p.number !== opened.number) : [];
+    // A brief is rendered whole (goal, the user's words, inputs, steps, done-when, stop-if, report):
+    // the template on the row is its plain-text copy, kept for the editor and the grid.
     const task =
-      rendered.text.trim() +
+      (t.handoff ? renderBriefTask(t.handoff, t.origin) : rendered.text.trim()) +
       (ctx.follow ? "\n" + ctx.follow.preface : "") +
       (opened && folded.length ? "\n" + siblingSection(opened, folded) : "") +
       "\n" +
@@ -240,7 +279,8 @@ export function makeDispatcher(d: DispatcherDeps) {
     const fireId = Number(d.db.prepare(`INSERT INTO trigger_fires (trigger_id, at) VALUES (?, ?)`).run(t.id, at).lastInsertRowid);
     let result: TriggerResult;
     try {
-      const r = await d.startRun({ owner: t.owner, trigger: t, task, repos, ...(ctx.parent ? { after: ctx.parent.box } : {}), startedBy });
+      const seedPlan = t.handoff ? briefPlanLines(t.handoff) : [];
+      const r = await d.startRun({ owner: t.owner, trigger: t, task, repos, ...(ctx.parent ? { after: ctx.parent.box } : {}), startedBy, ...(seedPlan.length ? { seedPlan } : {}) });
       if (r.ok) {
         d.db.prepare(`UPDATE trigger_fires SET box = ? WHERE id = ?`).run(r.box, fireId);
         result = { at, outcome: "started", box: r.box };

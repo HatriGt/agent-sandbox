@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, Pressable, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import * as Clipboard from "expo-clipboard";
-import { api, type ThreadScheduleItem, type ThreadScheduleReject } from "@/lib/api";
+import { api, type ThreadScheduleBrief, type ThreadScheduleItem, type ThreadScheduleReject } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { useTheme } from "@/theme/ThemeContext";
 import { radius } from "@/theme/tokens";
@@ -243,6 +243,111 @@ export function ScheduledCard({
 
 type Run = (id: string, fn: () => Promise<unknown>) => Promise<void>;
 
+/**
+ * What the run will start from (web: thread/ScheduledCard BriefDetails): one line that opens into
+ * the needs with their verdicts, the steps as the run's board will show them, and the stop
+ * conditions. A missing need is the one coloured line — the owner can fix it now.
+ */
+function BriefDetails({ brief: b }: { brief: ThreadScheduleBrief }) {
+  const { palette } = useTheme();
+  const [open, setOpen] = useState(false);
+  const missing = b.needs.filter((n) => n.ok === false);
+  const checked = b.needs.some((n) => n.ok !== undefined);
+  const parts = [`${b.steps.length} ${b.steps.length === 1 ? "step" : "steps"}`];
+  if (b.inputs.length) parts.push(`${b.inputs.length} ${b.inputs.length === 1 ? "input" : "inputs"}`);
+  if (b.needs.length) parts.push(missing.length ? `${missing.length} of ${b.needs.length} needs missing` : checked ? `${b.needs.length} needs ready` : `${b.needs.length} needs`);
+  const needName = (n: ThreadScheduleBrief["needs"][number]) => (n.kind === "cli" ? n.name : `${n.kind}:${n.resolved ?? n.name}`);
+  return (
+    <View style={{ gap: 6 }}>
+      <Pressable onPress={() => setOpen((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: open }} hitSlop={6} style={{ flexDirection: "row", alignItems: "center", gap: 4, alignSelf: "flex-start" }}>
+        <T variant="micro" weight="medium" tone={missing.length ? "default" : "muted"} style={missing.length ? { color: palette.attentionText } : undefined}>
+          Brief · {parts.join(" · ")}
+        </T>
+        <Icon name={open ? "chevron-up" : "chevron-down"} size={12} color={palette.mutedForeground} />
+      </Pressable>
+      {open ? (
+        <View style={{ backgroundColor: palette.muted, borderRadius: radius.lg, padding: 10, gap: 10 }}>
+          {b.needs.length ? (
+            <View style={{ gap: 3 }}>
+              <T variant="micro" tone="faint" style={{ letterSpacing: 0.6 }}>
+                NEEDS
+              </T>
+              {b.needs.map((n) => (
+                <View key={`${n.kind}:${n.name}`} style={{ flexDirection: "row", gap: 6, alignItems: "baseline" }}>
+                  <T variant="micro" mono style={{ width: 10, textAlign: "center", color: n.ok === false ? palette.attentionText : palette.foreground }}>
+                    {n.ok === undefined ? "·" : n.ok ? "✓" : "✗"}
+                  </T>
+                  <T variant="micro" mono style={{ color: n.ok === false ? palette.attentionText : palette.foreground }}>
+                    {needName(n)}
+                  </T>
+                  {n.why ? (
+                    <T variant="micro" mono tone="muted" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+                      {n.why}
+                    </T>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+          <View style={{ gap: 3 }}>
+            <T variant="micro" tone="faint" style={{ letterSpacing: 0.6 }}>
+              STEPS
+            </T>
+            {b.steps.map((s, i) => (
+              <View key={i} style={{ flexDirection: "row", gap: 8 }}>
+                <T variant="micro" mono tone="faint" style={{ width: 14, textAlign: "right" }}>
+                  {i + 1}
+                </T>
+                <T variant="meta" style={{ flex: 1, minWidth: 0 }}>
+                  {s}
+                </T>
+              </View>
+            ))}
+          </View>
+          {b.inputs.length ? (
+            <View style={{ gap: 3 }}>
+              <T variant="micro" tone="faint" style={{ letterSpacing: 0.6 }}>
+                INPUTS
+              </T>
+              {b.inputs.map((i) => (
+                <View key={i.name} style={{ flexDirection: "row", gap: 8 }}>
+                  <T variant="micro" mono tone="muted" numberOfLines={1} style={{ width: 72 }}>
+                    {i.name}
+                  </T>
+                  <T variant="micro" mono style={{ flex: 1, minWidth: 0 }}>
+                    {i.value}
+                  </T>
+                </View>
+              ))}
+            </View>
+          ) : null}
+          <View style={{ gap: 3 }}>
+            <T variant="micro" tone="faint" style={{ letterSpacing: 0.6 }}>
+              DONE WHEN
+            </T>
+            <T variant="meta">{b.doneWhen}</T>
+          </View>
+          {b.stopIf.length ? (
+            <View style={{ gap: 3 }}>
+              <T variant="micro" tone="faint" style={{ letterSpacing: 0.6 }}>
+                STOP IF
+              </T>
+              {b.stopIf.map((s, i) => (
+                <T key={i} variant="meta">
+                  – {s}
+                </T>
+              ))}
+            </View>
+          ) : null}
+          <T variant="micro" mono tone="faint">
+            reports to {b.report}
+          </T>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** Action needed: ink hairline, a soft halo ring, one filled button. */
 function ProposedRow({ it, busy, run }: { it: Item; busy: boolean; run: Run }) {
   const { palette } = useTheme();
@@ -320,9 +425,15 @@ function Row({ it, now, busy, run }: { it: Item; now: number; busy: boolean; run
       <T variant="body" weight="medium" numberOfLines={2}>
         {it.name}
       </T>
+      {it.summary ? (
+        <T variant="meta" tone="muted">
+          {it.summary}
+        </T>
+      ) : null}
       <T variant="meta" tone={it.status === "failed" ? "destructive" : "muted"}>
         {whenLine(it, now)}
       </T>
+      {it.brief ? <BriefDetails brief={it.brief} /> : null}
       <View style={{ flexDirection: "row", gap: 4, alignItems: "center", flexWrap: "wrap" }}>
         {!over ? (
           <PressScale disabled={busy} hitSlop={6} onPress={() => void run(it.id, () => api.setAutomationEnabled(it.id, !it.enabled))} style={{ paddingVertical: 6, paddingHorizontal: 8 }}>

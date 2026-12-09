@@ -15,6 +15,7 @@
 import crypto from "node:crypto";
 import { ALERT_PRESETS, INCIDENT_HARNESS_ID, PRESET_LABEL, normalizeCooldown, type AlertPreset } from "./alert-presets.js";
 import { normalizeFacts, type TaskFacts } from "./trigger-facts.js";
+import { briefFences, briefPlainText, parseBrief, type BriefOrigin, type ScheduleBrief } from "./schedule-brief.js";
 
 export type TriggerKind = "schedule" | "webhook" | "github" | "chain" | "watch";
 export const TRIGGER_KINDS: readonly TriggerKind[] = ["schedule", "webhook", "github", "chain", "watch"];
@@ -478,7 +479,12 @@ export interface AutomateProposal {
   outcome?: string;
   /** `target:` / `into:` / `if:` / `how:` — the grid's structured columns (src/trigger-facts.ts); derived from the text when absent. */
   facts?: TaskFacts;
+  /** A ```schedule fence (src/schedule-brief.ts): the whole handoff, stored on the row and rendered as the run's task. */
+  brief?: ScheduleBrief;
 }
+
+/** A one-line marker's task may be this long; over it, the marker is rejected (never cut) and the chat says to write a brief. */
+export const MARKER_TASK_MAX = 2000;
 
 /** The labelled fields a marker may carry after <when>; anything unlabelled is the task. */
 const FIELD_RE = /^(title|does|summary|repo|gives|outcome|target|into|if|only|how|task):\s*/i;
@@ -495,8 +501,8 @@ const FIELD_KEY: Record<string, MarkerField> = {
  * several of them re-join with " | " so a pipe inside the task survives. The old form — just the
  * task — parses unchanged.
  */
-export function parseMarkerBody(body: string): { task: string } & Pick<AutomateProposal, "title" | "summary" | "repo" | "outcome" | "facts"> {
-  const out: { task: string } & Pick<AutomateProposal, "title" | "summary" | "repo" | "outcome" | "facts"> = { task: "" };
+export function parseMarkerBody(body: string): { task: string; tooLong?: boolean } & Pick<AutomateProposal, "title" | "summary" | "repo" | "outcome" | "facts"> {
+  const out: { task: string; tooLong?: boolean } & Pick<AutomateProposal, "title" | "summary" | "repo" | "outcome" | "facts"> = { task: "" };
   const taskParts: string[] = [];
   const facts: Record<string, string> = {};
   for (const seg of body.split("|")) {
@@ -520,7 +526,10 @@ export function parseMarkerBody(body: string): { task: string } & Pick<AutomateP
       if (REPO_RE.test(r)) out.repo = r;
     } else out[field] = field === "title" ? v.replace(/[.!]+$/, "") : v;
   }
-  out.task = taskParts.join(" | ").slice(0, 500);
+  // Never shortened: a marker past the cap is refused whole (parseAutomateRejects says why), where
+  // a silent slice(0, 500) once handed a scheduled run its step 3 as "look up accoun" (2026-12-09).
+  out.task = taskParts.join(" | ");
+  if (out.task.length > MARKER_TASK_MAX) out.tooLong = true;
   const f = normalizeFacts(facts);
   if (f) out.facts = f;
   return out;
@@ -605,11 +614,39 @@ export function parseWhen(when: string, now = Date.now()): { at: number } | { cr
 export function parseAutomate(log: string, now = Date.now()): AutomateProposal[] {
   const out: AutomateProposal[] = [];
   const seen = new Set<string>();
+  // The brief (a ```schedule fence) is the full handoff; it comes first because it is what the
+  // prompt asks for, and a marker on the same log is the short form for a one-sentence follow-up.
+  for (const f of briefFences(log)) {
+    const { brief } = parseBrief(f.body);
+    if (!brief) continue;
+    const when = parseWhen(brief.when, now);
+    if (!when) continue;
+    const scope = "cron" in when ? "automation" : "scheduled";
+    const task = briefPlainText(brief);
+    const key = `${scope}\n${brief.when.trim()}\n${task.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const facts = normalizeFacts({ target: brief.target, into: brief.into, only: brief.if, how: brief.how });
+    out.push({
+      scope,
+      ...when,
+      task,
+      when: brief.when.trim(),
+      title: brief.title,
+      summary: brief.does,
+      outcome: brief.gives,
+      ...(brief.repo ? { repo: brief.repo } : {}),
+      ...(facts ? { facts } : {}),
+      ...(brief.asked ? { asked: true } : {}),
+      brief,
+    });
+    if (out.length >= MAX_PROPOSALS) return out;
+  }
   for (const m of log.matchAll(AUTOMATE_RE)) {
     const scope = m[1] === "schedule" ? "scheduled" : "automation";
     const asked = m[2] === "?";
-    const { task, ...fields } = parseMarkerBody(m[4]);
-    if (!task) continue;
+    const { task, tooLong, ...fields } = parseMarkerBody(m[4]);
+    if (!task || tooLong) continue;
     const when = parseWhen(m[3], now);
     if (!when || (scope === "automation" && !("cron" in when))) continue;
     // The marker's own text is the key: re-reading the same log must not move a relative time.
@@ -632,11 +669,30 @@ export interface AutomateReject {
 
 export function parseAutomateRejects(log: string, now = Date.now()): AutomateReject[] {
   const out: AutomateReject[] = [];
+  for (const f of briefFences(log)) {
+    const p = parseBrief(f.body);
+    const task = p.title ?? p.brief?.title ?? "schedule brief";
+    const when = (p.when ?? p.brief?.when ?? "").trim();
+    if (p.errors.length) {
+      // Every error, with its line inside the fence: the agent fixes them all in one rewrite.
+      const reason = p.errors
+        .slice(0, 6)
+        .map((e) => `line ${e.line}: ${e.message}`)
+        .join("; ");
+      out.push({ scope: "scheduled", when, task, reason: `the brief could not be read — ${reason}${p.errors.length > 6 ? `; and ${p.errors.length - 6} more` : ""}` });
+      continue;
+    }
+    if (!parseWhen(when, now)) out.push({ scope: "scheduled", when, task, reason: `“${when}” is not a time I understand` });
+  }
   for (const m of log.matchAll(AUTOMATE_RE)) {
     const scope = m[1] === "schedule" ? "scheduled" : "automation";
-    const { task } = parseMarkerBody(m[4]);
+    const { task, tooLong } = parseMarkerBody(m[4]);
     const when = m[3].trim();
     if (!task) continue;
+    if (tooLong) {
+      out.push({ scope, when, task: task.slice(0, 200), reason: `the task is ${task.length} characters; a marker holds ${MARKER_TASK_MAX} — write a \`\`\`schedule brief instead` });
+      continue;
+    }
     const parsed = parseWhen(when, now);
     if (!parsed) out.push({ scope, when, task, reason: `“${when}” is not a time I understand` });
     else if (scope === "automation" && !("cron" in parsed)) out.push({ scope, when, task, reason: "an automation needs a repeating schedule (cron)" });
@@ -752,6 +808,14 @@ export interface TriggerInput {
   outcome?: string;
   /** The grid's structured columns as given by the agent's marker or the editor; the view fills the rest from the text. */
   facts?: TaskFacts;
+  /**
+   * The whole handoff an agent wrote as a ```schedule fence (src/schedule-brief.ts); when present it
+   * is the run's task, not taskTemplate. Named `handoff` on the row because the grid's view already
+   * answers `brief` with the derived task facts (src/trigger-facts.ts).
+   */
+  handoff?: ScheduleBrief;
+  /** The chat the brief came from and what the user asked there; rendered into the run's task. */
+  origin?: BriefOrigin;
   enabled: boolean;
   prComment: boolean;
   /** Quiet: a run that ends with QUIET_MARK (nothing needs the operator) sends no notification. */

@@ -59,6 +59,8 @@ export interface DelegateFlowInput {
   skills?: string[];
   /** Harness rules for the system prompt (src/harness.ts applyHarness `rules`); the task stays clean. */
   rules?: string;
+  /** Steps to seed the plan board with on the first turn (DelegatePlan.seedPlan). */
+  seedPlan?: string[];
   /** Repo setup profiles for this owner (see DelegatePlan.setup). */
   setup?: DelegatePlan["setup"];
   /** Vault secrets granted to this run (see DelegatePlan.secrets). */
@@ -104,6 +106,7 @@ export async function runDelegateFlow(
   }
   if (input.skills) v.plan.skills = input.skills;
   if (input.rules?.trim()) v.plan.rules = input.rules;
+  if (input.seedPlan?.length) v.plan.seedPlan = input.seedPlan;
   if (input.setup) v.plan.setup = input.setup;
   if (input.secrets && Object.keys(input.secrets).length) v.plan.secrets = input.secrets;
 

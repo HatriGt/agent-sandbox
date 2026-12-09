@@ -615,6 +615,13 @@ function Thread() {
                 <DigestCard session={session} fetchKey={outcomeKey} />
               </>
             )}
+            {/* The agent's question, in the list: it scrolls with the transcript and takes the
+                list's one entrance (a card mounted under the list collapsed the list on Android). */}
+            {waiting && merged?.question ? (
+              <FadeInUp key={`q-${merged.question}`} style={{ paddingTop: 8 }}>
+                <QuestionCard question={merged.question} onAnswer={answer} busy={answering} session={session} repo={merged.repos?.[0]?.name ?? null} />
+              </FadeInUp>
+            ) : null}
             {running && (
               <FadeInUp>
                 <View style={{ flexDirection: "row", gap: 10, alignItems: "center", paddingVertical: 12 }}>
@@ -680,7 +687,7 @@ function Thread() {
               }}
             >
               <Icon name="arrow-down" size={14} color={palette.foreground} />
-              <T variant="micro" weight="medium">Latest</T>
+              <T variant="micro" weight="medium">{waiting ? "Action needed" : "Latest"}</T>
             </PressScale>
           </ScalePresence>
         </View>
@@ -743,12 +750,6 @@ function Thread() {
               }}
               onError={(m) => setNote(`Could not add memory — ${m}`)}
             />
-          </FadeInUp>
-        ) : null}
-
-        {waiting && merged?.question ? (
-          <FadeInUp style={{ paddingHorizontal: 16, paddingBottom: 8 }}>
-            <QuestionCard question={merged.question} onAnswer={answer} busy={answering} session={session} repo={merged.repos?.[0]?.name ?? null} />
           </FadeInUp>
         ) : null}
 

@@ -1,6 +1,6 @@
 import * as React from "react";
 import { ArrowUp, Check, ChevronDown, MessageSquareText, Pause, PenLine } from "lucide-react";
-import { parseQuestion } from "@/lib/question";
+import { needsTypedText, parseQuestion } from "@/lib/question";
 import { Button } from "@/components/ui/button";
 import { smartJoin, useVoiceInput } from "@/hooks/useVoiceInput";
 import { VoiceButton } from "@/components/ui/voice-button";
@@ -51,8 +51,26 @@ export function QuestionCard({
     onFinal: (spoken) => setCustom((prev) => prev + smartJoin(prev, spoken)),
   });
 
+  // An option whose label ends with "…" asks for typed text ("Paste the full step…"): picking it
+  // opens the field with the label as the prefix, and the answer is the prefix plus what was typed
+  // — never the bare label, which is what left a live run waiting on 2026-12-09.
+  const typedPrefix = (i: number): string => `${parsed.options[i].split(" | ")[0].replace(/(?:…|\.\.\.)\s*$/, "").trim()}: `;
+  const pick = (i: number) => {
+    setSelected(i);
+    if (needsTypedText(parsed.options[i])) {
+      setOther(true);
+      setCustom(typedPrefix(i));
+      requestAnimationFrame(() => {
+        const el = inputRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      });
+    } else setOther(false);
+  };
+  const typing = other && selected != null;
   const answer = other ? custom.trim() : selected != null ? parsed.options[selected] : "";
-  const canSend = !!answer && !busy;
+  const canSend = !!answer && !busy && !(typing && answer === typedPrefix(selected!).trim());
   const send = () => canSend && onAnswer(answer);
 
   // The card is the thing that needs action, so it takes focus when it appears — unless you are
@@ -75,18 +93,14 @@ export function QuestionCard({
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const n = Number(e.key);
     if (hasOptions && n >= 1 && n <= parsed.options.length) {
-      setOther(false);
-      setSelected(n - 1);
+      pick(n - 1);
       e.preventDefault();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       if (!hasOptions) return;
       e.preventDefault();
-      setOther(false);
-      setSelected((cur) => {
-        const len = parsed.options.length;
-        if (cur == null) return e.key === "ArrowDown" ? 0 : len - 1;
-        return (cur + (e.key === "ArrowDown" ? 1 : -1) + len) % len;
-      });
+      const len = parsed.options.length;
+      const next = selected == null ? (e.key === "ArrowDown" ? 0 : len - 1) : (selected + (e.key === "ArrowDown" ? 1 : -1) + len) % len;
+      pick(next);
     } else if (e.key === "Enter" && canSend) {
       // Enter on another control in the card (Discuss, More context, an unpicked option, Something
       // else) is that control's own press, not "send the current pick".
@@ -151,18 +165,16 @@ export function QuestionCard({
         {hasOptions && (
           <ul role="radiogroup" aria-label="Options" className="flex flex-col gap-1 px-3 pb-2">
             {parsed.options.map((opt, i) => {
-              const on = !other && selected === i;
+              const typed = needsTypedText(opt);
+              const on = selected === i && (typed || !other);
               return (
                 <li key={`${i}:${opt}`}>
                   <button
                     type="button"
                     role="radio"
                     aria-checked={on}
-                    onClick={() => {
-                      setOther(false);
-                      setSelected(i);
-                    }}
-                    onDoubleClick={() => !busy && onAnswer(opt)}
+                    onClick={() => pick(i)}
+                    onDoubleClick={() => !busy && !typed && onAnswer(opt)}
                     className={cn(
                       "flex w-full cursor-pointer items-center gap-3 rounded-md border px-3 py-2.5 text-left text-body transition-colors",
                       on
@@ -196,6 +208,7 @@ export function QuestionCard({
                       ) : (
                         opt
                       )}
+                      {typed && <span className="text-faint text-micro"> · type it in</span>}
                     </span>
                     <kbd className="text-faint hidden sm:inline">{i + 1}</kbd>
                   </button>
@@ -206,25 +219,26 @@ export function QuestionCard({
               <button
                 type="button"
                 role="radio"
-                aria-checked={other}
+                aria-checked={other && selected == null}
                 onClick={() => {
                   setOther(true);
                   setSelected(null);
+                  setCustom((c) => (typing ? "" : c));
                   requestAnimationFrame(() => inputRef.current?.focus());
                 }}
                 className={cn(
                   "flex w-full cursor-pointer items-center gap-3 rounded-md border px-3 py-2.5 text-left text-body transition-colors",
-                  other ? "border-attention bg-attention/10" : "border-transparent hover:border-border hover:bg-muted text-muted-foreground"
+                  other && selected == null ? "border-attention bg-attention/10" : "border-transparent hover:border-border hover:bg-muted text-muted-foreground"
                 )}
               >
                 <span
                   className={cn(
                     "grid size-4.5 shrink-0 place-items-center rounded-full border",
-                    other ? "border-attention bg-attention text-attention-ink" : "border-line-strong"
+                    other && selected == null ? "border-attention bg-attention text-attention-ink" : "border-line-strong"
                   )}
                   aria-hidden
                 >
-                  <IconSwap state={other}>{other ? <Check className="size-3" strokeWidth={3} /> : <PenLine className="size-2.5" />}</IconSwap>
+                  <IconSwap state={other && selected == null}>{other && selected == null ? <Check className="size-3" strokeWidth={3} /> : <PenLine className="size-2.5" />}</IconSwap>
                 </span>
                 Something else…
               </button>
@@ -246,7 +260,7 @@ export function QuestionCard({
                   }
                 }}
                 rows={2}
-                placeholder={voice.state === "listening" ? (voice.interim ? voice.interim : "Listening — speak your answer…") : hasOptions ? "Type a different answer…" : "Type your answer…"}
+                placeholder={voice.state === "listening" ? (voice.interim ? voice.interim : "Listening — speak your answer…") : typing ? "Type what the agent asked for…" : hasOptions ? "Type a different answer…" : "Type your answer…"}
                 aria-label="Your answer"
                 className="text-foreground placeholder:text-muted-foreground w-full resize-none rounded-md bg-transparent px-3 py-2 text-body outline-none"
               />

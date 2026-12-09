@@ -5,6 +5,7 @@ import { scheduleStatus, type ScheduleStatus } from "./thread-schedule.js";
 import { describeWhen, newSecret, nextFire, parseCron, type TriggerInput, type TriggerKind, type TriggerSpec } from "./triggers.js";
 import type { RunFacts } from "./run-facts.js";
 import { briefOf, type TaskFacts } from "./trigger-facts.js";
+import type { BriefOrigin, NeedCheck, ScheduleBrief } from "./schedule-brief.js";
 
 /**
  * Owner-scoped persistence for triggers (the pure rules live in src/triggers.ts). Every read and
@@ -72,6 +73,8 @@ function toRow(r: Record<string, any>): TriggerRow {
     ...(r.summary ? { summary: String(r.summary) } : {}),
     ...(r.outcome ? { outcome: String(r.outcome) } : {}),
     ...(r.facts_json ? { facts: parse<TaskFacts>(r.facts_json, {}) } : {}),
+    ...(r.brief_json ? { handoff: parse<ScheduleBrief | undefined>(r.brief_json, undefined) } : {}),
+    ...(r.origin_json ? { origin: parse<BriefOrigin | undefined>(r.origin_json, undefined) } : {}),
     enabled: !!r.enabled,
     // triggers.concurrency is orphaned: every fire gets its own box; the column is neither read nor written.
     // triggers.budget_json is orphaned: budgets were removed; the column is neither read nor written.
@@ -146,10 +149,11 @@ export function createTrigger(
   // A proposal is always created paused: the agent suggests, the owner enables.
   const enabled = opts.proposed ? false : t.enabled;
   db.prepare(
-    `INSERT INTO triggers (id, owner, name, kind, spec_json, repos_json, task_template, summary, outcome, facts_json, enabled, pr_comment, quiet, proposed, agent, model, provider_id, harness_id, workflow_id, source_box, scope, secret_enc, next_fire, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO triggers (id, owner, name, kind, spec_json, repos_json, task_template, summary, outcome, facts_json, brief_json, origin_json, enabled, pr_comment, quiet, proposed, agent, model, provider_id, harness_id, workflow_id, source_box, scope, secret_enc, next_fire, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
-    id, owner, t.name, t.kind, JSON.stringify(t.spec), t.repos?.length ? JSON.stringify(t.repos) : null, t.taskTemplate, t.summary ?? null, t.outcome ?? null, t.facts ? JSON.stringify(t.facts) : null, enabled ? 1 : 0,
+    id, owner, t.name, t.kind, JSON.stringify(t.spec), t.repos?.length ? JSON.stringify(t.repos) : null, t.taskTemplate, t.summary ?? null, t.outcome ?? null, t.facts ? JSON.stringify(t.facts) : null,
+    t.handoff ? JSON.stringify(t.handoff) : null, t.origin ? JSON.stringify(t.origin) : null, enabled ? 1 : 0,
     t.prComment ? 1 : 0, t.quiet ? 1 : 0, opts.proposed ? 1 : 0, t.agent ?? null, t.model ?? null, t.provider ?? null, t.harnessId ?? null, t.workflowId ?? null, opts.sourceBox ?? null, opts.scope ?? "automation", box.seal(secret),
     computeNextFire({ ...t, enabled }, now), now, now
   );
@@ -161,15 +165,42 @@ export function updateTrigger(db: Db, owner: string, id: string, t: TriggerInput
   const cur = getTrigger(db, owner, id);
   const r = db
     .prepare(
-      `UPDATE triggers SET name = ?, kind = ?, spec_json = ?, repos_json = ?, task_template = ?, summary = ?, outcome = ?, facts_json = ?, enabled = ?,
+      `UPDATE triggers SET name = ?, kind = ?, spec_json = ?, repos_json = ?, task_template = ?, summary = ?, outcome = ?, facts_json = ?, brief_json = ?, enabled = ?,
        pr_comment = ?, quiet = ?, agent = ?, model = ?, provider_id = ?, harness_id = ?, workflow_id = ?, next_fire = ?, updated_at = ? WHERE id = ? AND owner = ?`
     )
     .run(
-      t.name, t.kind, JSON.stringify(t.spec), t.repos?.length ? JSON.stringify(t.repos) : null, t.taskTemplate, t.summary ?? null, t.outcome ?? null, t.facts ? JSON.stringify(t.facts) : null, t.enabled ? 1 : 0,
+      t.name, t.kind, JSON.stringify(t.spec), t.repos?.length ? JSON.stringify(t.repos) : null, t.taskTemplate, t.summary ?? null, t.outcome ?? null, t.facts ? JSON.stringify(t.facts) : null,
+      // The editor's text is the owner's last word: a brief stays only while its plain-text copy is untouched.
+      cur?.handoff && cur.taskTemplate === t.taskTemplate ? JSON.stringify(cur.handoff) : null, t.enabled ? 1 : 0,
       t.prComment ? 1 : 0, t.quiet ? 1 : 0, t.agent ?? null, t.model ?? null, t.provider ?? null, t.harnessId ?? null, t.workflowId ?? null, computeNextFire(t, now, cur?.lastFired != null), now, id, owner
     );
   if (r.changes) touchSource(db, id);
   return r.changes ? getTrigger(db, owner, id) : undefined;
+}
+
+/** The needs check's verdicts, written onto the stored brief (at proposal, and again before each fire). */
+export function setBriefChecks(db: Db, id: string, checks: NeedCheck[], now = Date.now()): void {
+  const r = db.prepare(`SELECT brief_json, source_box FROM triggers WHERE id = ?`).get(id) as { brief_json: string | null; source_box: string | null } | undefined;
+  if (!r?.brief_json) return;
+  const brief = parse<ScheduleBrief | undefined>(r.brief_json, undefined);
+  if (!brief) return;
+  db.prepare(`UPDATE triggers SET brief_json = ?, updated_at = ? WHERE id = ?`).run(JSON.stringify({ ...brief, checks }), now, id);
+  if (r.source_box) bumpScheduleStamp(r.source_box);
+}
+
+/**
+ * A thread with a brief still to run, or running, from it is held: the sleep reaper leaves it so
+ * the scheduled run can link back and a "report: this chat" has somewhere to land. Answers the
+ * reason, or undefined when nothing holds the thread.
+ */
+export function heldBySchedule(db: Db, box: string): string | undefined {
+  const rows = db.prepare(`SELECT name, next_fire, last_result_json FROM triggers WHERE source_box = ? AND brief_json IS NOT NULL`).all(box) as Array<{ name: string; next_fire: number | null; last_result_json: string | null }>;
+  for (const r of rows) {
+    if (r.next_fire !== null) return `"${r.name}" is scheduled from it`;
+    const last = parse<TriggerResult | null>(r.last_result_json, null);
+    if (last?.outcome === "started" && last.box && !last.finished) return `"${r.name}" is running from it`;
+  }
+  return undefined;
 }
 
 export function setEnabled(db: Db, owner: string, id: string, enabled: boolean, now = Date.now()): TriggerRow | undefined {

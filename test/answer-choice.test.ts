@@ -8,6 +8,8 @@ import { openMemoryDb } from "../src/db.ts";
 import { claimNonce, LABEL_MAX, mintNonce, NONCE_TTL_MS, questionChoices, releaseNonce } from "../src/answer-choice.ts";
 import { buildPushMessages } from "../src/push.ts";
 import { parseQuestion, questionChoices as webChoices } from "../web/src/lib/question.ts";
+import { needsTypedText } from "../src/answer-choice.ts";
+import { questionChoices as mobileChoices } from "../mobile/src/lib/question.ts";
 
 const Q = [
   "Which fix should I apply for the flaky checkout test?",
@@ -38,6 +40,19 @@ test("choices: free-form or single-option questions have none; long labels trunc
 
 test("web/mobile parser agrees with the server on labels and answers", () => {
   assert.deepEqual(webChoices(parseQuestion(Q)), questionChoices(Q));
+});
+
+test("choices: an option ending with an ellipsis asks for typed text and is never a one-tap button", () => {
+  // The 2026-12-09 stall: "Resend full step 3" sent as its bare label from a lock screen.
+  const q = ["Step 3 is cut off. What now?", "", "Options:", "- Resend full step 3\u2026", "- Skip step 3", "- Stop here"].join("\n");
+  const c = questionChoices(q);
+  assert.deepEqual(c.map((x) => x.label), ["Skip step 3", "Stop here"]);
+  assert.deepEqual(webChoices(parseQuestion(q)), c);
+  assert.deepEqual(mobileChoices(parseQuestion(q)), c);
+  assert.equal(needsTypedText("Describe it... | in your own words"), true);
+  assert.equal(needsTypedText("Fail open"), false);
+  // Only one tappable option left: no buttons at all, the app handles it as a normal question.
+  assert.deepEqual(questionChoices(["Q?", "", "Options:", "- Type the value\u2026", "- Cancel"].join("\n")), []);
 });
 
 test("push: choice labels + nonce, never the question text or context", () => {

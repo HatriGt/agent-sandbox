@@ -633,6 +633,13 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN invited_with TEXT;
   ALTER TABLE login_states ADD COLUMN invite_code TEXT;
   `,
+  `
+  -- The schedule brief (src/schedule-brief.ts, docs/plan-scheduled-brief.md): the whole handoff an
+  -- agent wrote for a run that starts later, stored whole; origin_json is the chat it came from and
+  -- what the user asked there. task_template keeps a plain-text copy for the grid and the editor.
+  ALTER TABLE triggers ADD COLUMN brief_json TEXT;
+  ALTER TABLE triggers ADD COLUMN origin_json TEXT;
+  `,
 ];
 
 export function openDb(dataDir: string): Db {
