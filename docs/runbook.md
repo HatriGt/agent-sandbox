@@ -695,6 +695,18 @@ on every turn as `/usr/local/bin/figure`) makes it inside the sandbox:
 - **Who draws.** The `review-pr` owner skill (version 7) asks for at most two figures per review
   and only for a measured number, a changed path or a reconstructed sequence; the system prompt
   names the command for any run. One capture is about 1.3 s; the helper and Moli quit when done.
+- **The receipt is a picture too (2026-12-09).** The receipt comment the controller posts under a
+  review or an issue (`formatReceiptComment`, src/triggers.ts) leads with a picture of the
+  console's receipt card: at the finish edge, while the box is still up, the dispatcher's
+  `receiptFigure` dep (src/http.ts) runs `figure receipt --publish --bare --repo <repo> --width 464`
+  inside that box with the owner's token as secret env and the ```receipt fence
+  (`formatReceiptFence`: automation, state, duration, agent, model, tokens, files for a non-review
+  run, questions, verified, siblings) riding in the same stdin as the exports, since an exec cannot
+  take both a secret env and an input. The card (web viz/ReceiptBlock.tsx, the activity cards'
+  sheet) is 26rem, so the page is 464 px. Under the picture one text line keeps the marker the
+  watcher and the follow-up engine look for, and the run link; a run that did not end well still
+  says so in text. No address, no token, a gone box, a Moli failure: the text receipt goes alone,
+  exactly as before, and the controller log says why (`[receipt] no picture from <box>`).
 
 ## A browser in every sandbox (2026-11-11)
 

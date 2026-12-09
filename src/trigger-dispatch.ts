@@ -7,6 +7,8 @@ import {
   admit,
   MAX_DEFERRED_PER_TRIGGER,
   formatReceiptComment,
+  formatReceiptFence,
+  type ReceiptFacts,
   type Admission,
   shouldDestroyBox,
   quietPreamble,
@@ -45,6 +47,12 @@ export interface DispatcherDeps {
   startRun(input: StartRunInput): Promise<{ ok: true; box: string } | { ok: false; question: string }>;
   /** Post a receipt comment on an issue/PR with the owner's GitHub token; answers the comment's web URL when GitHub gave one. */
   postComment?(owner: string, repo: string, number: number, body: string): Promise<string | undefined | void>;
+  /**
+   * A picture of the receipt card (the ```receipt fence drawn and published by the `figure` command
+   * inside the box that just finished, with the owner's token): the <picture> markup, or null when
+   * the box, the token, the address or the browser cannot give one. The text receipt posts either way.
+   */
+  receiptFigure?(owner: string, box: string, repo: string, fence: string): Promise<string | null>;
   audit?(owner: string, action: string, detail: { trigger: string; box?: string; outcome: string }): void;
   publicUrl?: string;
   /**
@@ -379,7 +387,7 @@ export function makeDispatcher(d: DispatcherDeps) {
     const subj = startedBy?.kind === "trigger" ? startedBy.subject : undefined;
     const receiptRepo = subj?.repo;
     if (!group && t.prComment && subj && receiptRepo && d.postComment) {
-      const body = formatReceiptComment({
+      const facts: ReceiptFacts = {
         triggerName: t.name,
         headline: digest.headline,
         box,
@@ -393,7 +401,8 @@ export function makeDispatcher(d: DispatcherDeps) {
         ...(digest.usage ? { usage: digest.usage } : {}),
         ...(digest.startedAt && digest.endedAt ? { durationMs: digest.endedAt - digest.startedAt } : {}),
         ...(d.publicUrl ? { url: `${d.publicUrl.replace(/\/$/, "")}/dashboard/box/${encodeURIComponent(box)}` } : {}),
-      });
+      };
+      const body = formatReceiptComment(facts, await receiptPicture(t.owner, box, receiptRepo, facts));
       try {
         const url = await d.postComment(t.owner, receiptRepo, subj.number, body);
         if (typeof url === "string" && url) markDeliveryReceipt(d.db, id, box, url);
@@ -407,6 +416,17 @@ export function makeDispatcher(d: DispatcherDeps) {
       await fire(c, { parent: { box, digest } }).catch((e) => log(`[triggers] chain ${c.id}: ${(e as Error).message}`));
     }
     return { destroy: shouldDestroyBox(t.spec.destroy, digest.state), hold };
+  }
+
+  /** The receipt card as a picture, when the deps can draw one; a failure is logged and the text receipt goes alone. */
+  async function receiptPicture(owner: string, box: string, repo: string, facts: ReceiptFacts): Promise<string | null> {
+    if (!d.receiptFigure) return null;
+    try {
+      return await d.receiptFigure(owner, box, repo, formatReceiptFence(facts));
+    } catch (e) {
+      log(`[triggers] receipt picture on ${box}: ${(e as Error).message.slice(0, 200)}`);
+      return null;
+    }
   }
 
   /** A box torn down before it finished still frees its slot (and its sibling group closes: nobody can join a gone box). */
@@ -531,8 +551,7 @@ export function makeDispatcher(d: DispatcherDeps) {
       patchDeliveryFactsFor(d.db, t.id, box, m.pr.number, resultFacts(digest, opts.events ?? [], archiveId), opts.quiet === true);
       if (t.prComment && d.postComment && !m.receiptUrl) {
         const with_ = others(m.pr.number);
-        const body =
-          formatReceiptComment({
+        const facts: ReceiptFacts = {
             triggerName: t.name,
             headline: digest.headline,
             box,
@@ -546,7 +565,9 @@ export function makeDispatcher(d: DispatcherDeps) {
             ...(digest.usage ? { usage: digest.usage } : {}),
             ...(digest.startedAt && digest.endedAt ? { durationMs: digest.endedAt - digest.startedAt } : {}),
             ...(d.publicUrl ? { url: `${d.publicUrl.replace(/\/$/, "")}/dashboard/box/${encodeURIComponent(box)}` } : {}),
-          }) + (with_.length ? `\nReviewed together with ${with_.join(", ")} in the same sandbox.` : "");
+            ...(with_.length ? { with: with_ } : {}),
+          };
+        const body = formatReceiptComment(facts, await receiptPicture(t.owner, box, g.repo, facts)) + (with_.length ? `\nReviewed together with ${with_.join(", ")} in the same sandbox.` : "");
         try {
           const url = await d.postComment(t.owner, g.repo, m.pr.number, body);
           if (typeof url === "string" && url) {

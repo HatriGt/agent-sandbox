@@ -33,7 +33,7 @@ const HELP = [
   "picture for a GitHub comment, one per colour scheme, and print the markup to paste.",
   "",
   "  figure <name> [--file fence.md] [--publish] [--repo owner/name] [--width 776] [--scale 2]",
-  "                [--light | --dark] [--out dir]",
+  "                [--light | --dark] [--out dir] [--bare]",
   "",
   "Reads the markdown from --file or stdin: one fenced block (\`\`\`graph … \`\`\`), optionally a line of",
   "text above it. Lines without a fence are refused: the page would draw them as a paragraph.",
@@ -41,7 +41,7 @@ const HELP = [
   "--publish the pair is committed to the repository's " + "@@BRANCH@@" + " branch (the repository of the",
   "current directory, or --repo) and the markup is printed: a <picture> that follows the reader's",
   "colour scheme, then the fence itself collapsed under it. Paste that markup where the figure",
-  "belongs. Exits non-zero with the reason when the picture cannot be made.",
+  "belongs (--bare prints the <picture> alone). Exits non-zero with the reason when the picture cannot be made.",
 ].join("\n");
 
 function b64url(s) { return Buffer.from(s, "utf8").toString("base64url"); }
@@ -122,15 +122,16 @@ function markup(o, urls, md) {
   const lines = ["<picture>"];
   if (urls.dark && urls.light) lines.push('  <source media="(prefers-color-scheme: dark)" srcset="' + dark + '">');
   lines.push('  <img alt="' + o.name.replace(/"/g, "") + '" src="' + light + '" width="' + o.width + '">', "</picture>");
-  lines.push("", "<details>", "<summary><sub>Figure source</sub></summary>", "", md.trim(), "", "</details>");
+  if (!o.bare) lines.push("", "<details>", "<summary><sub>Figure source</sub></summary>", "", md.trim(), "", "</details>");
   return lines.join("\n");
 }
 function parse(argv) {
-  const o = { name: "", file: null, publish: false, repo: null, width: 776, scale: 2, schemes: ["light", "dark"], out: path.join(process.env.TMPDIR || os.tmpdir(), "figures") };
+  const o = { name: "", file: null, publish: false, bare: false, repo: null, width: 776, scale: 2, schemes: ["light", "dark"], out: path.join(process.env.TMPDIR || os.tmpdir(), "figures") };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i], next = () => argv[++i];
     if (a === "--file") o.file = next();
     else if (a === "--publish") o.publish = true;
+    else if (a === "--bare") o.bare = true;
     else if (a === "--repo") o.repo = next();
     else if (a === "--width") o.width = Math.max(320, Math.min(1400, +next() || 776));
     else if (a === "--scale") o.scale = Math.max(1, Math.min(3, +next() || 2));

@@ -94,8 +94,8 @@ function Row({ name, className, children }: { name: (typeof ROWS)[number]; class
   );
 }
 
-/** The tiny mono chip (the reference's `42-Day Streak`): hairline, 5% ground, a 6px dot for the state. */
-function Chip({ tone, children, className }: { tone?: ActivityTone; children: React.ReactNode; className?: string }) {
+/** The tiny mono chip (the reference's `42-Day Streak`): hairline, 5% ground, a 6px dot for the state. The receipt card borrows it. */
+export function Chip({ tone, children, className }: { tone?: ActivityTone; children: React.ReactNode; className?: string }) {
   return (
     <span className={cn("border-foreground/10 bg-foreground/5 inline-flex h-[18px] max-w-full items-center gap-1 rounded-full border px-1.5 font-mono text-[10px] whitespace-nowrap tabular-nums", tone ? "text-foreground/80" : "text-muted-foreground", className)}>
       {tone && <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", tone === "live" && "viz-pulse")} style={{ background: HUE[tone] }} />}

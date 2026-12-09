@@ -274,6 +274,15 @@ of each and asserts the cards updated in place rather than stacking. `node
 .shots/viz-activity-interact.mjs [--dark]` drives the tooltips, the timer's toggle and the row and
 bead hovers that take the head over, printing the head and tooltip text at each step, at 2x
 (`.shots/out/viz-activity-ix-*.png`).
+- **````receipt```** — the run receipt the controller posts under a review or an issue, `key:
+  value` lines: `automation:` (the name), `state:` (done / failed / waiting…), `duration:` (`4:11
+  min`, `38 s`, or seconds), `agent:`, `model:`, `tokens: 424275 in · 3417 out`, `files:`,
+  `questions:`, `verified: yes|no`, `with: #12, #13` (siblings reviewed in the same sandbox),
+  `headline:` (shown only when the state is not done); any other key is a row. One flat sheet in the
+  activity cards' grammar: the duration as the bold figure with a mono unit (tokens or files when
+  there is no duration), the state as a dotted chip, the agent as a chip at the right, the facts as
+  mono rows on the stage. On GitHub the controller posts a picture of it (src/figure-tool.ts) over a
+  one-line text receipt. No automation and no state → plain code.
 
 ### Prose upgrades (no fence)
 

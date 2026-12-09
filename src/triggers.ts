@@ -962,10 +962,56 @@ export interface ReceiptFacts {
    * "Files changed 7" under a review of a 19-file PR, 2026-12-08) or as an alarm.
    */
   review?: boolean;
+  /** Sibling pull requests reviewed in the same sandbox (`#12`, `#13`), for the card. */
+  with?: string[];
 }
 
-/** The PR/issue receipt comment. Only recorded facts; no cost unless the run carried one. */
-export function formatReceiptComment(r: ReceiptFacts): string {
+/** `4:11 min`, `38 s`, `1:02:05 h`: the receipt card's figure with its unit. */
+export function formatDuration(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60), sec = s % 60;
+  if (m < 60) return `${m}:${String(sec).padStart(2, "0")} min`;
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(sec).padStart(2, "0")} h`;
+}
+
+/**
+ * The ```receipt fence the console draws as a card (web viz/ReceiptBlock.tsx): the same recorded
+ * facts as key: value lines. A review run's file count stays out, as it does from the text (it
+ * reads as the PR's number). The `figure` command in the box turns this into the picture.
+ */
+export function formatReceiptFence(r: ReceiptFacts): string {
+  const line = (k: string, v: string | number | undefined | false) => (v === undefined || v === false || v === "" ? [] : [`${k}: ${String(v).replace(/\s*\n\s*/g, " ")}`]);
+  return [
+    "```receipt",
+    ...line("automation", r.triggerName),
+    ...line("state", r.state),
+    ...line("headline", r.state !== "done" && r.headline),
+    ...line("duration", r.durationMs !== undefined && r.durationMs > 0 && formatDuration(r.durationMs)),
+    ...line("agent", r.agentLabel),
+    ...line("model", r.model),
+    ...line("tokens", r.usage && `${r.usage.inputTokens} in · ${r.usage.outputTokens} out`),
+    ...line("files", !r.review && r.files),
+    ...line("questions", r.questions > 0 && r.questions),
+    ...line("verified", r.verified === undefined ? undefined : r.verified ? "yes" : "no"),
+    ...line("with", r.with?.length ? r.with.join(", ") : undefined),
+    "```",
+  ].join("\n");
+}
+
+/**
+ * The PR/issue receipt comment. Only recorded facts; no cost unless the run carried one. With a
+ * `picture` (the receipt card drawn in the box, src/figure-tool.ts) the comment is the picture
+ * over one line that keeps the marker and the link; the facts are in the picture.
+ */
+export function formatReceiptComment(r: ReceiptFacts, picture?: string | null): string {
+  if (picture) {
+    const link = r.url ? `[Open the run](${r.url})` : `machine \`${r.box}\``;
+    const tail: string[] = [];
+    if (r.state !== "done") tail.push(`> ${r.state} · ${escapeValue(r.headline)}`);
+    if (r.questions) tail.push(`> ${r.questions === 1 ? "1 question" : `${r.questions} questions`} waiting on the dashboard`);
+    return [picture, "", `**Agent Sandbox receipt** · ${link}`, ...tail].join("\n");
+  }
   if (r.review) {
     const who = [r.agentLabel, r.model].filter(Boolean).join(" · ");
     const head = [`**Agent Sandbox receipt** · reviewed by automation *${escapeValue(r.triggerName)}*`, ...(who ? [who] : []), ...(r.url ? [`[Open the run](${r.url})`] : [`machine \`${r.box}\``])].join(" · ");

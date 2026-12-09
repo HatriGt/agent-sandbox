@@ -5650,6 +5650,22 @@ const dispatcher = makeDispatcher({
     const r = await ghAsOwner(owner, repo, { method: "POST", path: `/repos/${repo}/issues/${number}/comments`, body: { body: redactor.redact(body) } });
     return typeof r?.html_url === "string" ? r.html_url : undefined;
   },
+  // The receipt card as a picture: `figure` runs in the box that just finished (its browser, its
+  // network) with the owner's token for the publish. The fence rides in the same stdin as the
+  // exports, since an exec cannot take both a secret env and an input. 464 px: the card's 26rem
+  // plus the page's padding. No address, no token, no box → null, and the text receipt goes alone.
+  receiptFigure: async (owner, box, repo, fence) => {
+    if (!cfg.publicUrl || !/^[\w.-]+\/[\w.-]+$/.test(repo)) return null;
+    const creds = await withOwner(owner, () => resolveCredsForBox(hcfg(box), box)).catch(() => undefined);
+    if (!creds?.primaryToken) return null;
+    const r = await execInBox(hcfg(box), box, `cd /tmp && printf '%s' "$ASB_RECEIPT" | /usr/local/bin/figure receipt --publish --bare --repo ${shellQuote(repo)} --width 464 2>/tmp/receipt-figure.err || cat /tmp/receipt-figure.err`, {
+      secretEnv: { GH_TOKEN: creds.primaryToken, GITHUB_TOKEN: creds.primaryToken, ASB_RECEIPT: fence },
+      timeoutMs: 120_000,
+    });
+    const m = /<picture>[\s\S]*?<\/picture>/.exec(r.stdout ?? "");
+    if (!m) console.error(`[receipt] no picture from ${box}: ${(r.stdout ?? "").trim().slice(-300)}`);
+    return m?.[0] ?? null;
+  },
   // A sibling PR (src/pr-siblings.ts) joining the sandbox that reviews the first copy: the same lane
   // as a reply typed in the thread. A mid-turn or asking sandbox refuses; the turn waits in its
   // group and the finish edge sends it.

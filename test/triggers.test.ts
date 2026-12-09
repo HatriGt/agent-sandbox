@@ -213,7 +213,9 @@ test("dispatcher: fires through startRun with trigger provenance; overlapping ev
       return { ok: true, box: `box-${++i}` };
     },
     postComment: async (owner, repo, number, body) => void comments.push({ owner, repo, number, body }),
+    receiptFigure: async (owner, box, repo, fence) => (figures.push({ owner, box, repo, fence }), "<picture>card</picture>"),
   });
+  const figures: any[] = [];
   const payload = { action: "labeled", label: { name: "agent" }, issue: { number: 12 }, repository: { full_name: "o/r" } };
   const match = matchGithub(n.trigger.spec, ["o/r"], "issues", payload);
   assert.ok(match.match);
@@ -232,6 +234,12 @@ test("dispatcher: fires through startRun with trigger provenance; overlapping ev
   await d.onRunFinished("box-1", digest({ box: "box-1" }), calls[0].startedBy, 1);
   assert.equal(comments.length, 1, "receipt comment on by default for GitHub triggers");
   assert.equal(comments[0].number, 12);
+  // The receipt card: the fence went to the box that finished, for its repo, and the picture leads the comment.
+  assert.equal(figures.length, 1);
+  assert.equal(figures[0].box, "box-1");
+  assert.equal(figures[0].repo, "o/r");
+  assert.match(figures[0].fence, /^```receipt\nautomation: /);
+  assert.match(comments[0].body, /^<picture>card<\/picture>\n\n\*\*Agent Sandbox receipt\*\*/);
   assert.equal(d.activeCount(row.id), 1);
 });
 

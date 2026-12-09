@@ -906,3 +906,75 @@ export function parseLayers(src: string): Layer[] | null {
   }
   return out;
 }
+
+// ---------------------------------------------------------------- receipt
+
+export type ReceiptTone = "ok" | "fail" | "live";
+/** ```receipt: the controller's run receipt (src/triggers.ts formatReceiptFence) as `key: value` lines. */
+export interface Receipt {
+  automation: string;
+  state: string;
+  tone: ReceiptTone;
+  headline?: string;
+  /** As written: `4:11 min`, `38 s`; a bare number of seconds is formatted. */
+  duration?: string;
+  agent?: string;
+  model?: string;
+  tokensIn?: number;
+  tokensOut?: number;
+  files?: number;
+  questions?: number;
+  verified?: boolean;
+  /** Sibling pull requests reviewed in the same sandbox (`#12, #13`). */
+  with?: string[];
+  /** Every key the card does not know, kept as a row. */
+  extra: { key: string; value: string }[];
+}
+
+const firstNumber = (s: string): number | undefined => {
+  const m = /-?\d[\d,]*/.exec(s);
+  return m ? Number(m[0].replace(/,/g, "")) : undefined;
+};
+
+/** 251 → `4:11 min`, 38 → `38 s`, 3725 → `1:02:05 h` (the figure the card shows, with its unit). */
+export function formatSeconds(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60), r = s % 60;
+  if (m < 60) return `${m}:${String(r).padStart(2, "0")} min`;
+  return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}:${String(r).padStart(2, "0")} h`;
+}
+
+/** A receipt needs an automation or a state; anything else → null (plain code). */
+export function parseReceipt(src: string): Receipt | null {
+  const rows = parseKv(src);
+  if (!rows) return null;
+  const r: Receipt = { automation: "", state: "", tone: "live", extra: [] };
+  for (const { key, value } of rows) {
+    const k = key.toLowerCase();
+    if (k === "automation" || k === "by") r.automation = value;
+    else if (k === "state" || k === "result") r.state = value;
+    else if (k === "headline") r.headline = value;
+    else if (k === "duration" || k === "took") r.duration = /^\d+(\.\d+)?\s*(s|sec|secs|seconds?)?$/i.test(value) ? formatSeconds(parseFloat(value)) : value;
+    else if (k === "agent") r.agent = value;
+    else if (k === "model") r.model = value;
+    else if (k === "tokens") {
+      const i = /(\d[\d,]*)\s*in\b/i.exec(value), o = /(\d[\d,]*)\s*out\b/i.exec(value);
+      if (i) r.tokensIn = Number(i[1].replace(/,/g, ""));
+      if (o) r.tokensOut = Number(o[1].replace(/,/g, ""));
+      if (!i && !o) r.extra.push({ key, value });
+    } else if (k === "in" || k === "tokens in") r.tokensIn = firstNumber(value);
+    else if (k === "out" || k === "tokens out") r.tokensOut = firstNumber(value);
+    else if (k === "files" || k === "files changed") r.files = firstNumber(value);
+    else if (k === "questions") r.questions = firstNumber(value);
+    else if (k === "verified") r.verified = /^(yes|true|pass|passed|ok)$/i.test(value);
+    else if (k === "with" || k === "reviewed with") r.with = value.split(/[,\s]+/).filter(Boolean);
+    else r.extra.push({ key, value });
+  }
+  if (!r.automation && !r.state) return null;
+  r.state = r.state || "done";
+  const st = r.state.toLowerCase();
+  r.tone = /^(done|ok|pass|passed|succeeded|success)/.test(st) ? "ok" : /fail|error|exit [1-9]/.test(st) ? "fail" : "live";
+  return r;
+}
+

@@ -2511,3 +2511,20 @@ draws the full ticket under that message before the agent's first word.
 
 Proof: `node .shots/jira-context.mjs [--dark]` → `.shots/out/jira-context[-dark]-1100.png`,
 `jira-context-card[-dark]-1100.png`.
+
+## Round: the receipt card (2026-12-09)
+
+The run receipt the controller posts on GitHub (`**Agent Sandbox receipt** · …`) is now a picture
+of a console card, drawn by the sandbox's browser over the render page and published to the
+repository's `asb/review-assets` branch (docs/runbook.md "The receipt is a picture too"). The card
+(` ```receipt ` fence, `viz/ReceiptBlock.tsx`) borrows the activity cards' sheet whole, so nothing
+new was drawn: the mono eyebrow "Agent Sandbox receipt", the run's duration as the 24px bold figure
+with its unit in mono (`4:11 min`; the tokens or the files when no duration was recorded), the state
+as the dotted mono chip, the agent as a chip at the right, then the recorded facts as mono rows on
+the recessed stage (automation, model, tokens, files, questions, verified, reviewed with). A
+headline line in faint mono only when the run did not end well. No icon, no table, no colour
+beyond the state dot. 26rem wide, so the picture is 464 px with the page's padding.
+
+Proof: `node .shots/receipt-card-shot.mjs [fence.md] [width]` → `.shots/receipt-card-{light,dark}.png`
+from the local web build; live on clearingtemp pull requests from #14 on.
+
