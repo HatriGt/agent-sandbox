@@ -210,11 +210,10 @@ const steps = (primary: PrShape) => [
   `3. Post ONE review on that pull request (the body and any inline comments in a single \`gh api repos/<owner>/<repo>/pulls/<number>/reviews\` call, event COMMENT), in the sibling form below. Each pull request gets its own verdict; a sibling is never approved on the strength of the first one.`,
   ``,
   `The sibling form, whatever template a review skill prescribes for a first review (that template is for #${primary.number}; on a sibling it is noise):`,
-  `- the verdict line;`,
+  `- the verdict line first: this pull request's own verdict (the 2026-12-09 proof wrote it a second time at the end; once is enough);`,
   `- "Same change as #${primary.number}" with a link to that review, and the evidence in one sentence (identical diff, or the blob hashes);`,
   `- drift: "none", or one bullet per difference;`,
-  `- what matters only for this base branch, one bullet each, with the code line when there is one;`,
-  `- its own verdict.`,
+  `- what matters only for this base branch, one bullet each, with the code line when there is one.`,
   `No counts table, no "At a glance", no checks table, no repeat of findings already written on #${primary.number}: name them once ("Suggestion 1 on #${primary.number} applies here too") and link. Only the parts that drifted get a full review, under the drift list. Keep the whole sibling comment under 15 lines unless drift makes it longer.`,
 ];
 
