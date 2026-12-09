@@ -56,6 +56,19 @@ for (const it of mine) {
   }
 }
 
+// A private repository's pictures (figure --publish writes blob/<sha>/<path>?raw=true links) need a
+// session the headless browser has not got: fetch each through gh and inline it as a data URI.
+const inlined = new Map();
+function inlineBlob(url) {
+  if (inlined.has(url)) return inlined.get(url);
+  const m = new RegExp("^https://github\.com/" + repo.replace(/[.]/g, "\.") + "/blob/([0-9a-f]{7,40})/([^?\"]+)\?raw=true$").exec(url);
+  if (!m) return url;
+  const bytes = execFileSync("gh", ["api", "-H", "Accept: application/vnd.github.raw", `repos/${repo}/contents/${m[2]}?ref=${m[1]}`], { maxBuffer: 64 << 20 });
+  const data = `data:image/png;base64,${bytes.toString("base64")}`;
+  inlined.set(url, data);
+  return data;
+}
+html = html.replace(/(src|srcset)="([^"]+)"/g, (_, k, v) => `${k}="${inlineBlob(v.replace(/&amp;/g, "&"))}"`);
 const css = dark ? "github-markdown-dark" : "github-markdown-light";
 const page = `<!doctype html><html data-color-mode="${dark ? "dark" : "light"}"><head><meta charset="utf-8">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/github-markdown-css/5.5.1/${css}.min.css">

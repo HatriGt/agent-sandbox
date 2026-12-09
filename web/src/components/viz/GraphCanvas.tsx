@@ -20,6 +20,7 @@ import "@xyflow/react/dist/style.css";
 import dagre from "@dagrejs/dagre";
 import { cn } from "@/lib/utils";
 import type { Dag, DagKind } from "@/lib/viz-extra";
+import { VizFigureContext } from "./viz-fullscreen";
 
 /**
  * The xyflow canvas behind GraphBlock (lazy chunk: xyflow + dagre load only when a graph is on
@@ -83,15 +84,24 @@ function walk(dag: Dag, start: number, dir: "up" | "down"): Set<number> {
 }
 
 function GraphNode({ data }: NodeProps<Node<NodeData>>) {
-  const { name, kind, state, pinned, dir } = data;
-  const [target, source] = dir === "LR" ? [Position.Left, Position.Right] : [Position.Top, Position.Bottom];
+  const [target, source] = data.dir === "LR" ? [Position.Left, Position.Right] : [Position.Top, Position.Bottom];
+  const handle = "!size-1 !min-h-0 !min-w-0 !border-0 !bg-transparent";
+  return (
+    <NodeBody {...data}>
+      <Handle type="target" position={target} className={handle} isConnectable={false} />
+      <Handle type="source" position={source} className={handle} isConnectable={false} />
+    </NodeBody>
+  );
+}
+
+/** The card itself: step = rounded card, decision = diamond, terminal = pill. `children` are the handles. */
+function NodeBody({ name, kind, state, pinned, children }: NodeData & { children?: React.ReactNode }) {
   const tone = cn(
     "transition-[opacity,border-color,background-color] duration-150 ease-(--viz-ease)",
     state === "dim" && "opacity-35",
     state === "focus" ? "border-foreground bg-card" : "border-line-strong bg-card",
     pinned && "ring-foreground/25 ring-2"
   );
-  const handle = "!size-1 !min-h-0 !min-w-0 !border-0 !bg-transparent";
   return (
     <div
       className="group/node relative grid size-full cursor-pointer place-items-center outline-none"
@@ -99,7 +109,7 @@ function GraphNode({ data }: NodeProps<Node<NodeData>>) {
       data-graph-kind={kind}
       title={name}
     >
-      <Handle type="target" position={target} className={handle} isConnectable={false} />
+      {children}
       {kind === "decision" ? (
         <>
           <svg className={cn("absolute inset-0 size-full overflow-visible", state === "dim" && "opacity-35", "transition-opacity duration-150")} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
@@ -125,7 +135,70 @@ function GraphNode({ data }: NodeProps<Node<NodeData>>) {
           <span className="truncate">{name}</span>
         </span>
       )}
-      <Handle type="source" position={source} className={handle} isConnectable={false} />
+    </div>
+  );
+}
+
+/**
+ * The graph as a still picture (VizFigureContext, the render page a sandbox captures): the same
+ * cards and smoothstep edges, placed straight from the dagre layout with no ReactFlow. ReactFlow
+ * draws its edges only after a ResizeObserver has measured the nodes and fits the view after that,
+ * and Moli (the sandbox browser) delivers those observations late or never, so a capture of the
+ * live canvas had no edges or a stale zoom. Colours are tokens; the render page writes them back
+ * as rgb() before the shot. `width` is the picture's column, for the zoom of a wide graph.
+ */
+function GraphFigure({ dag, lay, width }: { dag: Dag; lay: ReturnType<typeof layout>; width: number }) {
+  const avail = Math.max(240, width - 56);
+  const zoom = Math.min(1, avail / Math.max(1, lay.width));
+  const tb = lay.dir === "TB";
+  const edges = dag.edges.map(([a, b], k) => {
+    const sp = lay.pos[a], ss = lay.sizes[a], tp = lay.pos[b], ts = lay.sizes[b];
+    const sourceX = tb ? sp.x + ss.w / 2 : sp.x + ss.w, sourceY = tb ? sp.y + ss.h : sp.y + ss.h / 2;
+    const targetX = tb ? tp.x + ts.w / 2 : tp.x, targetY = tb ? tp.y : tp.y + ts.h / 2;
+    const [path, lx, ly] = getSmoothStepPath({
+      sourceX,
+      sourceY,
+      targetX,
+      targetY,
+      sourcePosition: tb ? Position.Bottom : Position.Right,
+      targetPosition: tb ? Position.Top : Position.Left,
+      borderRadius: 10,
+    });
+    // An arrowhead at the target, pointing the way the last segment runs.
+    const head = tb ? `M${targetX} ${targetY} L${targetX - 4} ${targetY - 8} L${targetX + 4} ${targetY - 8} Z` : `M${targetX} ${targetY} L${targetX - 8} ${targetY - 4} L${targetX - 8} ${targetY + 4} Z`;
+    return { key: `${a}>${b}#${k}`, path, head, lx, ly, label: dag.labels?.[k] };
+  });
+  return (
+    <div className="relative" style={{ width: "100%", height: lay.height * zoom }}>
+      <div className="absolute top-0" style={{ left: `calc(50% - ${(lay.width * zoom) / 2}px)`, width: lay.width, height: lay.height, transform: `scale(${zoom})`, transformOrigin: "0 0" }}>
+        <svg className="absolute top-0 left-0 overflow-visible" width={lay.width} height={lay.height} viewBox={`0 0 ${lay.width} ${lay.height}`} aria-hidden>
+          {edges.map((e) => (
+            <g key={e.key} style={{ opacity: 0.7 }}>
+              <path d={e.path} fill="none" stroke="var(--muted-foreground)" strokeWidth={1.25} />
+              <path d={e.head} fill="var(--muted-foreground)" />
+            </g>
+          ))}
+        </svg>
+        {/* Labels under the cards, as on the live canvas: a chip the layout put on a card stays hidden. */}
+        {edges.map(
+          (e) =>
+            e.label && (
+              <span
+                key={e.key}
+                className="bg-card text-muted-foreground pointer-events-none absolute rounded-md border px-1.5 py-px text-micro font-medium"
+                style={{ left: e.lx, top: e.ly, transform: "translate(-50%, -50%)" }}
+                data-graph-edge-label={e.label}
+              >
+                {e.label}
+              </span>
+            )
+        )}
+        {dag.nodes.map((name, i) => (
+          <div key={i} className="absolute" style={{ left: lay.pos[i].x, top: lay.pos[i].y, width: lay.sizes[i].w, height: lay.sizes[i].h }}>
+            <NodeBody name={name} kind={dag.kinds?.[i] ?? "step"} state="lit" pinned={false} dir={lay.dir} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -245,8 +318,18 @@ export default function GraphCanvas({ dag, fullscreen }: { dag: Dag; fullscreen:
           up: walk(dag, pinIdx, "up").size,
           down: walk(dag, pinIdx, "down").size,
         };
-  // Inline height follows the layout so a 3-node chain is not a tall empty box.
+  // Inline height follows the layout so a 3-node chain is not a tall empty box. In a picture
+  // (VizFigureContext, the column width) the graph is drawn still, at the height it needs.
+  const figure = React.useContext(VizFigureContext);
   const height = Math.min(420, Math.max(160, lay.height + 24));
+  if (figure > 0) {
+    return (
+      <div className="asb-flow p-3">
+        <GraphFigure dag={dag} lay={lay} width={figure} />
+      </div>
+    );
+  }
+
 
   return (
     <div className={cn("flex flex-col", fullscreen && "size-full")}>

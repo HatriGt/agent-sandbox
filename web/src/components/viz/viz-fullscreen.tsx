@@ -10,6 +10,13 @@ import { cn } from "@/lib/utils";
  */
 export const VizFullscreenContext = React.createContext(false);
 
+/**
+ * The picture's column width on the render page a sandbox captures (render.tsx), 0 elsewhere.
+ * A block that caps its height or waits on measurement for the chat column (the graph canvas)
+ * draws itself still and in full instead, since a picture cannot be scrolled or zoomed.
+ */
+export const VizFigureContext = React.createContext(0);
+
 /** Told when a frame's fullscreen opens or closes. */
 export const VizFullscreenGate = React.createContext<((open: boolean) => void) | null>(null);
 

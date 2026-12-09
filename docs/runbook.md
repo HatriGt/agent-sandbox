@@ -667,10 +667,19 @@ on every turn as `/usr/local/bin/figure`) makes it inside the sandbox:
   says the fences have settled. It is public and carries no data of its own.
 - **The browser.** Moli, through the same helper as `browser`, on its own port (9336) so a capture
   never navigates the page the Browser pane shares; `size <w> <h> 2` asks for two device pixels per
-  page pixel. Moli paints an SVG fill or stroke written as `var()` black and clips the graph
-  canvas's 0 x 0 edge layer, so the page writes every computed SVG colour back as a literal and
-  redraws the edges as a plain overlay before it says ready (`settleForMoli`); Chromium is
-  unchanged by that.
+  page pixel, and after the page is ready the viewport is resized to the content's height so the
+  picture ends where the fence ends. What Moli does differently from Chromium, and what the page
+  does about it (`settleForMoli`, `GraphFigure`): an SVG fill or stroke written as `var()` paints
+  black and an `oklch()` one is not drawn at all, so every computed SVG colour is written back as
+  `rgb()` (`web/src/lib/css-color.ts`); an SVG without a `viewBox`, or a stroke width with a unit,
+  paints nothing; `getComputedStyle` reports a transform seconds after the inline style has it;
+  ResizeObserver callbacks arrive late or never, so react-flow never measures its nodes, never
+  draws its edges and never fits the view. The graph therefore draws itself still on the render
+  page from the dagre layout it already has (`GraphFigure` in `GraphCanvas.tsx`, under
+  `VizFigureContext`): same cards, smoothstep edges, arrowheads and label chips, no ReactFlow. The
+  page says ready when the DOM has stopped changing and no fence is still loading its chunk;
+  `<html data-settled>` records how long that took, for a look with `browser eval` when a figure
+  comes out wrong. Three captures in a row are byte-identical (proof in `.shots/moli`).
 - **Publishing.** `--publish` commits the light and dark PNGs through the git data API to the
   repository's `asb/review-assets` branch (an orphan the first time, one commit per publish, the
   working tree untouched) and prints a `<picture>` with a `prefers-color-scheme: dark` source,

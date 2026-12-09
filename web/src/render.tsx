@@ -14,6 +14,8 @@ import "@fontsource-variable/geist-mono";
 import "./index.css";
 
 import { Markdown } from "@/components/ui/markdown";
+import { VizFigureContext } from "@/components/viz/viz-fullscreen";
+import { toRgb } from "@/lib/css-color";
 
 const q = new URLSearchParams(location.search);
 const width = Math.max(320, Math.min(1400, Number(q.get("w")) || 776));
@@ -40,58 +42,17 @@ function fromFragment(): string | null {
 
 /**
  * Moli (the sandbox browser) computes the right colour for an SVG fill or stroke written as var()
- * or oklch() but paints the raw value, so a chart drawn from tokens comes out black; and it clips
- * the graph canvas's edge layer, a 0 x 0 SVG that draws by visible overflow, with arrow markers
- * coloured by var(). Chromium needs none of this and is unchanged by it.
+ * or oklch() but paints the raw value (var() comes out black, an oklch() stroke is not drawn at
+ * all), so every SVG colour is written back as rgb(). Chromium needs none of this and is
+ * unchanged by it. (The graph draws itself still on this page: GraphFigure in GraphCanvas.tsx.)
  */
 function settleForMoli() {
   for (const el of document.querySelectorAll<SVGElement>("svg, svg *")) {
     const cs = getComputedStyle(el);
     for (const prop of ["fill", "stroke", "stop-color"]) {
       const v = cs.getPropertyValue(prop);
-      if (v && !/^(none|currentcolor)$/i.test(v)) { el.style.setProperty(prop, v); el.setAttribute(prop, v); }
+      if (v && !/^(none|currentcolor)$/i.test(v)) { const rgb = toRgb(v); el.style.setProperty(prop, rgb); el.setAttribute(prop, rgb); }
     }
-  }
-  const ns = "http://www.w3.org/2000/svg";
-  for (const flow of document.querySelectorAll<HTMLElement>(".react-flow")) {
-    const edges = flow.querySelector<SVGSVGElement>(".react-flow__edges");
-    const vp = flow.querySelector<HTMLElement>(".react-flow__viewport");
-    if (!edges || !vp) continue;
-    const m = getComputedStyle(vp).transform;
-    const r = flow.getBoundingClientRect();
-    const over = document.createElementNS(ns, "svg");
-    over.setAttribute("width", String(Math.round(r.width)));
-    over.setAttribute("height", String(Math.round(r.height)));
-    over.setAttribute("style", "position:absolute;left:0;top:0;pointer-events:none;overflow:hidden");
-    const g = document.createElementNS(ns, "g");
-    if (m && m !== "none") g.setAttribute("transform", m);
-    for (const path of edges.querySelectorAll<SVGPathElement>("path.react-flow__edge-path")) {
-      const cs = getComputedStyle(path);
-      const d = path.getAttribute("d") || "";
-      const p = document.createElementNS(ns, "path");
-      p.setAttribute("d", d);
-      p.setAttribute("fill", "none");
-      p.setAttribute("stroke", cs.stroke);
-      p.setAttribute("stroke-width", cs.strokeWidth);
-      p.setAttribute("opacity", cs.opacity);
-      if (cs.strokeDasharray && cs.strokeDasharray !== "none") p.setAttribute("stroke-dasharray", cs.strokeDasharray);
-      g.appendChild(p);
-      // An arrowhead on the last segment, in place of the marker.
-      const nums = d.match(/-?\d+(?:\.\d+)?/g)?.map(Number) ?? [];
-      if (nums.length >= 4) {
-        const [x2, y2] = nums.slice(-2), [x1, y1] = nums.slice(-4, -2);
-        const a = Math.atan2(y2 - y1, x2 - x1), L = 7, W = 3.5;
-        const bx = x2 - L * Math.cos(a), by = y2 - L * Math.sin(a);
-        const tri = document.createElementNS(ns, "path");
-        tri.setAttribute("d", `M${x2} ${y2} L${bx - W * Math.sin(a)} ${by + W * Math.cos(a)} L${bx + W * Math.sin(a)} ${by - W * Math.cos(a)} Z`);
-        tri.setAttribute("fill", cs.stroke);
-        tri.setAttribute("opacity", cs.opacity);
-        g.appendChild(tri);
-      }
-    }
-    over.appendChild(g);
-    edges.style.display = "none";
-    flow.appendChild(over);
   }
 }
 
@@ -106,15 +67,32 @@ function Page() {
   }, []);
   useEffect(() => {
     if (md === null) return;
-    // The fences' own effects (layouts, measures, the graph canvas's async pass) need a moment.
-    const t = setTimeout(() => {
+    // Ready when the page has stopped changing: no shimmer (a fence's chunk still loading) and
+    // the DOM the same size three polls in a row. A fixed delay fired before the lazy graph chunk
+    // had landed once. Ten seconds is the ceiling.
+    const t0 = Date.now();
+    let last = -1, same = 0, why = "";
+    const settled = () => {
+      const size = document.body.innerHTML.length;
+      const shimmer = document.querySelector(".shimmer") !== null;
+      why = shimmer ? "shimmer" : size !== last ? "changing" : "";
+      same = size === last && !shimmer ? same + 1 : 0;
+      last = size;
+      return same >= 3;
+    };
+    const id = setInterval(() => {
+      if (!settled() && Date.now() - t0 < 10_000) return;
+      clearInterval(id);
+      // What the capture waited on, for a look from `browser eval` when a figure comes out wrong.
+      document.documentElement.setAttribute("data-settled", `${Date.now() - t0}ms${why ? " " + why : ""}`);
       settleForMoli();
       document.documentElement.setAttribute("data-ready", "1");
-    }, 700);
-    return () => clearTimeout(t);
+    }, 150);
+    return () => clearInterval(id);
   }, [md]);
   return (
-    <div className="text-foreground min-w-0" style={{ width, padding: 24, boxSizing: "content-box" }}>
+    // `width` is the whole picture, padding included, so the viewport equals it and nothing is cut.
+    <div id="figure" className="text-foreground min-w-0" style={{ width, padding: 24, boxSizing: "border-box" }}>
       {md !== null && <Markdown className="prose-agent">{md}</Markdown>}
     </div>
   );
@@ -123,7 +101,9 @@ function Page() {
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <MotionConfig reducedMotion="always">
-      <Page />
+      <VizFigureContext.Provider value={width}>
+        <Page />
+      </VizFigureContext.Provider>
     </MotionConfig>
   </StrictMode>,
 );
