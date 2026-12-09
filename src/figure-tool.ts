@@ -73,7 +73,7 @@ function capture(md, o) {
       // column is measured, not the document: a document's scroll height never drops below the
       // viewport, so a short figure came out 900 px tall with the page's blank under the card.
       const h = Math.ceil(Number(browser(["eval", "document.getElementById('figure').getBoundingClientRect().height"]).trim())) || 900;
-      browser(["size", String(o.width), String(Math.max(240, Math.min(h, 8000))), String(o.scale)]);
+      browser(["size", String(o.width), String(Math.max(120, Math.min(h, 1600))), String(o.scale)]);
       browser(["shot", file]);
       files[scheme] = file;
     }

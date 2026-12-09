@@ -462,7 +462,8 @@ async function act(a) {
   await ensure();
   const agent = a.agent === true;
   // The agent may ask for two device pixels per page pixel (a picture for a GitHub comment); the pane never does.
-  if (agent && a.op === "size") agentVp = { w: clamp(a.w, 320, 1920, 1280), h: clamp(a.h, 240, 1600, 800), dpr: clamp(a.dpr, 1, 3, 1) };
+  // A figure of one short fence is under 240 px tall, so the agent's floor is 120.
+  if (agent && a.op === "size") agentVp = { w: clamp(a.w, 320, 1920, 1280), h: clamp(a.h, 120, 1600, 800), dpr: clamp(a.dpr, 1, 3, 1) };
   const w = agent ? agentVp.w : clamp(a.w, 320, 1920, 1024), h = agent ? agentVp.h : clamp(a.h, 240, 2400, 720);
   // The pane asks for exactly the device pixels it will show (1.25 on a scaled display, under 1
   // when a desktop-width page is shown smaller): a picture drawn at another size is resampled by
@@ -729,7 +730,7 @@ async function cli(argv) {
   else if (verb === "wait") { if (!rest[0]) die("wait needs a selector or the visible words"); const last = rest[rest.length - 1], secs = rest.length > 1 && /^\d+(\.\d+)?$/.test(last) ? +last : 0; a = { op: "wait", q: (secs ? rest.slice(0, -1) : rest).join(" "), ms: secs ? secs * 1000 : 10000 }; }
   else if (verb === "scroll") a = { op: "scroll", dy: +(rest[0] || 600) || 600, x: 400, y: 300 };
   else if (verb === "eval") { if (!rest.length) die("eval needs some JavaScript"); a = { op: "eval", js: rest.join(" ") }; }
-  else if (verb === "size") { if (!(+rest[0] >= 320) || !(+rest[1] >= 240)) die("size needs a width (320 or more) and a height (240 or more)"); a = { op: "size", w: +rest[0], h: +rest[1], dpr: rest[2] ? +rest[2] : 1 }; }
+  else if (verb === "size") { if (!(+rest[0] >= 320) || !(+rest[1] >= 120)) die("size needs a width (320 or more) and a height (120 or more)"); a = { op: "size", w: +rest[0], h: +rest[1], dpr: rest[2] ? +rest[2] : 1 }; }
   else if (verb === "quit") a = { op: "quit" };
   else die("unknown command " + JSON.stringify(verb) + ". Run: browser help");
   a.agent = true;
