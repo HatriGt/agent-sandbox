@@ -254,6 +254,7 @@ const steps = (primary: PrShape) => [
   `- drift: "none", or one bullet per difference;`,
   `- what matters only for this base branch, one bullet each, with the code line when there is one;`,
   `- the evidence (identical diff, or the blob hashes) last, as one or two open lines; nothing in the comment is collapsed, no disclosure block anywhere.`,
+  `Refer to the pull request you are commenting on as "this PR" (or an explicit markdown link \`[#<number>](<its url>)\`), never as a bare \`#<number>\`: GitHub autolinks other pull requests, but a bare number for the comment's own pull request stays plain text (the 2026-12-10 proof left "#338 head" unlinked in the evidence line). Bare \`#${primary.number}\` on a sibling is fine; it is another pull request there.`,
   `No counts table, no "At a glance", no checks table, no repeat of findings already written on #${primary.number}: name them once ("Suggestion 1 on #${primary.number} applies here too") and link. Only the parts that drifted get a full review, under the drift list. Keep the open part of the sibling comment under 12 lines unless drift makes it longer.`,
 ];
 

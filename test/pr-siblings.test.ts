@@ -130,6 +130,9 @@ test("siblings: the payload reader and the words the sandbox gets", () => {
   assert.match(section, /as one or two open lines; nothing in the comment is collapsed/);
   assert.doesNotMatch(section, /<details>/);
   assert.match(section, /git fetch --unshallow origin/);
+  // A bare #N for the comment's own pull request is plain text on GitHub (2026-12-10, "#338 head" unlinked).
+  assert.match(section, /as "this PR" \(or an explicit markdown link/);
+  assert.match(section, /Bare `#318` on a sibling is fine/);
   const turn = siblingTurn(p318, [p319], [p318]);
   assert.match(turn, /^Another pull request by the same author looks like the same change as #318, which you reviewed earlier in this sandbox/);
   assert.match(turn, /You already reviewed #318 here/);
