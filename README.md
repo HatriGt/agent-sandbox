@@ -42,11 +42,11 @@ a tested pull request and a receipt.
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/console-dark.png">
-  <img src="docs/assets/console-light.png" alt="The Agent Sandbox console on a paused run. The agent has asked whether a rate limiter should fail open or closed when Redis is unreachable, with three options to pick from, a plan panel on the right and the machine marked action needed in the sidebar." width="100%">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/console-dark.gif">
+  <img src="docs/assets/console-light.gif" alt="A recording of the Agent Sandbox console while a run streams in. The agent traces a checkout latency regression: a query result, a bar chart of p95 by day, a diff, a test card, a before and after card, metric tiles, a rollout card that updates in place, then a summary table and checklist. The plan panel on the right ticks off each step and the sidebar shows other machines working, asleep and needing an answer." width="100%">
 </picture>
 
-<sub>The console when a run needs you: the question card holds the turn until you answer. A screenshot of the real console, running on the sample thread the project uses for its own UI checks.</sub>
+<sub>The console during a run, recorded from the real UI. The transcript turns the agent's output into charts, test cards, before and after cards and a rollout card that updates in place, while the plan ticks off on the right. The run itself is a scripted sample, not a live agent.</sub>
 
 </div>
 

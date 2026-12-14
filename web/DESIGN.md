@@ -2574,7 +2574,12 @@ The repository README carries the same grammar as the console, drawn as animated
   `prefers-reduced-motion` the reader still sees a complete drawing.
 - **Honesty.** `run` is an illustration and the README says so under it. It shows no timings or
   benchmark figures.
-- **The console screenshot.** `console-light.png` and `console-dark.png` are the real console on
-  the `question` scenario of `.shots/thread-fixture.mjs`, 1440×900 at `--dsf=2`, taken against
-  `npm --prefix web run dev`. Retake both when the thread view changes; the README caption says the
-  data is the sample thread.
+- **The console recording.** `console-light.gif` and `console-dark.gif` are the real console with
+  one run streamed through it by `.shots/readme-demo.mjs`: every controller route is mocked and a
+  scripted log is written into `/watch.sse` step by step, so the transcript's own blocks (chart,
+  test card, before → after, stat tiles, a `journey` card updating in place, table, checklist) and
+  the plan board animate as they do live. 1280×800, one frame every 125 ms, about 23 s, 3 MB each.
+  To retake: `npm --prefix web run dev`, then `node .shots/readme-demo.mjs` and again with
+  `--dark`; each prints the ffmpeg line that builds the GIF. `--still` draws the finished thread
+  page by page and lists any fence that fell back to raw code. The README caption says the run is
+  a scripted sample.
