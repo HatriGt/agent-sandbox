@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openMemoryDb } from "../src/db.ts";
 import {
-  addressedToAgent, admitFollowup, ciTask, classifyEvent, commandOf, commandReply, commandTask, dedupeKey, enabledFor, excerptLog, FOLLOWUP_MARKER, followupLine,
+  addressedToAgent, admitFollowup, ciTask, classifyEvent, commandOf, commandReply, commandTask, commandTurn, dedupeKey, enabledFor, excerptLog, FOLLOWUP_MARKER, followupLine,
+  mergeAsk, mergeMethods, mergeRule, repoRole,
   MAX_ATTEMPTS, MAX_COMMANDS, normalizePrefs, parseAddressed, parseReply, REPLY_CLOSE, REPLY_OPEN, reviewTask, subjectOf, summaryComment, type Signal,
 } from "../src/pr-followups.ts";
 import { makeFollowupEngine, type GhRequest } from "../src/pr-followup-engine.ts";
@@ -144,6 +145,55 @@ test("tasks: same branch, no new PR, untrusted framing, comment ids; ADDRESSED p
   assert.equal(parseReply(`${REPLY_OPEN}\nno close marker`), "no close marker");
 });
 
+test("merge on request: only an explicit ask, only from write access or better; --admin needs admins on both sides", () => {
+  // The ask, in so many words.
+  assert.deepEqual(mergeAsk("force merge this PR now"), { force: true });
+  assert.deepEqual(mergeAsk("merge it"), { force: false });
+  assert.deepEqual(mergeAsk("squash and merge when green"), { force: false, method: "squash" });
+  assert.deepEqual(mergeAsk("admin override and merge this pr after 6.30PM Dubai time"), { force: true });
+  for (const no of ["don't merge yet", "do not merge", "fix the merge conflict", "merge main into this branch", "after the merge, tag it", "review before merging", "add a test"])
+    assert.equal(mergeAsk(no), undefined, no);
+  // GitHub's permission answer → a role; custom roles fall back to the base permission.
+  assert.equal(repoRole({ permission: "admin", role_name: "admin" }), "admin");
+  assert.equal(repoRole({ permission: "write", role_name: "release-manager" }), "write");
+  assert.equal(repoRole({ permission: "read", role_name: "triage" }), "triage");
+  assert.equal(repoRole(undefined), "none");
+  assert.deepEqual(mergeMethods({ allow_merge_commit: true, allow_squash_merge: false, allow_rebase_merge: true }), ["merge", "rebase"]);
+  // The rule.
+  const admin = { login: "alice", role: "admin" as const };
+  const both = { admin: true, push: true, login: "bot" };
+  const granted = mergeRule({ force: true }, admin, both, ["merge"]);
+  assert.ok(granted.ok && granted.grant.force && granted.grant.by === "alice" && !granted.grant.note);
+  // A collaborator may merge, never override.
+  const plain = mergeRule({ force: true }, { login: "bob", role: "write" }, both, ["merge"]);
+  assert.ok(plain.ok && !plain.grant.force && /not an admin/.test(plain.grant.note ?? ""));
+  // The asker is an admin but the connected account is not: no override either.
+  const weakToken = mergeRule({ force: true }, admin, { admin: false, push: true, login: "bot" }, ["merge"]);
+  assert.ok(weakToken.ok && !weakToken.grant.force && /@bot\) is not an admin/.test(weakToken.grant.note ?? ""));
+  assert.match((mergeRule({ force: false }, { login: "eve", role: "read" }, both, ["merge"]) as { reason: string }).reason, /@eve has read access/);
+  assert.match((mergeRule({ force: false }, admin, { admin: false, push: false }, ["merge"]) as { reason: string }).reason, /cannot push/);
+  assert.match((mergeRule({ force: false, method: "squash" }, admin, both, ["merge"]) as { reason: string }).reason, /allows only merge/);
+  // The task: the exception replaces "never merge" and spells the command out.
+  const pr = { repo: REPO, number: 5, branch: "agent/fix" };
+  const c = { id: 12, type: "issue" as const, author: "alice", body: "/agent force merge this PR" };
+  const t = commandTask(pr, c, "force merge this PR", 1, granted);
+  assert.doesNotMatch(t, /never merge/);
+  assert.match(t, /gh pr merge 5 --repo acme\/app --merge --admin/);
+  assert.match(t, /admin override was used/);
+  const soft = commandTask(pr, c, "merge it", 1, plain);
+  assert.match(soft, /gh pr merge 5 --repo acme\/app --merge`/);
+  assert.match(soft, /Never add `--admin`/);
+  assert.match(soft, /not an admin, so the admin override was not granted/);
+  const refused = commandTask(pr, c, "merge it", 1, { ok: false, reason: "@eve has read access on the repository and a merge needs write access or better" });
+  assert.match(refused, /never merge/);
+  assert.match(refused, /Do not merge; say so in the reply/);
+  const turn = commandTurn(pr, c, "merge it", 2, granted);
+  assert.match(turn, /merging only as "Merging" below says/);
+  assert.match(turn, /gh pr merge 5 --repo acme\/app --merge --admin/);
+  assert.match(commandTurn(pr, c, "add docs", 2), /never a force-push or merge/);
+  assert.match(commandTask(pr, c, "add docs", 1), /never merge/);
+});
+
 test("labels: the outcome line and the summary comment", () => {
   assert.equal(followupLine({ kind: "ci", subject: "failing check `test`", attempt: 2, state: "done" }), "Fixed failing check `test` · 2nd attempt");
   assert.equal(followupLine({ kind: "review", subject: "3 review comments", attempt: 1, state: "running" }), "Addressing 3 review comments");
@@ -272,7 +322,15 @@ const issueComment = (body: string, over: Record<string, unknown> = {}) => ({
 });
 
 function setupAnyPr(
-  opts: { prefs?: { keepGreen: boolean; addressReviews: boolean; commandAnywhere: boolean }; prOpen?: boolean; chat?: boolean; clock?: { now: number } } = {}
+  opts: {
+    prefs?: { keepGreen: boolean; addressReviews: boolean; commandAnywhere: boolean };
+    prOpen?: boolean;
+    chat?: boolean;
+    clock?: { now: number };
+    /** The commenter's role on the repo and the owner token's rights, for merge asks. */
+    role?: string;
+    tokenAdmin?: boolean;
+  } = {}
 ) {
   const db = openMemoryDb();
   const calls: GhRequest[] = [];
@@ -293,6 +351,8 @@ function setupAnyPr(
       calls.push(req);
       if (req.path === `/repos/${REPO}/pulls/7`) return { state: opts.prOpen === false ? "closed" : "open", title: "Human PR", head: { ref: "feat/login", sha: "h1", repo: { full_name: REPO } } };
       if (req.path === `/repos/other/repo/pulls/1`) throw new Error("GitHub answered 404");
+      if (req.path === `/repos/${REPO}/collaborators/alice/permission`) return { permission: opts.role === "admin" ? "admin" : "write", role_name: opts.role ?? "write" };
+      if (req.path === `/repos/${REPO}`) return { permissions: { admin: opts.tokenAdmin ?? false, push: true }, allow_merge_commit: true, allow_squash_merge: false, allow_rebase_merge: false };
       return {};
     },
     startFollowup: async (f) => {
@@ -453,6 +513,33 @@ test("engine: /agent on a PR nobody here opened is adopted only when asked to; t
   assert.equal((await engine.handle({ id: "h", owner: "u2" }, "issue_comment", issueComment("/agent hi", { id: 34 }), { adopt: true })).handled, false);
   assert.deepEqual(followupsForBox(db, "u1", "cmd-1").map((f) => [f.kind, f.state, f.attempt]), [["command", "done", 1], ["command", "running", 2]]);
   assert.ok(logs.every((l) => l.id === "h"));
+});
+
+test("engine: a /agent merge ask reads the asker's role and the token's rights; the task allows the merge, --admin only for admins", async () => {
+  const adminSide = setupAnyPr({ role: "admin", tokenAdmin: true, chat: true });
+  const r = await adminSide.engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent force merge this PR now"), { adopt: true });
+  assert.ok(r.handled && r.outcome === "fired");
+  assert.deepEqual(
+    adminSide.calls.filter((c) => !c.method || c.method === "GET").map((c) => c.path),
+    [`/repos/${REPO}/pulls/7`, `/repos/${REPO}/collaborators/alice/permission`, `/repos/${REPO}`]
+  );
+  assert.match(adminSide.starts[0].task, /gh pr merge 7 --repo acme\/app --merge --admin/);
+  assert.doesNotMatch(adminSide.starts[0].task, /never merge/);
+  // The next ask in the window is a turn on the same box, with the same grant.
+  await adminSide.engine.onRunFinished("cmd-1", digest({ box: "cmd-1", headline: "merged" }), `${REPLY_OPEN}\nMerged.\n${REPLY_CLOSE}`, 3);
+  await adminSide.engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent force merge it", { id: 32 }), { adopt: true });
+  assert.equal(adminSide.continues.length, 1);
+  assert.match(adminSide.continues[0].task, /gh pr merge 7 --repo acme\/app --merge --admin/);
+  // A collaborator asking for a force merge gets a plain merge, never the override.
+  const writer = setupAnyPr({ role: "write", tokenAdmin: true });
+  await writer.engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent force merge this PR now"), { adopt: true });
+  assert.match(writer.starts[0].task, /gh pr merge 7 --repo acme\/app --merge`/);
+  assert.match(writer.starts[0].task, /Never add `--admin`/);
+  // An ask that is not about merging reads nothing extra and keeps the rule.
+  const plain = setupAnyPr({ role: "admin", tokenAdmin: true });
+  await plain.engine.handle({ id: "h", owner: "u1" }, "issue_comment", issueComment("/agent add a test"), { adopt: true });
+  assert.deepEqual(plain.calls.filter((c) => !c.method || c.method === "GET").map((c) => c.path), [`/repos/${REPO}/pulls/7`]);
+  assert.match(plain.starts[0].task, /never merge/);
 });
 
 test("engine: adoption needs the owner's token to read the PR; the toggle off skips; a failed run says so", async () => {
