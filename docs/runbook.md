@@ -14,7 +14,7 @@ Live, verified commands. Phase 1 proven on vps 2026-08-16.
 
 ## Phase 1 — VERIFIED end-to-end
 
-### 1a. Boot a microVM + egress
+### 1a. Boot a sandbox + egress
 ```bash
 msb run -d --name p1test --net public --idle-timeout 15m --pull never node -- sleep infinity
 # boot: ~0.5s
@@ -199,14 +199,14 @@ Measured after (same task/host):
 | teardown | 13.1s | **4.5–5.2s** |
 | **boot-to-ready** | **16.0s** | **~8–10s** |
 
-Remaining fixed cost is the msb microVM boot (~4s) itself. Socket path is kept short
+Remaining fixed cost is the msb sandbox boot (~4s) itself. Socket path is kept short
 (`~/.ssh/asb/<hash>.sock`) to stay under the ~104-char Unix-socket limit. Tunable via
 `SSH_PERSIST` (default 120s keeps the master warm between back-to-back delegations).
 
 ### Optimization: warm pool (boot-to-ready ~8-10s → ~4s)
 Keep `MSB_POOL_SIZE` boxes pre-booted from the snapshot AND pre-bootstrapped (claude+gh +
 git/gh auth) idle. A delegation claims one and only copies the repo in — skipping the ~4s
-microVM boot and the bootstrap step. The pool refills on claim (fire-and-forget) so the next
+sandbox boot and the bootstrap step. The pool refills on claim (fire-and-forget) so the next
 delegation is also instant. Pool state = the running `pool-*` boxes on the VPS (survives MCP
 respawns). The MCP server **auto-seeds the pool on start** (fire-and-forget), so you normally
 never touch it. Check state with `npm run pool:status` or the `pool_status` MCP tool; seed/top
@@ -627,7 +627,7 @@ when a task starts. The daily check reports both newer releases and differences 
 
 ## What a sandbox can and cannot reach (audited 2026-11-11)
 
-A box is a libkrun microVM with its own kernel, an overlay root and one virtiofs mount (`/.msb`,
+A box is a sandbox: a libkrun guest with its own kernel, an overlay root and one virtiofs mount (`/.msb`,
 the box's own `sandboxes/<box>/runtime/` on the host — writable from the guest, but per box, so a
 guest writing there lands in its own directory and nowhere else). The guest's only neighbour is its
 gateway (`172.16.21.41`), which answers DNS and nothing else; the compose network (controller, DB,

@@ -1,6 +1,6 @@
 # Threads: the durable unit
 
-A **box** is a holder: a microVM with a workspace, cloned repos and the agent's session files. It
+A **box** is a holder: a sandbox with a workspace, cloned repos and the agent's session files. It
 can fall asleep, be reaped, crash with its host, or be removed by hand. A **thread** is what the
 user actually has: the transcript and context that drove the work, plus the changes that work
 produced. Boxes are replaceable; threads are not. Before 2026-11-18 the fleet list *was* the box

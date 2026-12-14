@@ -13,7 +13,7 @@ new meaning.
 ## 1. What the product becomes
 
 > **Agent Sandbox — your own agent cloud.** Any coding agent, any model, any account. Every run in
-> its own microVM. Always on: manual, scheduled, event-triggered, long-running. When it needs a
+> its own sandbox. Always on: manual, scheduled, event-triggered, long-running. When it needs a
 > decision, it asks instead of guessing.
 
 Why this shape (see the 2026-09-30 discussion): the projects that broke out this year — OpenClaw,
@@ -21,7 +21,7 @@ OpenCode, DeepSeek's `dsh` — are self-hosted, model-agnostic and account-agnos
 agents (Claude Code web, Codex cloud, Cursor cloud) are each locked to one model, one account, one
 cloud; phone remote-control has become a vendor feature; and *harness engineering* is the discipline
 of the year. None of those trending projects gives a hard isolation boundary or a supervision layer.
-We have both. The microVM is why "always on, unattended" is a safe sentence; supervision is what
+We have both. The sandbox is why "always on, unattended" is a safe sentence; supervision is what
 makes it worth leaving on.
 
 Self-host is the identity. Hosted is "we run your agent cloud for you" and stays feature-identical
@@ -39,7 +39,7 @@ Run = Trigger × Harness × Box → Artifact, under Supervision
 |---|---|---|
 | **Trigger** | manual (dashboard / MCP / curl), schedule (cron), event (GitHub, generic webhook, chat message, another run finishing) | manual only; `after:` handoff is the one dependent trigger |
 | **Harness** | driver + model/endpoint + account + skills + hooks + rules + verify + egress + budget | driver ∈ {claude, omp} (`src/agent-kind.ts`), Claude-only model catalog via ccproxy (`src/models.ts`), skills, MCP servers, ask-hook, verify, egress allowlist |
-| **Box** | microVM with repos; tiers, warm pool, sleep/wake, checkpoints, keep | built |
+| **Box** | sandbox with repos; tiers, warm pool, sleep/wake, checkpoints, keep | built |
 | **Artifact** | PR, files, digest, receipt (what ran, asked, verified, cost) | PR + files + digest; no cost, no receipt on the PR |
 | **Supervision** | stops-and-asks, side questions, plan-vs-did, notifications, budgets, audit | built except budgets; push is not built |
 
@@ -276,7 +276,7 @@ links are the reason the app exists.
 CLI), columns = model sources (Anthropic, OpenAI, OpenAI-compatible, local), cells = "isolated ·
 scheduled · event-triggered · asks instead of guessing". Below: the 30-second demo (issue labelled →
 scheduled box on a cheap model → stops and asks → answered from the phone → verified PR with a
-$0.31 receipt). Then the security section (microVM, egress allowlist, secrets out of the box, audit)
+$0.31 receipt). Then the security section (sandbox, egress allowlist, secrets out of the box, audit)
 and a one-command install. Hosted signup is the secondary CTA.
 
 ### Design guidelines (extends `web/DESIGN.md`; that file stays the source of truth for UI decisions)

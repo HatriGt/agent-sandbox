@@ -29,7 +29,7 @@ backports to older commits or tags.
 
 [`docs/security.md`](docs/security.md) is the real document. The short version:
 
-- **The microVM is the boundary that matters.** Every run gets its own KVM guest kernel. Anything the
+- **The sandbox is the boundary that matters.** Every run gets its own KVM guest kernel. Anything the
   agent does inside — including deliberate destruction — ends at that boundary. Host compromise via
   the guest is the highest-severity class of bug here.
 - **The realistic attack is exfiltration, not escape.** A box legitimately holds a GitHub token and

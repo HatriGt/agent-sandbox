@@ -2,8 +2,9 @@
 
 ## Boundaries, strongest first
 
-1. **The microVM (microsandbox / KVM).** Every run is its own guest kernel. Whatever the agent does
-   inside — `rm -rf /`, a fork bomb, a hostile npm postinstall — ends at the VM boundary. Memory and
+1. **The sandbox.** Every run gets its own, and this is the one place the docs spell out what
+   that is: a KVM microVM started by microsandbox on libkrun, with its own guest kernel. Whatever
+   the agent does inside — `rm -rf /`, a fork bomb, a hostile npm postinstall — ends at the VM boundary. Memory and
    lifetime are capped (`MSB_MEMORY`, `--max-duration`). This is the protection for the *host* and it
    does not depend on the model behaving.
 2. **The controller's single bearer token.** Every dashboard route and the MCP endpoint check
@@ -143,7 +144,7 @@ The controller is **single-tenant by design**: one token, one operator, one flee
 
 1. **Identity** — replace the shared bearer with per-user sessions (OIDC/email magic link → short-lived signed session cookie `HttpOnly; Secure; SameSite=Lax` or a JWT with refresh), CSRF protection for cookie auth, and a separate **API key** model for the MCP endpoint (per user, revocable, hashed at rest). The dashboard token in `localStorage` goes away.
 2. **Ownership** — every box, claim, keep marker, title, inbox and MCP/GitHub store must carry a `tenantId`/`userId`; every route resolves the box **through the caller's tenant** (`boxes.find(b => b.owner === user)`) before touching it. Today `session` is a global name — an authenticated user could act on any box.
-3. **Isolation on the host** — per-tenant staging dirs, per-tenant `~/.agent-sandbox/*` (or a database), per-tenant GitHub tokens and MCP configs injected only into that tenant's boxes; microVM network egress policy per tenant.
+3. **Isolation on the host** — per-tenant staging dirs, per-tenant `~/.agent-sandbox/*` (or a database), per-tenant GitHub tokens and MCP configs injected only into that tenant's boxes; sandbox network egress policy per tenant.
 4. **Quotas and rate limits per user** — box count, run minutes, attachment bytes, requests/minute; the current global `MSB_MAX_BOXES` becomes a plan limit.
 5. **Audit log** — who delegated/resumed/destroyed what, when, from where; retained per tenant.
 6. **Secrets** — GitHub tokens and MCP env encrypted at rest with a KMS-held key, not plaintext files on the VPS; redaction lists per tenant.

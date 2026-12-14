@@ -5,7 +5,7 @@ was found, what the controller does differently there, and how to keep it health
 
 ## What an Instabox machine is
 
-- A Firecracker microVM. **No `/dev/kvm`**, so microsandbox (`msb`) cannot boot its own microVMs
+- A Firecracker microVM. **No `/dev/kvm`**, so microsandbox (`msb`) cannot boot its own sandboxes
   inside it. Docker (29.x, overlayfs, cgroup v2) runs fine.
 - A suspended machine is **not** resumed by SSH: the gateway refuses the channel
   ("administratively prohibited: machine … is suspended; start it in the instabox dashboard").

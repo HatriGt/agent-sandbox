@@ -16,7 +16,7 @@ Reproduce the real signal with `npx tsx --test test/<file>.ts`.
 ### The core loop
 | Thing | Where | Notes |
 |---|---|---|
-| Delegate a task to a microVM running Claude Code | `src/msb.ts`, `src/delegate-flow.ts` | microsandbox/KVM on the VPS host; the container SSHes out to drive `msb` |
+| Delegate a task to a sandbox running Claude Code | `src/msb.ts`, `src/delegate-flow.ts` | microsandbox/KVM on the VPS host; the container SSHes out to drive `msb` |
 | Ask-and-stop interactivity | `askHookScript()` in `src/msb.ts` | a `PreToolUse` hook denies every further call while `.agent.question` exists, so the agent genuinely halts |
 | Read-only co-pilot lane | `src/ask.ts` | second agent in the same box; cannot write, cannot steer, capped by `ASK_TIMEOUT_MS` |
 | Resume / steer / answer | `POST /resume.json` | the only way to answer a pending question; queues to an `Inbox` while a run is mid-turn |

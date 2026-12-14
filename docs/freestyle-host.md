@@ -9,7 +9,7 @@ live, and what it costs.
 ## What was verified
 
 - A `freestyle/ubuntu` VM (4 vCPU, 8 GiB, 32 GB, the Free plan's maximum) exposes `/dev/kvm`
-  with nested virtualization on, so microsandbox boots its microVMs inside it. A `node` box
+  with nested virtualization on, so microsandbox boots its sandboxes inside it. A `node` box
   boots in about three seconds and has egress.
 - msb **0.6.9** is the version the controller's flags target. The Freestyle VM must run that
   exact build: the public installer (`get.microsandbox.dev`) ignores a version pin and installs
