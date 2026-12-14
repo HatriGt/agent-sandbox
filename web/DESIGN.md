@@ -2561,12 +2561,12 @@ The repository README carries the same grammar as the console, drawn as animated
 `docs/assets/` by one script, `node docs/assets/build.mjs`. Edit the script, not the SVG files.
 
 - **Four pictures, two schemes each.** `hero` (mark, wordmark, a pill cycling through where a run
-  can start), `run` (one delegated thread that ticks off its plan and reaches a pull request on its own), `flow` (entry points, controller, microVM, what comes back) and `logo` (the mark alone).
+  can start), `run` (one delegated thread that ticks off its plan and reaches a pull request on its own), `flow` (entry points, controller, sandbox, what comes back) and `logo` (the mark alone).
   Each is written as `-light.svg` and `-dark.svg` and the README picks one with `<picture>`, so it
   follows the reader's GitHub theme. Grounds are transparent.
 - **Tokens, not new colours.** The script converts the `oklch()` values of Light and Graphite from
   `index.css`. Colour appears only as state: the live dot, the green of done, the lit face of the
-  mark. The question card keeps an ink hairline (principle 1) and the microVM keeps one because it
+  mark. The question card keeps an ink hairline (principle 1) and the sandbox tile keeps one because it
   is the isolation boundary; everything else is a surface, a tile or a pill.
 - **GitHub's limits.** The files load through an `<img>`: no script, no web font, no external
   reference. Type is the system sans and mono stack, so leave slack around every label.
@@ -2583,3 +2583,6 @@ The repository README carries the same grammar as the console, drawn as animated
   `--dark`; each prints the ffmpeg line that builds the GIF. `--still` draws the finished thread
   page by page and lists any fence that fell back to raw code. The README carries no caption
   under it.
+- **One word for the box.** The README and its artwork say "sandbox". "KVM microVM", libkrun and
+  the guest kernel are named once, in the README's Security section, where the detail earns its
+  place. The self-host prerequisites still list KVM because it is something to install.

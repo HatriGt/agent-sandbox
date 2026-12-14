@@ -168,7 +168,7 @@ function hero(t) {
 <rect width="${W}" height="${H}" fill="url(#dots)" mask="url(#m)"/>
 ${mark(t, W / 2 - 34, 26, 68)}
 <text class="word rise" style="animation-delay:.15s" x="${W / 2}" y="168" text-anchor="middle">Agent Sandbox</text>
-<text class="tag rise" style="animation-delay:.3s" x="${W / 2}" y="206" text-anchor="middle">Your own agent cloud. Any coding agent, any model, every run in its own microVM.</text>
+<text class="tag rise" style="animation-delay:.3s" x="${W / 2}" y="206" text-anchor="middle">Your own agent cloud. Any coding agent, any model, every run in its own sandbox.</text>
 <g class="rise" style="animation-delay:.45s">
   <rect class="pill" x="${px}" y="246" width="${pillW}" height="40" rx="20"/>
   <circle class="live breathe" cx="${px + 22}" cy="266" r="4"/>
@@ -179,7 +179,7 @@ ${starts
   )
   .join("\n")}
 </g>`;
-  return svg(W, H, "Agent Sandbox. Your own agent cloud: any coding agent, any model, every run in its own microVM.", css, body);
+  return svg(W, H, "Agent Sandbox. Your own agent cloud: any coding agent, any model, every run in its own sandbox.", css, body);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -313,7 +313,7 @@ ${statePill("Starting", dotIdle, B.during(0.05, 2.2), 84)}
 ${statePill("Working", dotLive, B.during(2.5, 9.7), 86)}
 ${statePill("Done", dotOk, B.during(10.0, undefined, true), 66)}
 ${you(B, 0.4, 432, "Upgrade the repo to Node 22, fix whatever breaks, open a PR")}
-${work(160, "microVM up · owner/api cloned · branch agent/node-22", B.show(1.6))}
+${work(160, "sandbox up · owner/api cloned · branch agent/node-22", B.show(1.6))}
 ${work(184, "planned 4 steps · nothing here needs a decision from you", B.show(2.6))}
 <g ${B.show(3.2)}>
   <rect class="tile" x="${left}" y="${py}" width="560" height="170" rx="14"/>
@@ -352,7 +352,7 @@ ${sceneB}`;
   return svg(
     W,
     H,
-    "One delegated run that finishes on its own: you ask for a Node upgrade, a microVM boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything.",
+    "One delegated run that finishes on its own: you ask for a Node upgrade, a sandbox boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything.",
     css,
     body,
   );
@@ -410,7 +410,7 @@ function flow(t) {
     })
     .join("\n");
 
-  // Host and microVM.
+  // Host and sandbox.
   const hX = 560;
   const hW = 232;
   const vmX = hX + 14;
@@ -473,8 +473,8 @@ ${dutyPills}
 <text x="${hX + 18}" y="${top + 32}" font-size="15" font-weight="600">Box host</text>
 <text class="muted" x="${hX + 18}" y="${top + 52}" font-size="12.5">your VPS or a cloud VM</text>
 <rect class="tile" x="${vmX}" y="${vmY}" width="${vmW}" height="${vmH}" rx="12" stroke="${t.ink}" stroke-width="1.25"/>
-<text x="${vmX + 16}" y="${vmY + 26}" font-weight="600">microVM</text>
-<text class="mono muted" x="${vmX + 16}" y="${vmY + 44}" font-size="11.5">KVM · its own kernel</text>
+<text x="${vmX + 16}" y="${vmY + 26}" font-weight="600">Sandbox</text>
+<text class="mono muted" x="${vmX + 16}" y="${vmY + 44}" font-size="11.5">isolated · one per run</text>
 ${insideRows}
 
 ${outPills}`;
@@ -486,7 +486,7 @@ ${outPills}`;
   return svg(
     W,
     H,
-    "Architecture: console, phone, IDE, scripts and triggers all reach one controller, which drives a box host over SSH. Each run is a KVM microVM holding the driver agent, the ask gate, a read-only co-pilot and an egress allowlist. A transcript, questions, a diff, a pull request, a receipt and memory come back.",
+    "Architecture: console, phone, IDE, scripts and triggers all reach one controller, which drives a box host over SSH. Each run is a sandbox holding the driver agent, the ask gate, a read-only co-pilot and an egress allowlist. A transcript, questions, a diff, a pull request, a receipt and memory come back.",
     css,
     body,
   );

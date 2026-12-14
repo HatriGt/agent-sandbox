@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 614" width="960" height="614" role="img" aria-label="One delegated run that finishes on its own: you ask for a Node upgrade, a microVM boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything.">
-<title>One delegated run that finishes on its own: you ask for a Node upgrade, a microVM boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 614" width="960" height="614" role="img" aria-label="One delegated run that finishes on its own: you ask for a Node upgrade, a sandbox boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything.">
+<title>One delegated run that finishes on its own: you ask for a Node upgrade, a sandbox boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything.</title>
 <style>
   text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;fill:#f4f4f5;font-size:14px}
   .muted{fill:#9d9da6}
@@ -77,7 +77,7 @@
 </g>
 <g opacity="1" style="animation:s5 15s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="152" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
-    <text class="mono muted" x="142" y="160">microVM up · owner/api cloned · branch agent/node-22</text>
+    <text class="mono muted" x="142" y="160">sandbox up · owner/api cloned · branch agent/node-22</text>
   </g>
 <g opacity="1" style="animation:s6 15s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="176" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>

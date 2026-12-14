@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
-  <img src="docs/assets/hero-light.svg" alt="Agent Sandbox. Your own agent cloud: any coding agent, any model, every run in its own microVM." width="100%">
+  <img src="docs/assets/hero-light.svg" alt="Agent Sandbox. Your own agent cloud: any coding agent, any model, every run in its own sandbox." width="100%">
 </picture>
 
 <p>
@@ -19,12 +19,12 @@
 [![Node](https://img.shields.io/badge/node-%E2%89%A520-18181b?logo=node.js&logoColor=white)](package.json)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-18181b?logo=typescript&logoColor=white)](tsconfig.json)
 [![MCP](https://img.shields.io/badge/MCP-any%20client-18181b)](https://modelcontextprotocol.io)
-[![Isolation](https://img.shields.io/badge/isolation-KVM%20microVM-4f63e6)](docs/security.md)
+[![Isolation](https://img.shields.io/badge/isolation-a%20sandbox%20per%20run-4f63e6)](docs/security.md)
 
 </div>
 
 Hand a task to an agent, or let your tools hand it one: a new issue, a failing check, a nightly
-schedule, a `/agent` comment on a pull request. The run happens inside a throwaway KVM microVM on
+schedule, a `/agent` comment on a pull request. The run happens inside a throwaway sandbox on
 hardware you control. It asks when it needs a decision instead of guessing, and it comes back with
 a tested pull request and a receipt.
 
@@ -32,7 +32,7 @@ a tested pull request and a receipt.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/run-dark.svg">
-  <img src="docs/assets/run-light.svg" alt="One delegated run that finishes on its own: you ask for a Node upgrade, a microVM boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything." width="100%">
+  <img src="docs/assets/run-light.svg" alt="One delegated run that finishes on its own: you ask for a Node upgrade, a sandbox boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything." width="100%">
 </picture>
 
 <sub>An illustration of one delegated run: from a typed task to a verified pull request, with nobody watching.</sub>
@@ -73,11 +73,11 @@ a tested pull request and a receipt.
 Vendor-hosted coding agents are each locked to one model, one account and one cloud. Self-hosted
 agents are model-agnostic but run on a shared kernel with nobody watching. Agent Sandbox is the
 third option: a small controller that runs **any** coding agent on **any** model inside a
-**hardware-isolated microVM**, supervises it while it works, and keeps a record of what it did.
+**isolated sandbox**, supervises it while it works, and keeps a record of what it did.
 
 | The worry | What Agent Sandbox does about it |
 |---|---|
-| Is it safe to run unattended? | Every run is its own KVM guest kernel ([microsandbox](https://github.com/microsandbox/microsandbox)). An `rm -rf /`, a fork bomb or a hostile postinstall ends at the VM boundary. Egress is an allowlist. |
+| Is it safe to run unattended? | Every run is its own sandbox, walled off from the host and from every other run. An `rm -rf /`, a fork bomb or a hostile postinstall ends at the sandbox boundary. Egress is an allowlist. |
 | It guessed instead of asking. | The agent writes a question and a `PreToolUse` hook denies every further tool call until you answer. It cannot barrel on. |
 | What is it doing right now? | Live tool events stream to the console and to MCP. A second, read-only agent in the same box answers questions about the run without pausing the driver. |
 | I only find out it was stuck the next morning. | Push notifications to the phone app, webhooks, and a question card that deep-links to the answer. |
@@ -94,15 +94,15 @@ comment, or from a cron schedule is the same object, visible and drivable from e
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
-  <img src="docs/assets/flow-light.svg" alt="Architecture: console, phone, IDE, scripts and triggers all reach one controller, which drives a box host over SSH. Each run is a KVM microVM holding the driver agent, the ask gate, a read-only co-pilot and an egress allowlist. A transcript, questions, a diff, a pull request, a receipt and memory come back." width="100%">
+  <img src="docs/assets/flow-light.svg" alt="Architecture: console, phone, IDE, scripts and triggers all reach one controller, which drives a box host over SSH. Each run is a sandbox holding the driver agent, the ask gate, a read-only co-pilot and an egress allowlist. A transcript, questions, a diff, a pull request, a receipt and memory come back." width="100%">
 </picture>
 
 </div>
 
 1. **Delegate.** A `delegate` call ships the repos, or your uncommitted working tree, to the
    controller. The same handler serves the console, MCP clients, scripts and triggers.
-2. **Isolate.** The controller reaches a box host over SSH and starts a microVM (libkrun on KVM)
-   with its own kernel and an egress allowlist. The host can be your VPS, a Freestyle VM, an
+2. **Isolate.** The controller reaches a box host over SSH and starts a sandbox with an
+   egress allowlist. The host can be your VPS, a Freestyle VM, an
    Instabox machine, or any machine with `msb`. Credentials are short-lived and are never stored
    in the box.
 3. **Work.** The driver you picked runs the task while tool events stream out live. A read-only
@@ -123,7 +123,7 @@ through its own UI. The full flow, with sequence diagrams, is in
 
 | Capability | What you get |
 |---|---|
-| **One microVM per run** | Warm pool for fast starts, sleep and wake with the workspace intact, pin a machine so it is never reaped, checkpoints and revert points, memory and disk tiers. |
+| **One sandbox per run** | Warm pool for fast starts, sleep and wake with the workspace intact, pin a machine so it is never reaped, checkpoints and revert points, memory and disk tiers. |
 | **Asks instead of guessing** | Structured question cards with typed options, side questions, on-demand secrets injected for one step only, and an in-box gate that makes the pause real. |
 | **A conversation, not a log** | Messages reach the agent mid-turn through an inbox, queued follow-ups can be edited or sent now, and a stop is a seam rather than a crash. |
 | **Threads outlive boxes** | The transcript and the changes survive a box that falls asleep, is reaped or loses its host. A thread can be brought back on a fresh box or moved between hosts. |
@@ -301,7 +301,10 @@ The host is protected by hardware regardless of what the agent does. The threat 
 a prompt-injected agent exfiltrating the credentials a box legitimately holds, so the defences are
 deterministic rather than model-mediated:
 
-- **A microVM per run** with its own kernel, capped memory and lifetime.
+- **A sandbox per run, and what that means here.** Each sandbox is a KVM microVM started by
+  [microsandbox](https://github.com/microsandbox/microsandbox) on libkrun: its own guest kernel,
+  capped memory and a capped lifetime. Nothing is shared with the host kernel, which is the
+  difference from a container.
 - **Egress allowlist** derived from the run's providers plus what you add. Everything else is
   refused at the machine's network edge.
 - **Secrets kept out of the box.** GitHub accounts, provider keys and MCP credentials are encrypted
@@ -343,7 +346,7 @@ Start with [`docs/README.md`](docs/README.md).
 | Doc | What it answers |
 |---|---|
 | [status.md](docs/status.md) | What is built, what is next, what is broken |
-| [architecture.md](docs/architecture.md) | How a request flows from MCP call to running microVM |
+| [architecture.md](docs/architecture.md) | How a request flows from MCP call to running sandbox |
 | [lifecycle.md](docs/lifecycle.md) | How long a machine lives and why it stops |
 | [security.md](docs/security.md) | Threat model, isolation boundary, what a token can do |
 | [self-hosting.md](docs/self-hosting.md) | Running your own controller, single operator or multi-user |
