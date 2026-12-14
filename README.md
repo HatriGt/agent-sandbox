@@ -32,10 +32,10 @@ a tested pull request and a receipt.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/run-dark.svg">
-  <img src="docs/assets/run-light.svg" alt="Two delegated runs. In the first, the agent reproduces a bug, names the root cause, stops to ask you a question, then verifies the fix and opens a pull request. In the second, it plans a Node upgrade, works through every step, verifies and opens a pull request without asking anything." width="100%">
+  <img src="docs/assets/run-light.svg" alt="One delegated run that finishes on its own: you ask for a Node upgrade, a microVM boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything." width="100%">
 </picture>
 
-<sub>An illustration of two delegated runs: one stops for a decision that is yours, the other goes from the task to a pull request on its own. The pause is real: a hook in the machine denies every tool call until the question is answered.</sub>
+<sub>An illustration of one delegated run: from a typed task to a verified pull request, with nobody watching.</sub>
 
 </div>
 

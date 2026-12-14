@@ -183,13 +183,13 @@ ${starts
 }
 
 // ---------------------------------------------------------------------------------------------
-// run: two delegated runs, one that stops to ask and one that finishes on its own
+// run: one delegated run, from the task to the pull request with nobody watching
 // ---------------------------------------------------------------------------------------------
 
 function run(t) {
   const W = 960;
-  const H = 672;
-  const T = 30; // seconds for one loop: scene one, then scene two
+  const H = 614;
+  const T = 15; // seconds for one loop
   const pct = (s) => `${n((s / T) * 100)}%`;
   const frames = [];
   let k = 0;
@@ -247,7 +247,6 @@ function run(t) {
   };
   const dotIdle = (x, y) => `<circle cx="${x}" cy="${y}" r="3.5" fill="${t.faint}"/>`;
   const dotLive = (x, y) => `<circle class="live breathe" cx="${x}" cy="${y}" r="3.5"/>`;
-  const dotAsk = (x, y) => `<circle class="ink" cx="${x}" cy="${y}" r="3.5"/>`;
   const dotOk = (x, y) => `<circle class="ok" cx="${x}" cy="${y}" r="3.5"/>`;
 
   const title = (sc, name, meta, metaX) => `<g ${sc.during(0.05, undefined, true)}>
@@ -300,53 +299,8 @@ ${steps
 </g>`;
   };
 
-  // Scene one: the agent stops for a decision that is yours to make.
-  const A = scene(0, 15.2, true);
-  const qy = 248;
-  const sceneA = `${title(A, "Root cause and fix for issue #412", "owner/shop · claude-code", 276)}
-${statePill("Starting", dotIdle, A.during(0.05, 2.5), 84)}
-${statePill("Working", dotLive, A.during(2.8, 5.9), 86)}
-${statePill("Needs you", dotAsk, A.during(6.2, 9.3), 106)}
-${statePill("Working", dotLive, A.during(9.6, 12.0), 86)}
-${statePill("Done", dotOk, A.during(12.3, undefined, true), 66)}
-${you(A, 0.4, 404, "Find the root cause of issue #412 and fix the bug, open a PR")}
-${work(160, "microVM up · owner/shop cloned · read issue #412", A.show(1.9))}
-${work(184, "wrote a failing test · reproduced: two coupons give a total of −$4.00", A.show(3.3))}
-<g ${A.show(4.7)}>
-  <rect class="tile" x="${left}" y="198" width="600" height="36" rx="18"/>
-  <text x="${left + 18}" y="221" font-size="13" font-weight="600">Root cause</text>
-  <text class="mono" x="${left + 100}" y="220.5">src/cart/total.ts adds every discount, then never floors the total</text>
-</g>
-<g ${A.show(6.2)}>
-  <rect class="tile" x="${left}" y="${qy}" width="560" height="126" rx="14" stroke="${t.ink}" stroke-width="1.25"/>
-  <text class="label" x="${left + 20}" y="${qy + 28}">Question · every further tool call is denied until you answer</text>
-  <text x="${left + 20}" y="${qy + 56}" font-size="15.5" font-weight="500">Refuse the second coupon, or let the total stop at zero?</text>
-  <rect class="pill" x="${left + 20}" y="${qy + 76}" width="118" height="32" rx="16"/>
-  <text x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Stop at zero</text>
-  <rect class="pill" x="${left + 148}" y="${qy + 76}" width="150" height="32" rx="16"/>
-  <text x="${left + 223}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Refuse the coupon</text>
-  <g ${A.show(9.0, 0)}>
-    <rect class="ink" x="${left + 20}" y="${qy + 76}" width="118" height="32" rx="16"/>
-    <text class="on-ink" x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13" font-weight="500">Stop at zero</text>
-    <text class="muted" x="${left + 540}" y="${qy + 96.5}" text-anchor="end" font-size="12.5">you answered</text>
-  </g>
-  <g ${A.during(6.5, 9.0)}><circle class="ink breathe" cx="${left + 536}" cy="${qy + 24}" r="4"/></g>
-</g>
-${work(406, "edited src/cart/total.ts · the failing test now passes", A.show(10.2))}
-${work(430, "verify: npm test passed", A.show(11.0))}
-${results(A, 12.4, `<text class="mono muted" x="${left + 356}" y="473.5" text-anchor="end">closes #412</text>`, "1 question · 2 files")}
-${rail(A, [
-  ["Delegate", 0.4],
-  ["Isolate", 1.9],
-  ["Reproduce", 3.3],
-  ["Root cause", 4.7],
-  ["Ask", 6.2],
-  ["Verify", 11.0],
-  ["Pull request", 12.4],
-])}`;
-
-  // Scene two: nothing to decide, so the run goes from the task to the pull request on its own.
-  const B = scene(16, 13, false);
+  // Nothing to decide, so the run goes from the task to the pull request on its own.
+  const B = scene(0, 13.2, true);
   const py = 204;
   const plan = [
     ["Bump Node in .nvmrc, package.json and the CI matrix", 4.2],
@@ -357,7 +311,7 @@ ${rail(A, [
   const sceneB = `${title(B, "Upgrade to Node 22", "owner/api · claude-code", 192)}
 ${statePill("Starting", dotIdle, B.during(0.05, 2.2), 84)}
 ${statePill("Working", dotLive, B.during(2.5, 9.7), 86)}
-${statePill("Done", dotOk, B.during(10.0), 66)}
+${statePill("Done", dotOk, B.during(10.0, undefined, true), 66)}
 ${you(B, 0.4, 432, "Upgrade the repo to Node 22, fix whatever breaks, open a PR")}
 ${work(160, "microVM up · owner/api cloned · branch agent/node-22", B.show(1.6))}
 ${work(184, "planned 4 steps · nothing here needs a decision from you", B.show(2.6))}
@@ -388,30 +342,17 @@ ${rail(B, [
   ["Pull request", 10.0],
 ])}`;
 
-  // The switch above the card: which of the two runs is playing.
-  const segW = 212;
-  const trackX = W / 2 - segW;
-  frames.push(`@keyframes thumb{0%,${pct(15.5)}{transform:none}${pct(16.1)},${pct(29.3)}{transform:translateX(${segW}px)}${pct(29.9)},100%{transform:none}}`);
-  const tabs = `<rect class="pill" x="${trackX}" y="6" width="${segW * 2}" height="40" rx="20"/>
-<rect class="tile" x="${trackX + 4}" y="10" width="${segW - 8}" height="32" rx="16" style="animation:thumb ${T}s cubic-bezier(.65,0,.35,1) infinite both"/>
-<text x="${trackX + segW / 2}" y="31" text-anchor="middle" font-size="13.5" font-weight="500">Stops to ask you</text>
-<text x="${trackX + segW * 1.5}" y="31" text-anchor="middle" font-size="13.5" font-weight="500">Finishes on its own</text>`;
-
-  const body = `${tabs}
-<g transform="translate(0 58)">
-<rect class="surface" x="${cx}" y="12" width="${cw}" height="498" rx="16"/>
+  const body = `<rect class="surface" x="${cx}" y="12" width="${cw}" height="498" rx="16"/>
 ${mark(t, left, 31, 24, { animate: false })}
 <rect x="${cx}" y="72" width="${cw}" height="1" fill="${t.hairline}"/>
-${sceneA}
-${sceneB}
-</g>`;
+${sceneB}`;
 
   const css = `${base(t)}
   ${frames.join("\n  ")}`;
   return svg(
     W,
     H,
-    "Two delegated runs. In the first, you ask for the root cause of an issue and a fix: the agent reproduces the bug, names the root cause, stops to ask you a question, then verifies the fix and opens a pull request. In the second, you ask for a Node upgrade: the agent plans, works through every step, verifies and opens a pull request without asking anything.",
+    "One delegated run that finishes on its own: you ask for a Node upgrade, a microVM boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything.",
     css,
     body,
   );
