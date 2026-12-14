@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for taking a look. This is a young project and the surface area is unusual (microVMs, MCP,
+Thanks for taking a look. This is a young project and the surface area is unusual (sandboxes, MCP,
 in-box hooks), so this file is mostly about *how to work on it without needing a VPS*.
 
 ## The dev loop

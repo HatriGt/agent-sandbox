@@ -18,7 +18,7 @@ remains the only deploy step. A React Native / Expo companion app lives in `mobi
 ## What the product is
 
 > **Agent Sandbox — your own agent cloud.** Any coding agent, any model, any account. Every run in
-> its own microVM. Always on: manual, scheduled, event-triggered, long-running. When it needs a
+> its own sandbox. Always on: manual, scheduled, event-triggered, long-running. When it needs a
 > decision, it asks instead of guessing.
 
 That sentence is the direction (plan: `docs/plan-agent-cloud.md`). What exists **today**:
@@ -42,7 +42,7 @@ That sentence is the direction (plan: `docs/plan-agent-cloud.md`). What exists *
 - **Walk-away:** mobile push + `asb://` deep links; harness bundles (export/import) and
   two-harness compare; "tries several approaches" (2-3 parallel attempts, scored, one PR —
   `src/attempts.ts`). **Planned:** public harness gallery.
-- **Box:** built — a hardware-isolated microVM per run, warm pool, sleep/wake, checkpoints, keep.
+- **Box:** built — a hardware-isolated sandbox per run, warm pool, sleep/wake, checkpoints, keep.
 
 Every feature must be expressible as a field of one primitive, or it is out of scope:
 `Run = Trigger × Harness × Box → Artifact, under Supervision`.
@@ -75,8 +75,8 @@ uncommitted working tree), away from the desk (phone), and absent (CI/scripts).
 
 ## Product Purpose
 
-Run any coding agent, on any model and account, inside a throwaway microVM; be asked when it needs
-a decision; get a verified pull request back. The microVM is why "always on, unattended" is a safe
+Run any coding agent, on any model and account, inside a throwaway sandbox; be asked when it needs
+a decision; get a verified pull request back. The sandbox is why "always on, unattended" is a safe
 sentence; supervision is what makes it worth leaving on. How you reach it is your choice.
 Any capability that works on only one entry path is a bug in the strategy.
 
@@ -90,7 +90,7 @@ Vendor cloud agents are each locked to one model, one account, one cloud; the po
 agents are model-agnostic but have no hard isolation boundary or supervision layer. Four things a
 neighbouring agent-runner does not have together:
 
-- **microVM isolation** (microsandbox/KVM), not containers — a hard boundary around
+- **Sandbox isolation** (a KVM guest per run, via microsandbox), not containers — a hard boundary around
   model-generated code.
 - **Asks instead of guessing.** A `PreToolUse` hook denies every further tool call while a
   question sentinel exists, so the agent genuinely waits for the answer.
