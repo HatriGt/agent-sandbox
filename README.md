@@ -46,8 +46,6 @@ a tested pull request and a receipt.
   <img src="docs/assets/console-light.gif" alt="A recording of the Agent Sandbox console while a run streams in. The agent traces a checkout latency regression: a query result, a bar chart of p95 by day, a diff, a test card, a before and after card, metric tiles, a rollout card that updates in place, then a summary table and checklist. The plan panel on the right ticks off each step and the sidebar shows other machines working, asleep and needing an answer." width="100%">
 </picture>
 
-<sub>The console during a run, recorded from the real UI. The transcript turns the agent's output into charts, test cards, before and after cards and a rollout card that updates in place, while the plan ticks off on the right. The run itself is a scripted sample, not a live agent.</sub>
-
 </div>
 
 <table>

@@ -2581,5 +2581,5 @@ The repository README carries the same grammar as the console, drawn as animated
   the plan board animate as they do live. 1280×800, one frame every 125 ms, about 23 s, 3 MB each.
   To retake: `npm --prefix web run dev`, then `node .shots/readme-demo.mjs` and again with
   `--dark`; each prints the ffmpeg line that builds the GIF. `--still` draws the finished thread
-  page by page and lists any fence that fell back to raw code. The README caption says the run is
-  a scripted sample.
+  page by page and lists any fence that fell back to raw code. The README carries no caption
+  under it.
