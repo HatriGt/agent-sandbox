@@ -1,6 +1,6 @@
 # Roadmap — sandbox as a service
 
-**Framing (2026-09-06).** Agent Sandbox is a hosted SaaS: we provide microVM sandboxes as a
+**Framing (2026-09-06).** Agent Sandbox is a hosted SaaS: we provide sandboxes as a
 service, reachable from the dashboard, from AI agents/IDEs over MCP, or from scripts. Free for all
 during beta; self-hosting free forever. The roadmap optimizes two numbers during beta —
 **time-to-first-magic-moment** (activation) and **runs-per-user-per-week** (retention) — while

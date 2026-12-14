@@ -7,7 +7,7 @@ Start with **[status.md](status.md)** — what is shipped, what is in flight, wh
 | Doc | What it answers |
 |---|---|
 | [status.md](status.md) | What is built and working right now, what is next, what is broken |
-| [architecture.md](architecture.md) | How a request flows, from MCP call to a running microVM |
+| [architecture.md](architecture.md) | How a request flows, from MCP call to a running sandbox |
 | [lifecycle.md](lifecycle.md) | How long a machine lives, and why it stops when it does |
 | [runbook.md](runbook.md) | Operating it: deploy, recover, diagnose |
 | [mobile-release.md](mobile-release.md) | Shipping the phone app: OTA vs APK, the Actions build, app anatomy |

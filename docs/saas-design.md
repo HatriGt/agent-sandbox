@@ -137,7 +137,7 @@ the operator. A box with no row (pre-migration) belongs to nobody but the operat
 | **GitHub credentials** | one `gh-tokens.json` | Phase 2: `user_integrations(user_id, kind, login, secret_enc)`; only the owner's tokens are resolved for clone/PR; encrypted with a controller key (`SECRETS_KEY`, 32 B) using AES-256-GCM |
 | **MCP servers for the agent** | one `mcp.json` copied into every box | Phase 2: per-user `mcp_servers`; the bootstrap writes *the owner's* set into the box |
 | **Staging dir on host** | `/root/agent-sandbox-staging/<box>` | unchanged — box-scoped, validated name; wiped on teardown |
-| **microVM** | root inside; egress allowlist global; 1 GiB | unchanged per box; per-plan sizing/egress later; **no two users ever share a VM** — a box is claimed by exactly one owner for its lifetime |
+| **Sandbox** | root inside; egress allowlist global; 1 GiB | unchanged per box; per-plan sizing/egress later; **no two users ever share a VM** — a box is claimed by exactly one owner for its lifetime |
 | **Model access** | one `ANTHROPIC_*` for all boxes (via ccproxy) | Phase 3: per-user key or metered shared key; usage attributed to `user_id` from the run record |
 | **Quota** | `MSB_MAX_BOXES` global | `users.max_boxes` (default `USER_MAX_BOXES`, 2) checked in delegate *before* claiming; global cap still applies |
 | **Audit** | client address | `user_id` on every event; queryable per user |

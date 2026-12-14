@@ -8,7 +8,7 @@ one shared muscle on the VPS.
 
 ```
 Cursor (Mac, stdio) ─ local edits ─┐
-Claude web/phone/CI ─ HTTPS+token ─┤→ same msb + warm pool (VPS) → microVMs → Claude Code → PR
+Claude web/phone/CI ─ HTTPS+token ─┤→ same msb + warm pool (VPS) → sandboxes → Claude Code → PR
 ```
 
 Guiding rule: **build only what the goal needs now.** Phase 1 ships the feature. Phase 2 is a
@@ -171,7 +171,7 @@ ssh extra-opts; `index.ts`/`http.ts` share handlers. Post-1: multi-repo + on-dem
 > docker compose up -d --build`. Traefik on `dokploy-network` still routes the domain.
 
 ## Deploy (Dokploy) — how the container reaches msb
-The container does NOT run msb (needs KVM/microVMs on the host). It **SSHes to the VPS host** to
+The container does NOT run msb (needs KVM on the host). It **SSHes to the VPS host** to
 drive msb — same code, just `VPS_SSH=root@<host>` + `SSH_EXTRA_OPTS=-i /root/.ssh/id_ed25519 -o
 StrictHostKeyChecking=accept-new`, with the key mounted read-only. Traefik terminates TLS at
 `agent-sandbox.example.com` → container `:8787` (binds `0.0.0.0` in-container only, never

@@ -115,7 +115,7 @@ claude -p ── mcp__code__search / mcp__code__run ──▶ server.js (MCP std
 gabe's four layers, each one verified in a real box before relying on it (§8): `vm` context with
 null-prototype global and string-only bridge; `node --permission --allow-fs-read=<runner>,<xdir>`
 (needs Node ≥ 22.13 in the image — **check**; if older, that layer is dropped and the rest holds);
-`env -i`; `unshare -rn` if the microVM kernel allows user namespaces, else nothing (the box egress
+`env -i`; `unshare -rn` if the sandbox kernel allows user namespaces, else nothing (the box egress
 allowlist still applies and `fetch` does not exist in the context); `ulimit -t` + a wall-clock timer.
 Bridge is JSON lines on stdin/stdout in both directions — we own both ends, so no reply files.
 
@@ -194,7 +194,7 @@ Report the table in this doc. If it fails: keep opt-in, write down why, stop.
 
 ### 7.1 Results (2026-11-15) — fake-server bench
 
-Bench: `bench/code-mode/` (README has the reproduce command). One throwaway microVM from
+Bench: `bench/code-mode/` (README has the reproduce command). One throwaway sandbox from
 `agent-claude:202611120630` (Claude Code 2.1.322, 1G, 2 vCPU), production flags from
 `claudeLaunchSh`, the production system prompt, the deployed hooks, model **`ak-claude-opus-4.8`**
 via ccproxy, runs sequential and interleaved, raw stream-json kept. Fake 13-tool tracker server
@@ -369,7 +369,7 @@ The bake pin is in (`IMAGE_PINNED_PACKAGES`, claude image only) but has not run:
 
 ## 10. Spike findings (2026-11-15)
 
-Measured in a throwaway microVM booted from `agent-claude:202611120630` (the image the pool boxes run;
+Measured in a throwaway sandbox booted from `agent-claude:202611120630` (the image the pool boxes run;
 removed afterwards), with the hooks and MCP config copied read-only from a warm pool box.
 
 | Question | Answer |
@@ -448,7 +448,7 @@ search → run → run… with every refusal-before-running read and acted on.
 
 ### 11. Phase 2a e2e (2026-11-15)
 
-One throwaway microVM `e2e-cm-1794729815` from `agent-claude:202611120630` (Claude Code 2.1.322,
+One throwaway sandbox `e2e-cm-1794729815` from `agent-claude:202611120630` (Claude Code 2.1.322,
 node v26.7.0), `npm i -g @modelcontextprotocol/sdk@1.32.2`, the deployed hooks, `settings.json` and
 `stream-fmt.js` copied read-only from a pool box; removed afterwards. The install shell was the
 real `mcpInstallSh({conf, specs: [], codeMode: {on: true}})` from `dist/msb.js` with

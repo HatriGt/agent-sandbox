@@ -1,12 +1,12 @@
 # Sandbox lifecycle — how long a machine lives, and why
 
-A machine is a microVM that exists for one delegated task. Three timers and one operator action decide
+A machine is a sandbox that exists for one delegated task. Three timers and one operator action decide
 how long it stays:
 
 | Mechanism | Today (`.env`) | What it does | Reversible? |
 |---|---|---|---|
-| `--max-duration` | `MSB_MAX_DURATION=1h` | Hard cap on the microVM's lifetime from boot. msb kills it regardless of state. | No — the rootfs is gone. |
-| `--idle-timeout` | `MSB_IDLE_TIMEOUT=15m` | msb **stops** the microVM after this long without activity. The rootfs (workspace, `.agent.*` sentinels, the Claude session) survives on disk. | **Yes** — `msb start` (what `resume` does first) brings it back with the same session. |
+| `--max-duration` | `MSB_MAX_DURATION=1h` | Hard cap on the sandbox's lifetime from boot. msb kills it regardless of state. | No — the rootfs is gone. |
+| `--idle-timeout` | `MSB_IDLE_TIMEOUT=15m` | msb **stops** the sandbox after this long without activity. The rootfs (workspace, `.agent.*` sentinels, the Claude session) survives on disk. | **Yes** — `msb start` (what `resume` does first) brings it back with the same session. |
 | pool idle timeout | `MSB_POOL_IDLE_TIMEOUT` (hours) | Same stop, for **unclaimed** warm boxes, so the pool does not drain between tasks. The maintainer reaps and refills. | n/a (never claimed) |
 | `teardown` | dashboard **Destroy**, MCP `teardown` | Stops and removes the box. Workspace and session are discarded. | No. |
 

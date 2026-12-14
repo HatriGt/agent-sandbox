@@ -31,7 +31,7 @@ flowchart LR
     STG[/root/agent-sandbox-staging/&lt;box&gt;]
   end
 
-  subgraph VM["microVM per run (libkrun/KVM)"]
+  subgraph VM["Sandbox per run (libkrun/KVM)"]
     CC[Claude Code<br/>claude -p stream-json]
     WS[/workspace<br/>repo · .agent.log · .agent.question]
     PX[ccproxy → model]
@@ -113,7 +113,7 @@ sequenceDiagram
   participant C as Controller
   participant P as Warm pool
   participant H as Host (ssh)
-  participant V as microVM
+  participant V as Sandbox
 
   U->>C: POST /delegate.json {task, repos[], attachments[]}
   C->>C: validate task, repo owner/name, attachments ≤8
