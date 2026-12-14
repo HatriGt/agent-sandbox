@@ -2555,3 +2555,23 @@ writes a ` ```schedule ` brief and three places show it, none of them new drawin
 Proof: `.shots/thread-fixture.mjs done out --schedule=brief --interact=brief`, `… scheduled out`,
 `… question out --typed --interact=typed`, light and dark (`.shots/brief-*.png`).
 
+## README artwork (2026-12-14)
+
+The repository README carries the same grammar as the console, drawn as animated SVG in
+`docs/assets/` by one script, `node docs/assets/build.mjs`. Edit the script, not the SVG files.
+
+- **Four pictures, two schemes each.** `hero` (mark, wordmark, a pill cycling through where a run
+  can start), `run` (one thread from task to pull request, with the question card holding the
+  turn), `flow` (entry points, controller, microVM, what comes back) and `logo` (the mark alone).
+  Each is written as `-light.svg` and `-dark.svg` and the README picks one with `<picture>`, so it
+  follows the reader's GitHub theme. Grounds are transparent.
+- **Tokens, not new colours.** The script converts the `oklch()` values of Light and Graphite from
+  `index.css`. Colour appears only as state: the live dot, the green of done, the lit face of the
+  mark. The question card keeps an ink hairline (principle 1) and the microVM keeps one because it
+  is the isolation boundary; everything else is a surface, a tile or a pill.
+- **GitHub's limits.** The files load through an `<img>`: no script, no web font, no external
+  reference. Type is the system sans and mono stack, so leave slack around every label.
+- **Motion.** CSS keyframes only. The resting state of every picture is its last frame, so with
+  `prefers-reduced-motion` the reader still sees a complete drawing.
+- **Honesty.** `run` is an illustration and the README says so under it. It shows no timings or
+  benchmark figures.

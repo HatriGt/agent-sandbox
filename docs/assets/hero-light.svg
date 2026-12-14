@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 336" width="960" height="336" role="img" aria-label="Agent Sandbox. Your own agent cloud: any coding agent, any model, every run in its own microVM.">
+<title>Agent Sandbox. Your own agent cloud: any coding agent, any model, every run in its own microVM.</title>
+<style>
+  text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;fill:#18181b;font-size:14px}
+  .muted{fill:#62626c}
+  .faint{fill:rgba(24,24,27,.34)}
+  .mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;font-size:12px}
+  .label{font-size:11px;font-weight:500;fill:#62626c}
+  .surface{fill:rgba(24,24,27,.045)}
+  .tile{fill:#ffffff}
+  .pill{fill:rgba(24,24,27,.06)}
+  .ink{fill:#18181b}
+  .on-ink{fill:#ffffff}
+  .live{fill:#1f5ed9}
+  .ok{fill:#007f3d}
+  .breathe{animation:breathe 1.8s ease-in-out infinite}
+  @keyframes breathe{0%,100%{opacity:1}50%{opacity:.3}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  .mk-line{stroke-dasharray:1;animation:mk-draw 1.1s cubic-bezier(.22,1,.36,1) both}
+  .mk-fold{animation-delay:.35s}
+  .mk-face{animation:mk-in .7s .9s backwards,mk-glow 3.6s 1.6s ease-in-out infinite}
+  @keyframes mk-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+  @keyframes mk-in{from{opacity:0}}
+  @keyframes mk-glow{0%,100%{opacity:.9}50%{opacity:.5}}
+  .word{font-size:58px;font-weight:650;letter-spacing:-2.2px}
+  .tag{font-size:19px;fill:#62626c;letter-spacing:-.2px}
+  .rise{animation:rise .8s cubic-bezier(.22,1,.36,1) both}
+  @keyframes rise{from{opacity:0;transform:translateY(8px)}}
+  .ph{opacity:0;animation:swap 16.799999999999997s cubic-bezier(.22,1,.36,1) infinite both}
+  .ph0{opacity:1}
+  @keyframes swap{0%{opacity:0;transform:translateY(6px)}2.4%{opacity:1;transform:none}16.67%{opacity:1;transform:none}19.07%,100%{opacity:0;transform:translateY(-6px)}}
+</style>
+<defs>
+  <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="11" cy="11" r="1" fill="rgba(24,24,27,.16)"/></pattern>
+  <radialGradient id="fade" cx="50%" cy="46%" r="52%"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <mask id="m"><rect width="960" height="336" fill="url(#fade)"/></mask>
+</defs>
+<rect width="960" height="336" fill="url(#dots)" mask="url(#m)"/>
+<g transform="translate(446 26) scale(1.06)">
+  <rect width="64" height="64" rx="15" fill="#18181b"/>
+  <path class="mk-face" d="M32 33.5 51.5 23.7v17.8L32 51.3V33.5Z" fill="#6b7cff" opacity=".9"/>
+  <g fill="none" stroke="#fafafa" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+    <path class="mk-line" pathLength="1" d="M32 11 54 22v20L32 53 10 42V22L32 11Z"/>
+    <path class="mk-line mk-fold" pathLength="1" d="M10 22l22 11 22-11M32 33v20"/>
+  </g>
+</g>
+<text class="word rise" style="animation-delay:.15s" x="480" y="168" text-anchor="middle">Agent Sandbox</text>
+<text class="tag rise" style="animation-delay:.3s" x="480" y="206" text-anchor="middle">Your own agent cloud. Any coding agent, any model, every run in its own microVM.</text>
+<g class="rise" style="animation-delay:.45s">
+  <rect class="pill" x="328" y="246" width="304" height="40" rx="20"/>
+  <circle class="live breathe" cx="350" cy="266" r="4"/>
+  <text class="ph ph0" style="animation-delay:1.2s" x="488" y="271" text-anchor="middle" font-weight="500">Started from the console</text>
+  <text class="ph" style="animation-delay:4s" x="488" y="271" text-anchor="middle" font-weight="500">Started from an IDE over MCP</text>
+  <text class="ph" style="animation-delay:6.8s" x="488" y="271" text-anchor="middle" font-weight="500">Started from a /agent comment</text>
+  <text class="ph" style="animation-delay:9.6s" x="488" y="271" text-anchor="middle" font-weight="500">Started from a nightly schedule</text>
+  <text class="ph" style="animation-delay:12.4s" x="488" y="271" text-anchor="middle" font-weight="500">Started from a failing check</text>
+  <text class="ph" style="animation-delay:15.2s" x="488" y="271" text-anchor="middle" font-weight="500">Started from your phone</text>
+</g>
+</svg>

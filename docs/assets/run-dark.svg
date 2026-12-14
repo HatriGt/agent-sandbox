@@ -1,0 +1,155 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 574" width="960" height="574" role="img" aria-label="One run: a task is delegated, a microVM boots, the agent works, stops to ask a question, is answered, verifies and opens a pull request.">
+<title>One run: a task is delegated, a microVM boots, the agent works, stops to ask a question, is answered, verifies and opens a pull request.</title>
+<style>
+  text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;fill:#f4f4f5;font-size:14px}
+  .muted{fill:#9d9da6}
+  .faint{fill:rgba(244,244,245,.36)}
+  .mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;font-size:12px}
+  .label{font-size:11px;font-weight:500;fill:#9d9da6}
+  .surface{fill:rgba(255,255,255,.05)}
+  .tile{fill:rgba(255,255,255,.085)}
+  .pill{fill:rgba(255,255,255,.09)}
+  .ink{fill:#f4f4f5}
+  .on-ink{fill:#111318}
+  .live{fill:#75a9ff}
+  .ok{fill:#55c483}
+  .breathe{animation:breathe 1.8s ease-in-out infinite}
+  @keyframes breathe{0%,100%{opacity:1}50%{opacity:.3}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  @keyframes rail{0%,2%{transform:scaleX(0)}4.5%,9.5%{transform:scaleX(0)}12%,17.5%{transform:scaleX(0.2)}20%,26.5%{transform:scaleX(0.4)}29%,51%{transform:scaleX(0.6)}53.5%,59%{transform:scaleX(0.8)}61.5%,92%{transform:scaleX(1)}95%,100%{transform:scaleX(0)}}
+  @keyframes s0{0%,2%{opacity:0;transform:translateY(0px)}4.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s1{0%,9.5%{opacity:0;transform:translateY(0px)}11.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s2{0%,17.5%{opacity:0;transform:translateY(0px)}19.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s3{0%,26.5%{opacity:0;transform:translateY(0px)}28.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s4{0%,51%{opacity:0;transform:translateY(0px)}53.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s5{0%,59%{opacity:0;transform:translateY(0px)}61.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes d6{0%{opacity:1}12.5%{opacity:1}14%,100%{opacity:0}}
+  @keyframes d7{0%,14%{opacity:0}15.5%{opacity:1}25%{opacity:1}26.5%,100%{opacity:0}}
+  @keyframes d8{0%,26.5%{opacity:0}28%{opacity:1}42.5%{opacity:1}44%,100%{opacity:0}}
+  @keyframes d9{0%,44%{opacity:0}45.5%{opacity:1}57%{opacity:1}58.5%,100%{opacity:0}}
+  @keyframes d10{0%,58.5%{opacity:0}60%{opacity:1}92%{opacity:1}93.5%,100%{opacity:0}}
+  @keyframes s11{0%,2%{opacity:0;transform:translateY(6px)}4.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s12{0%,9.5%{opacity:0;transform:translateY(6px)}11.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s13{0%,17.5%{opacity:0;transform:translateY(6px)}19.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s14{0%,26.5%{opacity:0;transform:translateY(6px)}28.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s15{0%,41%{opacity:0;transform:translateY(0px)}43.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes d16{0%,28%{opacity:0}29.5%{opacity:1}41%{opacity:1}42.5%,100%{opacity:0}}
+  @keyframes s17{0%,47%{opacity:0;transform:translateY(6px)}49.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s18{0%,51%{opacity:0;transform:translateY(6px)}53.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s19{0%,59%{opacity:0;transform:translateY(6px)}61.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s20{0%,60.5%{opacity:0;transform:translateY(6px)}62.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes s21{0%,62%{opacity:0;transform:translateY(6px)}64.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+</style>
+<rect class="surface" x="96" y="12" width="768" height="458" rx="16"/>
+<g transform="translate(124 31) scale(0.38)">
+  <rect width="64" height="64" rx="15" fill="#fafafa"/>
+  <path class="" d="M32 33.5 51.5 23.7v17.8L32 51.3V33.5Z" fill="#5567f2" opacity=".9"/>
+  <g fill="none" stroke="#18181b" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+    <path class="" pathLength="1" d="M32 11 54 22v20L32 53 10 42V22L32 11Z"/>
+    <path class="" pathLength="1" d="M10 22l22 11 22-11M32 33v20"/>
+  </g>
+</g>
+<text x="160" y="47.5" font-weight="600">Add retry to the webhook sender</text>
+<text class="mono muted" x="392" y="47.5">owner/api · claude-code</text>
+<g opacity="0" style="animation:d6 20s ease infinite both">
+    <rect class="pill" x="752" y="30" width="84" height="26" rx="13"/>
+    <circle cx="766" cy="43" r="3.5" fill="rgba(244,244,245,.36)"/>
+    <text x="778" y="47.5" font-size="12.5" font-weight="500">Starting</text>
+  </g>
+<g opacity="0" style="animation:d7 20s ease infinite both">
+    <rect class="pill" x="750" y="30" width="86" height="26" rx="13"/>
+    <circle class="live breathe" cx="764" cy="43" r="3.5"/>
+    <text x="776" y="47.5" font-size="12.5" font-weight="500">Working</text>
+  </g>
+<g opacity="0" style="animation:d8 20s ease infinite both">
+    <rect class="pill" x="738" y="30" width="98" height="26" rx="13"/>
+    <circle class="ink" cx="752" cy="43" r="3.5"/>
+    <text x="764" y="47.5" font-size="12.5" font-weight="500">Needs you</text>
+  </g>
+<g opacity="0" style="animation:d9 20s ease infinite both">
+    <rect class="pill" x="750" y="30" width="86" height="26" rx="13"/>
+    <circle class="live breathe" cx="764" cy="43" r="3.5"/>
+    <text x="776" y="47.5" font-size="12.5" font-weight="500">Working</text>
+  </g>
+<g opacity="1" style="animation:d10 20s ease infinite both">
+    <rect class="pill" x="770" y="30" width="66" height="26" rx="13"/>
+    <circle class="ok" cx="784" cy="43" r="3.5"/>
+    <text x="796" y="47.5" font-size="12.5" font-weight="500">Done</text>
+  </g>
+<rect x="96" y="72" width="768" height="1" fill="rgba(255,255,255,.09)"/>
+
+<g style="animation:s11 20s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="pill" x="448" y="92" width="388" height="38" rx="19"/>
+  <text x="818" y="116" text-anchor="end">Add retry with backoff to the webhook sender, open a PR</text>
+</g>
+<g style="animation:s12 20s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="152" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="160">microVM up · owner/api cloned · branch agent/webhook-retry</text>
+  </g>
+<g style="animation:s13 20s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="176" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="184">read src/webhook.ts · ran npm test</text>
+  </g>
+
+<g style="animation:s14 20s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="tile" x="124" y="208" width="540" height="126" rx="14" stroke="#f4f4f5" stroke-width="1.25"/>
+  <text class="label" x="144" y="236">Question · every further tool call is denied until you answer</text>
+  <text x="144" y="264" font-size="15.5" font-weight="500">Retry on 4xx as well, or only on 5xx and timeouts?</text>
+  <rect class="pill" x="144" y="284" width="178" height="32" rx="16"/>
+  <text x="233" y="304.5" text-anchor="middle" font-size="13">Only 5xx and timeouts</text>
+  <rect class="pill" x="332" y="284" width="70" height="32" rx="16"/>
+  <text x="367" y="304.5" text-anchor="middle" font-size="13">Both</text>
+  <g style="animation:s15 20s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect class="ink" x="144" y="284" width="178" height="32" rx="16"/>
+    <text class="on-ink" x="233" y="304.5" text-anchor="middle" font-size="13" font-weight="500">Only 5xx and timeouts</text>
+  </g>
+  <g opacity="0" style="animation:d16 20s ease infinite both"><circle class="ink breathe" cx="640" cy="232" r="4"/></g>
+</g>
+
+<g style="animation:s17 20s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="358" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="366">edited 3 files · added test/webhook-retry.test.ts</text>
+  </g>
+<g style="animation:s18 20s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="382" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="390">verify: npm test passed</text>
+  </g>
+
+<g style="animation:s19 20s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect x="124" y="412" width="132" height="34" rx="17" fill="rgba(90,200,130,.16)"/>
+  <path d="M139 429.5l4 4 8-9" fill="none" stroke="#55c483" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="160" y="434" font-size="13" font-weight="500">Done, verified</text>
+</g>
+<g style="animation:s20 20s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="tile" x="266" y="412" width="232" height="34" rx="17"/>
+  <text x="284" y="434" font-size="13" font-weight="500">Pull request opened</text>
+  <text class="mono" x="452" y="433.5" text-anchor="end" style="fill:#55c483">+64</text>
+  <text class="mono muted" x="480" y="433.5" text-anchor="end">−9</text>
+</g>
+<g style="animation:s21 20s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="tile" x="508" y="412" width="232" height="34" rx="17"/>
+  <text x="526" y="434" font-size="13" font-weight="500">Receipt</text>
+  <text class="mono muted" x="722" y="433.5" text-anchor="end">6 steps · 3 files</text>
+</g>
+
+<rect x="136" y="511" width="688" height="2" rx="1" fill="rgba(255,255,255,.09)"/>
+<rect class="ink" x="136" y="511" width="688" height="2" rx="1" style="transform-origin:136px 512px;animation:rail 20s cubic-bezier(.65,0,.35,1) infinite both"/>
+<circle cx="136" cy="512" r="6" fill="#111318"/><circle cx="136" cy="512" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="136" cy="512" r="5" style="animation:s0 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="130" y="540" text-anchor="start" font-size="12.5">Delegate</text>
+<circle cx="273.6" cy="512" r="6" fill="#111318"/><circle cx="273.6" cy="512" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="273.6" cy="512" r="5" style="animation:s1 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="273.6" y="540" text-anchor="middle" font-size="12.5">Isolate</text>
+<circle cx="411.2" cy="512" r="6" fill="#111318"/><circle cx="411.2" cy="512" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="411.2" cy="512" r="5" style="animation:s2 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="411.2" y="540" text-anchor="middle" font-size="12.5">Work</text>
+<circle cx="548.8" cy="512" r="6" fill="#111318"/><circle cx="548.8" cy="512" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="548.8" cy="512" r="5" style="animation:s3 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="548.8" y="540" text-anchor="middle" font-size="12.5">Ask</text>
+<circle cx="686.4" cy="512" r="6" fill="#111318"/><circle cx="686.4" cy="512" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="686.4" cy="512" r="5" style="animation:s4 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="686.4" y="540" text-anchor="middle" font-size="12.5">Verify</text>
+<circle cx="824" cy="512" r="6" fill="#111318"/><circle cx="824" cy="512" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="824" cy="512" r="5" style="animation:s5 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="830" y="540" text-anchor="end" font-size="12.5">Pull request</text>
+</svg>
