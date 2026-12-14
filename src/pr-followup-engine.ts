@@ -4,7 +4,8 @@ import type { StartedBy } from "./started-by.js";
 import type { DeliveryEntry } from "./trigger-store.js";
 import {
   admitFollowup, busyReply, ciTask, classifyEvent, commandReply, commandTask, commandTurn, dedupeKey, enabledFor, excerptLog, FOLLOWUP_EVENTS, FOLLOWUP_MARKER, inlineOf,
-  LISTEN_MS, parseAddressed, parseReply, reviewTask, subjectOf, summaryComment, threadReply, type FollowupPrefs, type ReviewComment, type Signal,
+  LISTEN_MS, mergeAsk, mergeMethods, mergeRule, parseAddressed, parseReply, repoRole, reviewTask, subjectOf, summaryComment, threadReply,
+  type FollowupPrefs, type MergeRule, type ReviewComment, type Signal,
 } from "./pr-followups.js";
 import {
   adoptPr, agentPrByBranch, attachBox, claimFollowup, detachBox, dropFollowup, expiredListeners, failRunningOnBox, finishFollowup, getAgentPr, guardFacts, isListening,
@@ -188,6 +189,30 @@ export function makeFollowupEngine(d: EngineDeps) {
     return { ok: true, signal: c.signal, pr: apr };
   }
 
+  /**
+   * Whether a `/agent …` may merge: only an ask that says "merge" reads the asker's role on the repo
+   * and what the owner's token can do there (two GitHub reads, nothing else). Undefined = not a merge
+   * ask, and the task keeps its "never merge".
+   */
+  async function mergeRuleFor(owner: string, repo: string, author: string, command: string): Promise<MergeRule | undefined> {
+    const ask = mergeAsk(command);
+    if (!ask) return undefined;
+    let role: ReturnType<typeof repoRole>;
+    try {
+      role = repoRole(await d.gh(owner, repo, { path: `/repos/${repo}/collaborators/${encodeURIComponent(author)}/permission` }));
+    } catch (e) {
+      return { ok: false, reason: `the role of @${author} on ${repo} could not be read (${(e as Error).message.slice(0, 120)})` };
+    }
+    let r: Record<string, any>;
+    try {
+      r = await d.gh(owner, repo, { path: `/repos/${repo}` });
+    } catch (e) {
+      return { ok: false, reason: `the repository's settings could not be read (${(e as Error).message.slice(0, 120)})` };
+    }
+    const perms = (r?.permissions ?? {}) as { admin?: boolean; push?: boolean };
+    return mergeRule(ask, { login: author, role }, { admin: !!perms.admin, push: !!perms.push }, mergeMethods(r));
+  }
+
   async function handle(source: { id: string; owner: string }, eventHeader: string, payload: unknown, opts: { adopt?: boolean } = {}): Promise<HandleResult> {
     const cl = claims(source.owner, eventHeader, payload, opts);
     if (!cl.ok) return { handled: false, reason: cl.reason };
@@ -258,13 +283,15 @@ export function makeFollowupEngine(d: EngineDeps) {
       const comment = { ...s.comment, body: d.redact(s.comment.body) };
       subject = subjectOf(s);
       updateFollowup(d.db, id, { comments: [comment], subject });
+      const merge = await mergeRuleFor(apr.owner, s.repo, s.author, s.command);
+      if (merge) log(`[followup] ${tag}: merge ${merge.ok ? `allowed for @${s.author} (${merge.grant.role}${merge.grant.force ? ", admin override" : ""})` : `refused: ${merge.reason}`}`);
       // The sandbox from the last reply is still listening: this ask is its next turn, not a new box.
       const live = d.continueFollowup ? listeningFollowup(d.db, apr.repo, apr.number, now()) : undefined;
       if (live?.box) {
         attachBox(d.db, id, live.box);
         setListening(d.db, live.id, null);
         try {
-          const c = await d.continueFollowup!({ owner: apr.owner, box: live.box, pr: apr, task: commandTurn(ref, comment, d.redact(s.command), adm.attempt) });
+          const c = await d.continueFollowup!({ owner: apr.owner, box: live.box, pr: apr, task: commandTurn(ref, comment, d.redact(s.command), adm.attempt, merge) });
           if (c.ok) {
             log(`[followup] ${tag} command attempt ${adm.attempt} → continues in ${live.box}`);
             return done({ outcome: "fired", detail: `follow-up on ${tag}: ${subject} · attempt ${adm.attempt} · continued in ${live.box}`, box: live.box });
@@ -275,7 +302,7 @@ export function makeFollowupEngine(d: EngineDeps) {
         }
         detachBox(d.db, id);
       }
-      task = commandTask(ref, comment, d.redact(s.command), adm.attempt);
+      task = commandTask(ref, comment, d.redact(s.command), adm.attempt, merge);
     } else {
       const comments = await reviewComments(apr.owner, s, apr.number);
       if (!comments.length) {

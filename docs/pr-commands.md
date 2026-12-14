@@ -31,6 +31,24 @@ checklist with permalinks into the code, pushed commits listed, long detail fold
 A PR the agent did not open only reacts to `/agent` commands. CI failures and review comments
 only start follow-ups on PRs the agent opened.
 
+### Merging on request
+
+The run never merges on its own: the task says "never merge" and the agent reports what blocks a
+merge instead. The one exception is an ask that says so in so many words (`/agent merge this PR`,
+`/agent squash and merge`, `/agent force merge it now`). The controller then reads two things with
+the account's token before the run starts: the commenter's role on the repository and what the
+token itself may do there. A commenter with write access or better gets a plain merge: the agent
+checks `mergeable`, `mergeStateStatus`, `reviewDecision` and the checks, runs `gh pr merge` when
+nothing blocks it, and otherwise reports exactly what does. A force merge (`force`, `admin`,
+`override`, `bypass` in the ask) runs `gh pr merge --admin`, which steps over branch protection, so
+it needs an admin on both sides: the commenter and the connected account. A collaborator who asks
+for a force merge gets the plain merge and is told why. The reply names the merge commit, says
+when the override was used and what it skipped, and the controller log carries one
+`[followup] … merge allowed/refused` line per ask. "Don't merge", "merge conflict", "merge main
+into this branch" and "after the merge" are not merge asks. An ask for a later time ("merge after
+6 pm") cannot wait in the sandbox: the agent merges only if the time has passed and otherwise asks
+for a `/agent merge` when it is time.
+
 ## How comments reach the controller
 
 Two paths, both landing in the same engine:
