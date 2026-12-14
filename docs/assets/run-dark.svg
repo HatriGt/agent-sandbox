@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 614" width="960" height="614" role="img" aria-label="One delegated run: you ask for the root cause of an issue and a fix, a microVM boots, the agent reproduces the bug, names the root cause, stops to ask a question, is answered, verifies the fix and opens a pull request.">
-<title>One delegated run: you ask for the root cause of an issue and a fix, a microVM boots, the agent reproduces the bug, names the root cause, stops to ask a question, is answered, verifies the fix and opens a pull request.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 672" width="960" height="672" role="img" aria-label="Two delegated runs. In the first, you ask for the root cause of an issue and a fix: the agent reproduces the bug, names the root cause, stops to ask you a question, then verifies the fix and opens a pull request. In the second, you ask for a Node upgrade: the agent plans, works through every step, verifies and opens a pull request without asking anything.">
+<title>Two delegated runs. In the first, you ask for the root cause of an issue and a fix: the agent reproduces the bug, names the root cause, stops to ask you a question, then verifies the fix and opens a pull request. In the second, you ask for a Node upgrade: the agent plans, works through every step, verifies and opens a pull request without asking anything.</title>
 <style>
   text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;fill:#f4f4f5;font-size:14px}
   .muted{fill:#9d9da6}
@@ -16,32 +16,65 @@
   .breathe{animation:breathe 1.8s ease-in-out infinite}
   @keyframes breathe{0%,100%{opacity:1}50%{opacity:.3}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important}}
-  @keyframes rail{0%,2%{transform:scaleX(0)}4.5%,9.5%{transform:scaleX(0)}12%,16.5%{transform:scaleX(0.17)}19%,23.5%{transform:scaleX(0.33)}26%,31%{transform:scaleX(0.5)}33.5%,55%{transform:scaleX(0.67)}57.5%,62%{transform:scaleX(0.83)}64.5%,92%{transform:scaleX(1)}95%,100%{transform:scaleX(0)}}
-  @keyframes s0{0%,2%{opacity:0;transform:translateY(0px)}4.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s1{0%,9.5%{opacity:0;transform:translateY(0px)}11.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s2{0%,16.5%{opacity:0;transform:translateY(0px)}18.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s3{0%,23.5%{opacity:0;transform:translateY(0px)}25.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s4{0%,31%{opacity:0;transform:translateY(0px)}33.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s5{0%,55%{opacity:0;transform:translateY(0px)}57.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s6{0%,62%{opacity:0;transform:translateY(0px)}64.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes d7{0%{opacity:1}12.5%{opacity:1}14%,100%{opacity:0}}
-  @keyframes d8{0%,14%{opacity:0}15.5%{opacity:1}29.5%{opacity:1}31%,100%{opacity:0}}
-  @keyframes d9{0%,31%{opacity:0}32.5%{opacity:1}46.5%{opacity:1}48%,100%{opacity:0}}
-  @keyframes d10{0%,48%{opacity:0}49.5%{opacity:1}60%{opacity:1}61.5%,100%{opacity:0}}
-  @keyframes d11{0%,61.5%{opacity:0}63%{opacity:1}92%{opacity:1}93.5%,100%{opacity:0}}
-  @keyframes s12{0%,2%{opacity:0;transform:translateY(6px)}4.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s13{0%,9.5%{opacity:0;transform:translateY(6px)}11.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s14{0%,16.5%{opacity:0;transform:translateY(6px)}18.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s15{0%,23.5%{opacity:0;transform:translateY(6px)}25.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s16{0%,31%{opacity:0;transform:translateY(6px)}33.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s17{0%,45%{opacity:0;transform:translateY(0px)}47.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes d18{0%,32.5%{opacity:0}34%{opacity:1}45%{opacity:1}46.5%,100%{opacity:0}}
-  @keyframes s19{0%,51%{opacity:0;transform:translateY(6px)}53.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s20{0%,55%{opacity:0;transform:translateY(6px)}57.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s21{0%,62%{opacity:0;transform:translateY(6px)}64.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s22{0%,63.5%{opacity:0;transform:translateY(6px)}65.75%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
-  @keyframes s23{0%,65%{opacity:0;transform:translateY(6px)}67.25%,92%{opacity:1;transform:none}95%,100%{opacity:0;transform:none}}
+  @keyframes d0{0%,0.17%{opacity:0}1.17%,50.67%{opacity:1}51.67%,100%{opacity:0}}
+  @keyframes d1{0%,0.17%{opacity:0}1.17%,8.33%{opacity:1}9.33%,100%{opacity:0}}
+  @keyframes d2{0%,9.33%{opacity:0}10.33%,19.67%{opacity:1}20.67%,100%{opacity:0}}
+  @keyframes d3{0%,20.67%{opacity:0}21.67%,31%{opacity:1}32%,100%{opacity:0}}
+  @keyframes d4{0%,32%{opacity:0}33%,40%{opacity:1}41%,100%{opacity:0}}
+  @keyframes d5{0%,41%{opacity:0}42%,50.67%{opacity:1}51.67%,100%{opacity:0}}
+  @keyframes s6{0%,1.33%{opacity:0;transform:translateY(6px)}2.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s7{0%,6.33%{opacity:0;transform:translateY(6px)}7.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s8{0%,11%{opacity:0;transform:translateY(6px)}12.5%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s9{0%,15.67%{opacity:0;transform:translateY(6px)}17.17%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s10{0%,20.67%{opacity:0;transform:translateY(6px)}22.17%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s11{0%,30%{opacity:0;transform:translateY(0px)}31.5%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes d12{0%,21.67%{opacity:0}22.67%,30%{opacity:1}31%,100%{opacity:0}}
+  @keyframes s13{0%,34%{opacity:0;transform:translateY(6px)}35.5%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s14{0%,36.67%{opacity:0;transform:translateY(6px)}38.17%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s15{0%,41.33%{opacity:0;transform:translateY(6px)}42.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s16{0%,42.33%{opacity:0;transform:translateY(6px)}43.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s17{0%,43.33%{opacity:0;transform:translateY(6px)}44.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes d18{0%,0.17%{opacity:0}1.17%,50.67%{opacity:1}51.67%,100%{opacity:0}}
+  @keyframes r19{0%,1.33%{transform:scaleX(0)}3%,6.33%{transform:scaleX(0)}8%,11%{transform:scaleX(0.17)}12.67%,15.67%{transform:scaleX(0.33)}17.33%,20.67%{transform:scaleX(0.5)}22.33%,36.67%{transform:scaleX(0.67)}38.33%,41.33%{transform:scaleX(0.83)}43%,50.67%{transform:scaleX(1)}52.33%,100%{transform:scaleX(0)}}
+  @keyframes s20{0%,1.33%{opacity:0;transform:translateY(0px)}2.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s21{0%,6.33%{opacity:0;transform:translateY(0px)}7.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s22{0%,11%{opacity:0;transform:translateY(0px)}12.5%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s23{0%,15.67%{opacity:0;transform:translateY(0px)}17.17%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s24{0%,20.67%{opacity:0;transform:translateY(0px)}22.17%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s25{0%,36.67%{opacity:0;transform:translateY(0px)}38.17%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes s26{0%,41.33%{opacity:0;transform:translateY(0px)}42.83%,50.67%{opacity:1;transform:none}52.33%,100%{opacity:0;transform:none}}
+  @keyframes d27{0%,53.5%{opacity:0}54.5%,96.67%{opacity:1}97.67%,100%{opacity:0}}
+  @keyframes d28{0%,53.5%{opacity:0}54.5%,60.67%{opacity:1}61.67%,100%{opacity:0}}
+  @keyframes d29{0%,61.67%{opacity:0}62.67%,85.67%{opacity:1}86.67%,100%{opacity:0}}
+  @keyframes d30{0%,86.67%{opacity:0}87.67%,96.67%{opacity:1}97.67%,100%{opacity:0}}
+  @keyframes s31{0%,54.67%{opacity:0;transform:translateY(6px)}56.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s32{0%,58.67%{opacity:0;transform:translateY(6px)}60.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s33{0%,62%{opacity:0;transform:translateY(6px)}63.5%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s34{0%,64%{opacity:0;transform:translateY(6px)}65.5%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s35{0%,67.33%{opacity:0;transform:translateY(0px)}68.83%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s36{0%,71.33%{opacity:0;transform:translateY(0px)}72.83%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s37{0%,76%{opacity:0;transform:translateY(0px)}77.5%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s38{0%,80%{opacity:0;transform:translateY(0px)}81.5%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s39{0%,82.67%{opacity:0;transform:translateY(6px)}84.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s40{0%,84.67%{opacity:0;transform:translateY(6px)}86.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s41{0%,86.67%{opacity:0;transform:translateY(6px)}88.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s42{0%,87.67%{opacity:0;transform:translateY(6px)}89.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s43{0%,88.67%{opacity:0;transform:translateY(6px)}90.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes d44{0%,53.5%{opacity:0}54.5%,96.67%{opacity:1}97.67%,100%{opacity:0}}
+  @keyframes r45{0%,54.67%{transform:scaleX(0)}56.33%,58.67%{transform:scaleX(0)}60.33%,64%{transform:scaleX(0.2)}65.67%,67.33%{transform:scaleX(0.4)}69%,82.67%{transform:scaleX(0.6)}84.33%,86.67%{transform:scaleX(0.8)}88.33%,96.67%{transform:scaleX(1)}98.33%,100%{transform:scaleX(0)}}
+  @keyframes s46{0%,54.67%{opacity:0;transform:translateY(0px)}56.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s47{0%,58.67%{opacity:0;transform:translateY(0px)}60.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s48{0%,64%{opacity:0;transform:translateY(0px)}65.5%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s49{0%,67.33%{opacity:0;transform:translateY(0px)}68.83%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s50{0%,82.67%{opacity:0;transform:translateY(0px)}84.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes s51{0%,86.67%{opacity:0;transform:translateY(0px)}88.17%,96.67%{opacity:1;transform:none}98.33%,100%{opacity:0;transform:none}}
+  @keyframes thumb{0%,51.67%{transform:none}53.67%,97.67%{transform:translateX(212px)}99.67%,100%{transform:none}}
 </style>
+<rect class="pill" x="268" y="6" width="424" height="40" rx="20"/>
+<rect class="tile" x="272" y="10" width="204" height="32" rx="16" style="animation:thumb 30s cubic-bezier(.65,0,.35,1) infinite both"/>
+<text x="374" y="31" text-anchor="middle" font-size="13.5" font-weight="500">Stops to ask you</text>
+<text x="586" y="31" text-anchor="middle" font-size="13.5" font-weight="500">Finishes on its own</text>
+<g transform="translate(0 58)">
 <rect class="surface" x="96" y="12" width="768" height="498" rx="16"/>
 <g transform="translate(124 31) scale(0.38)">
   <rect width="64" height="64" rx="15" fill="#fafafa"/>
@@ -51,54 +84,54 @@
     <path class="" pathLength="1" d="M10 22l22 11 22-11M32 33v20"/>
   </g>
 </g>
-<text x="160" y="47.5" font-weight="600">Root cause and fix for issue #412</text>
-<text class="mono muted" x="400" y="47.5">owner/shop · claude-code</text>
-<g opacity="0" style="animation:d7 20s ease infinite both">
+<rect x="96" y="72" width="768" height="1" fill="rgba(255,255,255,.09)"/>
+<g opacity="1" style="animation:d0 30s ease infinite both">
+  <text x="160" y="47.5" font-weight="600">Root cause and fix for issue #412</text>
+  <text class="mono muted" x="400" y="47.5">owner/shop · claude-code</text>
+</g>
+<g opacity="0" style="animation:d1 30s ease infinite both">
     <rect class="pill" x="752" y="30" width="84" height="26" rx="13"/>
     <circle cx="766" cy="43" r="3.5" fill="rgba(244,244,245,.36)"/>
     <text x="778" y="47.5" font-size="12.5" font-weight="500">Starting</text>
   </g>
-<g opacity="0" style="animation:d8 20s ease infinite both">
+<g opacity="0" style="animation:d2 30s ease infinite both">
     <rect class="pill" x="750" y="30" width="86" height="26" rx="13"/>
     <circle class="live breathe" cx="764" cy="43" r="3.5"/>
     <text x="776" y="47.5" font-size="12.5" font-weight="500">Working</text>
   </g>
-<g opacity="0" style="animation:d9 20s ease infinite both">
+<g opacity="0" style="animation:d3 30s ease infinite both">
     <rect class="pill" x="730" y="30" width="106" height="26" rx="13"/>
     <circle class="ink" cx="744" cy="43" r="3.5"/>
     <text x="756" y="47.5" font-size="12.5" font-weight="500">Needs you</text>
   </g>
-<g opacity="0" style="animation:d10 20s ease infinite both">
+<g opacity="0" style="animation:d4 30s ease infinite both">
     <rect class="pill" x="750" y="30" width="86" height="26" rx="13"/>
     <circle class="live breathe" cx="764" cy="43" r="3.5"/>
     <text x="776" y="47.5" font-size="12.5" font-weight="500">Working</text>
   </g>
-<g opacity="1" style="animation:d11 20s ease infinite both">
+<g opacity="1" style="animation:d5 30s ease infinite both">
     <rect class="pill" x="770" y="30" width="66" height="26" rx="13"/>
     <circle class="ok" cx="784" cy="43" r="3.5"/>
     <text x="796" y="47.5" font-size="12.5" font-weight="500">Done</text>
   </g>
-<rect x="96" y="72" width="768" height="1" fill="rgba(255,255,255,.09)"/>
-
-<g style="animation:s12 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s6 30s cubic-bezier(.22,1,.36,1) infinite both">
   <rect class="pill" x="432" y="92" width="404" height="38" rx="19"/>
   <text x="818" y="116" text-anchor="end">Find the root cause of issue #412 and fix the bug, open a PR</text>
 </g>
-<g style="animation:s13 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s7 30s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="152" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
     <text class="mono muted" x="142" y="160">microVM up · owner/shop cloned · read issue #412</text>
   </g>
-<g style="animation:s14 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s8 30s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="176" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
     <text class="mono muted" x="142" y="184">wrote a failing test · reproduced: two coupons give a total of −$4.00</text>
   </g>
-<g style="animation:s15 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s9 30s cubic-bezier(.22,1,.36,1) infinite both">
   <rect class="tile" x="124" y="198" width="600" height="36" rx="18"/>
   <text x="142" y="221" font-size="13" font-weight="600">Root cause</text>
   <text class="mono" x="224" y="220.5">src/cart/total.ts adds every discount, then never floors the total</text>
 </g>
-
-<g style="animation:s16 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s10 30s cubic-bezier(.22,1,.36,1) infinite both">
   <rect class="tile" x="124" y="248" width="560" height="126" rx="14" stroke="#f4f4f5" stroke-width="1.25"/>
   <text class="label" x="144" y="276">Question · every further tool call is denied until you answer</text>
   <text x="144" y="304" font-size="15.5" font-weight="500">Refuse the second coupon, or let the total stop at zero?</text>
@@ -106,60 +139,164 @@
   <text x="203" y="344.5" text-anchor="middle" font-size="13">Stop at zero</text>
   <rect class="pill" x="272" y="324" width="150" height="32" rx="16"/>
   <text x="347" y="344.5" text-anchor="middle" font-size="13">Refuse the coupon</text>
-  <g style="animation:s17 20s cubic-bezier(.22,1,.36,1) infinite both">
+  <g opacity="1" style="animation:s11 30s cubic-bezier(.22,1,.36,1) infinite both">
     <rect class="ink" x="144" y="324" width="118" height="32" rx="16"/>
     <text class="on-ink" x="203" y="344.5" text-anchor="middle" font-size="13" font-weight="500">Stop at zero</text>
-    <text class="muted" x="664" y="344.5" text-anchor="end" font-size="12.5">answered in the console</text>
+    <text class="muted" x="664" y="344.5" text-anchor="end" font-size="12.5">you answered</text>
   </g>
-  <g opacity="0" style="animation:d18 20s ease infinite both"><circle class="ink breathe" cx="660" cy="272" r="4"/></g>
+  <g opacity="0" style="animation:d12 30s ease infinite both"><circle class="ink breathe" cx="660" cy="272" r="4"/></g>
 </g>
-
-<g style="animation:s19 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s13 30s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="398" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
     <text class="mono muted" x="142" y="406">edited src/cart/total.ts · the failing test now passes</text>
   </g>
-<g style="animation:s20 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s14 30s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="422" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
     <text class="mono muted" x="142" y="430">verify: npm test passed</text>
   </g>
-
-<g style="animation:s21 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s15 30s cubic-bezier(.22,1,.36,1) infinite both">
   <rect x="124" y="452" width="132" height="34" rx="17" fill="rgba(90,200,130,.16)"/>
   <path d="M139 469.5l4 4 8-9" fill="none" stroke="#55c483" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="160" y="474" font-size="13" font-weight="500">Done, verified</text>
 </g>
-<g style="animation:s22 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s16 30s cubic-bezier(.22,1,.36,1) infinite both">
   <rect class="tile" x="266" y="452" width="232" height="34" rx="17"/>
   <text x="284" y="474" font-size="13" font-weight="500">Pull request</text>
   <text class="mono muted" x="480" y="473.5" text-anchor="end">closes #412</text>
 </g>
-<g style="animation:s23 20s cubic-bezier(.22,1,.36,1) infinite both">
+<g opacity="1" style="animation:s17 30s cubic-bezier(.22,1,.36,1) infinite both">
   <rect class="tile" x="508" y="452" width="262" height="34" rx="17"/>
   <text x="526" y="474" font-size="13" font-weight="500">Receipt</text>
   <text class="mono muted" x="752" y="473.5" text-anchor="end">1 question · 2 files</text>
 </g>
-
+<g opacity="1" style="animation:d18 30s ease infinite both">
 <rect x="136" y="551" width="688" height="2" rx="1" fill="rgba(255,255,255,.09)"/>
-<rect class="ink" x="136" y="551" width="688" height="2" rx="1" style="transform-origin:136px 552px;animation:rail 20s cubic-bezier(.65,0,.35,1) infinite both"/>
+<rect class="ink" x="136" y="551" width="688" height="2" rx="1" style="transform-origin:136px 552px;animation:r19 30s cubic-bezier(.65,0,.35,1) infinite both"/>
 <circle cx="136" cy="552" r="6" fill="#111318"/><circle cx="136" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
-<circle class="ink" cx="136" cy="552" r="5" style="animation:s0 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<circle class="ink" cx="136" cy="552" r="5" opacity="1" style="animation:s20 30s cubic-bezier(.22,1,.36,1) infinite both"/>
 <text class="label" x="130" y="580" text-anchor="start" font-size="12.5">Delegate</text>
-<circle cx="250.66666666666669" cy="552" r="6" fill="#111318"/><circle cx="250.66666666666669" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
-<circle class="ink" cx="250.66666666666669" cy="552" r="5" style="animation:s1 20s cubic-bezier(.22,1,.36,1) infinite both"/>
-<text class="label" x="250.66666666666669" y="580" text-anchor="middle" font-size="12.5">Isolate</text>
-<circle cx="365.33333333333337" cy="552" r="6" fill="#111318"/><circle cx="365.33333333333337" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
-<circle class="ink" cx="365.33333333333337" cy="552" r="5" style="animation:s2 20s cubic-bezier(.22,1,.36,1) infinite both"/>
-<text class="label" x="365.33333333333337" y="580" text-anchor="middle" font-size="12.5">Reproduce</text>
+<circle cx="250.67" cy="552" r="6" fill="#111318"/><circle cx="250.67" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="250.67" cy="552" r="5" opacity="1" style="animation:s21 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="250.67" y="580" text-anchor="middle" font-size="12.5">Isolate</text>
+<circle cx="365.33" cy="552" r="6" fill="#111318"/><circle cx="365.33" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="365.33" cy="552" r="5" opacity="1" style="animation:s22 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="365.33" y="580" text-anchor="middle" font-size="12.5">Reproduce</text>
 <circle cx="480" cy="552" r="6" fill="#111318"/><circle cx="480" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
-<circle class="ink" cx="480" cy="552" r="5" style="animation:s3 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<circle class="ink" cx="480" cy="552" r="5" opacity="1" style="animation:s23 30s cubic-bezier(.22,1,.36,1) infinite both"/>
 <text class="label" x="480" y="580" text-anchor="middle" font-size="12.5">Root cause</text>
-<circle cx="594.6666666666667" cy="552" r="6" fill="#111318"/><circle cx="594.6666666666667" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
-<circle class="ink" cx="594.6666666666667" cy="552" r="5" style="animation:s4 20s cubic-bezier(.22,1,.36,1) infinite both"/>
-<text class="label" x="594.6666666666667" y="580" text-anchor="middle" font-size="12.5">Ask</text>
-<circle cx="709.3333333333334" cy="552" r="6" fill="#111318"/><circle cx="709.3333333333334" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
-<circle class="ink" cx="709.3333333333334" cy="552" r="5" style="animation:s5 20s cubic-bezier(.22,1,.36,1) infinite both"/>
-<text class="label" x="709.3333333333334" y="580" text-anchor="middle" font-size="12.5">Verify</text>
+<circle cx="594.67" cy="552" r="6" fill="#111318"/><circle cx="594.67" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="594.67" cy="552" r="5" opacity="1" style="animation:s24 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="594.67" y="580" text-anchor="middle" font-size="12.5">Ask</text>
+<circle cx="709.33" cy="552" r="6" fill="#111318"/><circle cx="709.33" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="709.33" cy="552" r="5" opacity="1" style="animation:s25 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="709.33" y="580" text-anchor="middle" font-size="12.5">Verify</text>
 <circle cx="824" cy="552" r="6" fill="#111318"/><circle cx="824" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
-<circle class="ink" cx="824" cy="552" r="5" style="animation:s6 20s cubic-bezier(.22,1,.36,1) infinite both"/>
+<circle class="ink" cx="824" cy="552" r="5" opacity="1" style="animation:s26 30s cubic-bezier(.22,1,.36,1) infinite both"/>
 <text class="label" x="830" y="580" text-anchor="end" font-size="12.5">Pull request</text>
+</g>
+<g opacity="0" style="animation:d27 30s ease infinite both">
+  <text x="160" y="47.5" font-weight="600">Upgrade to Node 22</text>
+  <text class="mono muted" x="316" y="47.5">owner/api · claude-code</text>
+</g>
+<g opacity="0" style="animation:d28 30s ease infinite both">
+    <rect class="pill" x="752" y="30" width="84" height="26" rx="13"/>
+    <circle cx="766" cy="43" r="3.5" fill="rgba(244,244,245,.36)"/>
+    <text x="778" y="47.5" font-size="12.5" font-weight="500">Starting</text>
+  </g>
+<g opacity="0" style="animation:d29 30s ease infinite both">
+    <rect class="pill" x="750" y="30" width="86" height="26" rx="13"/>
+    <circle class="live breathe" cx="764" cy="43" r="3.5"/>
+    <text x="776" y="47.5" font-size="12.5" font-weight="500">Working</text>
+  </g>
+<g opacity="0" style="animation:d30 30s ease infinite both">
+    <rect class="pill" x="770" y="30" width="66" height="26" rx="13"/>
+    <circle class="ok" cx="784" cy="43" r="3.5"/>
+    <text x="796" y="47.5" font-size="12.5" font-weight="500">Done</text>
+  </g>
+<g opacity="0" style="animation:s31 30s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="pill" x="404" y="92" width="432" height="38" rx="19"/>
+  <text x="818" y="116" text-anchor="end">Upgrade the repo to Node 22, fix whatever breaks, open a PR</text>
+</g>
+<g opacity="0" style="animation:s32 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="152" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="160">microVM up · owner/api cloned · branch agent/node-22</text>
+  </g>
+<g opacity="0" style="animation:s33 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="176" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="184">planned 4 steps · nothing here needs a decision from you</text>
+  </g>
+<g opacity="0" style="animation:s34 30s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="tile" x="124" y="204" width="560" height="170" rx="14"/>
+  <text class="label" x="144" y="232">Plan · ticked off as the work happens, nobody watching</text>
+  <circle cx="152" cy="257.5" r="7" fill="none" stroke="rgba(244,244,245,.36)" stroke-width="1.5"/>
+  <g opacity="0" style="animation:s35 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <circle class="ok" cx="152" cy="257.5" r="8"/>
+    <path d="M148.4 257.7l2.6 2.6 4.8-5.4" fill="none" stroke="#111318" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="170" y="262" font-size="13.5">Bump Node in .nvmrc, package.json and the CI matrix</text>
+  <circle cx="152" cy="285.5" r="7" fill="none" stroke="rgba(244,244,245,.36)" stroke-width="1.5"/>
+  <g opacity="0" style="animation:s36 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <circle class="ok" cx="152" cy="285.5" r="8"/>
+    <path d="M148.4 285.7l2.6 2.6 4.8-5.4" fill="none" stroke="#111318" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="170" y="290" font-size="13.5">Run the tests: 3 fail in test/stream.test.ts</text>
+  <circle cx="152" cy="313.5" r="7" fill="none" stroke="rgba(244,244,245,.36)" stroke-width="1.5"/>
+  <g opacity="0" style="animation:s37 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <circle class="ok" cx="152" cy="313.5" r="8"/>
+    <path d="M148.4 313.7l2.6 2.6 4.8-5.4" fill="none" stroke="#111318" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="170" y="318" font-size="13.5">Fix the 3 failures</text>
+  <circle cx="152" cy="341.5" r="7" fill="none" stroke="rgba(244,244,245,.36)" stroke-width="1.5"/>
+  <g opacity="0" style="animation:s38 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <circle class="ok" cx="152" cy="341.5" r="8"/>
+    <path d="M148.4 341.7l2.6 2.6 4.8-5.4" fill="none" stroke="#111318" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="170" y="346" font-size="13.5">Run the tests again: all pass</text>
+</g>
+<g opacity="0" style="animation:s39 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="398" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="406">verify: npm test passed</text>
+  </g>
+<g opacity="0" style="animation:s40 30s cubic-bezier(.22,1,.36,1) infinite both">
+    <rect x="124" y="422" width="7" height="7" rx="2" fill="rgba(244,244,245,.36)"/>
+    <text class="mono muted" x="142" y="430">pushed branch agent/node-22</text>
+  </g>
+<g opacity="0" style="animation:s41 30s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect x="124" y="452" width="132" height="34" rx="17" fill="rgba(90,200,130,.16)"/>
+  <path d="M139 469.5l4 4 8-9" fill="none" stroke="#55c483" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="160" y="474" font-size="13" font-weight="500">Done, verified</text>
+</g>
+<g opacity="0" style="animation:s42 30s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="tile" x="266" y="452" width="232" height="34" rx="17"/>
+  <text x="284" y="474" font-size="13" font-weight="500">Pull request</text>
+  <text class="mono" x="452" y="473.5" text-anchor="end" style="fill:#55c483">+41</text><text class="mono muted" x="480" y="473.5" text-anchor="end">−17</text>
+</g>
+<g opacity="0" style="animation:s43 30s cubic-bezier(.22,1,.36,1) infinite both">
+  <rect class="tile" x="508" y="452" width="262" height="34" rx="17"/>
+  <text x="526" y="474" font-size="13" font-weight="500">Receipt</text>
+  <text class="mono muted" x="752" y="473.5" text-anchor="end">0 questions · 6 files</text>
+</g>
+<g opacity="0" style="animation:d44 30s ease infinite both">
+<rect x="136" y="551" width="688" height="2" rx="1" fill="rgba(255,255,255,.09)"/>
+<rect class="ink" x="136" y="551" width="688" height="2" rx="1" style="transform-origin:136px 552px;animation:r45 30s cubic-bezier(.65,0,.35,1) infinite both"/>
+<circle cx="136" cy="552" r="6" fill="#111318"/><circle cx="136" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="136" cy="552" r="5" opacity="0" style="animation:s46 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="130" y="580" text-anchor="start" font-size="12.5">Delegate</text>
+<circle cx="273.6" cy="552" r="6" fill="#111318"/><circle cx="273.6" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="273.6" cy="552" r="5" opacity="0" style="animation:s47 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="273.6" y="580" text-anchor="middle" font-size="12.5">Isolate</text>
+<circle cx="411.2" cy="552" r="6" fill="#111318"/><circle cx="411.2" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="411.2" cy="552" r="5" opacity="0" style="animation:s48 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="411.2" y="580" text-anchor="middle" font-size="12.5">Plan</text>
+<circle cx="548.8" cy="552" r="6" fill="#111318"/><circle cx="548.8" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="548.8" cy="552" r="5" opacity="0" style="animation:s49 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="548.8" y="580" text-anchor="middle" font-size="12.5">Work</text>
+<circle cx="686.4" cy="552" r="6" fill="#111318"/><circle cx="686.4" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="686.4" cy="552" r="5" opacity="0" style="animation:s50 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="686.4" y="580" text-anchor="middle" font-size="12.5">Verify</text>
+<circle cx="824" cy="552" r="6" fill="#111318"/><circle cx="824" cy="552" r="4" fill="rgba(244,244,245,.36)"/>
+<circle class="ink" cx="824" cy="552" r="5" opacity="0" style="animation:s51 30s cubic-bezier(.22,1,.36,1) infinite both"/>
+<text class="label" x="830" y="580" text-anchor="end" font-size="12.5">Pull request</text>
+</g>
+</g>
 </svg>

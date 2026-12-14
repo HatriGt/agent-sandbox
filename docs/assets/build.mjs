@@ -183,32 +183,52 @@ ${starts
 }
 
 // ---------------------------------------------------------------------------------------------
-// run: one run, from the task to the pull request
+// run: two delegated runs, one that stops to ask and one that finishes on its own
 // ---------------------------------------------------------------------------------------------
 
 function run(t) {
   const W = 960;
-  const H = 614;
-  const T = 20; // seconds for one loop
-  const END = 18.4; // everything fades out here
+  const H = 672;
+  const T = 30; // seconds for one loop: scene one, then scene two
   const pct = (s) => `${n((s / T) * 100)}%`;
   const frames = [];
   let k = 0;
 
-  /** Appears at `at` and stays until the loop ends. */
-  const show = (at, rise = 6) => {
-    const name = `s${k++}`;
-    frames.push(
-      `@keyframes ${name}{0%,${pct(at)}{opacity:0;transform:translateY(${rise}px)}${pct(at + 0.45)},${pct(END)}{opacity:1;transform:none}${pct(END + 0.6)},100%{opacity:0;transform:none}}`,
-    );
-    return `style="animation:${name} ${T}s cubic-bezier(.22,1,.36,1) infinite both"`;
-  };
-  /** Visible only between `from` and `to`. `rest` is its opacity when animation is off. */
-  const during = (from, to, rest = 0) => {
-    const name = `d${k++}`;
-    const head = from <= 0 ? `0%{opacity:1}` : `0%,${pct(from)}{opacity:0}${pct(from + 0.3)}{opacity:1}`;
-    frames.push(`@keyframes ${name}{${head}${pct(to)}{opacity:1}${pct(to + 0.3)},100%{opacity:0}}`);
-    return `opacity="${rest}" style="animation:${name} ${T}s ease infinite both"`;
+  /**
+   * One scene of the loop. Times given to `show` and `during` are relative to `offset`; everything
+   * in the scene fades out at `end`. `rest` is whether the scene is the one drawn when animation
+   * is off.
+   */
+  const scene = (offset, end, rest) => {
+    const E = offset + end;
+    return {
+      /** Appears at `at` and stays until the scene ends. */
+      show(at, rise = 6) {
+        const name = `s${k++}`;
+        const a = offset + at;
+        frames.push(
+          `@keyframes ${name}{0%,${pct(a)}{opacity:0;transform:translateY(${rise}px)}${pct(a + 0.45)},${pct(E)}{opacity:1;transform:none}${pct(E + 0.5)},100%{opacity:0;transform:none}}`,
+        );
+        return `opacity="${rest ? 1 : 0}" style="animation:${name} ${T}s cubic-bezier(.22,1,.36,1) infinite both"`;
+      },
+      /** Visible only between `from` and `to`. `last` marks the one that stays in the resting frame. */
+      during(from, to = end, last = false) {
+        const name = `d${k++}`;
+        const a = offset + from;
+        const b = offset + to;
+        frames.push(`@keyframes ${name}{0%,${pct(a)}{opacity:0}${pct(a + 0.3)},${pct(b)}{opacity:1}${pct(b + 0.3)},100%{opacity:0}}`);
+        return `opacity="${rest && last ? 1 : 0}" style="animation:${name} ${T}s ease infinite both"`;
+      },
+      /** The filled part of the rail, growing a step at a time. */
+      rail(steps) {
+        const name = `r${k++}`;
+        const stops = steps
+          .map(([, at], i) => `${pct(offset + at + 0.5)},${pct(offset + (steps[i + 1]?.[1] ?? end))}{transform:scaleX(${n(i / (steps.length - 1))})}`)
+          .join("");
+        frames.push(`@keyframes ${name}{0%,${pct(offset + steps[0][1])}{transform:scaleX(0)}${stops}${pct(E + 0.5)},100%{transform:scaleX(0)}}`);
+        return `animation:${name} ${T}s cubic-bezier(.65,0,.35,1) infinite both`;
+      },
+    };
   };
 
   // The card.
@@ -230,72 +250,74 @@ function run(t) {
   const dotAsk = (x, y) => `<circle class="ink" cx="${x}" cy="${y}" r="3.5"/>`;
   const dotOk = (x, y) => `<circle class="ok" cx="${x}" cy="${y}" r="3.5"/>`;
 
+  const title = (sc, name, meta, metaX) => `<g ${sc.during(0.05, undefined, true)}>
+  <text x="${left + 36}" y="47.5" font-weight="600">${name}</text>
+  <text class="mono muted" x="${left + metaX}" y="47.5">${meta}</text>
+</g>`;
+  const you = (sc, at, w, text) => `<g ${sc.show(at)}>
+  <rect class="pill" x="${right - w}" y="92" width="${w}" height="38" rx="19"/>
+  <text x="${right - 18}" y="116" text-anchor="end">${text}</text>
+</g>`;
   const work = (y, text, vis) => `<g ${vis}>
     <rect x="${left}" y="${y - 8}" width="7" height="7" rx="2" fill="${t.faint}"/>
     <text class="mono muted" x="${left + 18}" y="${y}">${text}</text>
   </g>`;
+  const results = (sc, at, pr, receipt) => `<g ${sc.show(at)}>
+  <rect x="${left}" y="452" width="132" height="34" rx="17" fill="${t.okWash}"/>
+  <path d="M${left + 15} 469.5l4 4 8-9" fill="none" stroke="${t.ok}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="${left + 36}" y="474" font-size="13" font-weight="500">Done, verified</text>
+</g>
+<g ${sc.show(at + 0.3)}>
+  <rect class="tile" x="${left + 142}" y="452" width="232" height="34" rx="17"/>
+  <text x="${left + 160}" y="474" font-size="13" font-weight="500">Pull request</text>
+  ${pr}
+</g>
+<g ${sc.show(at + 0.6)}>
+  <rect class="tile" x="${left + 384}" y="452" width="262" height="34" rx="17"/>
+  <text x="${left + 402}" y="474" font-size="13" font-weight="500">Receipt</text>
+  <text class="mono muted" x="${left + 628}" y="473.5" text-anchor="end">${receipt}</text>
+</g>`;
 
-  // The rail under the card.
-  const steps = [
-    ["Delegate", 0.4],
-    ["Isolate", 1.9],
-    ["Reproduce", 3.3],
-    ["Root cause", 4.7],
-    ["Ask", 6.2],
-    ["Verify", 11.0],
-    ["Pull request", 12.4],
-  ];
+  // The rail under the card: the steps of whichever scene is playing.
   const railY = 552;
   const railX0 = cx + 40;
   const railX1 = cx + cw - 40;
-  const stepX = (i) => railX0 + ((railX1 - railX0) * i) / (steps.length - 1);
-  const railFrames = steps
-    .map(([, at], i) => {
-      const f = n(i / (steps.length - 1));
-      const next = steps[i + 1]?.[1] ?? END;
-      return `${pct(at + 0.5)},${pct(next)}{transform:scaleX(${f})}`;
-    })
-    .join("");
-  frames.push(`@keyframes rail{0%,${pct(steps[0][1])}{transform:scaleX(0)}${railFrames}${pct(END + 0.6)},100%{transform:scaleX(0)}}`);
-
-  const rail = `<rect x="${railX0}" y="${railY - 1}" width="${railX1 - railX0}" height="2" rx="1" fill="${t.hairline}"/>
-<rect class="ink" x="${railX0}" y="${railY - 1}" width="${railX1 - railX0}" height="2" rx="1" style="transform-origin:${railX0}px ${railY}px;animation:rail ${T}s cubic-bezier(.65,0,.35,1) infinite both"/>
+  const rail = (sc, steps) => {
+    const stepX = (i) => railX0 + ((railX1 - railX0) * i) / (steps.length - 1);
+    return `<g ${sc.during(0.05, undefined, true)}>
+<rect x="${railX0}" y="${railY - 1}" width="${railX1 - railX0}" height="2" rx="1" fill="${t.hairline}"/>
+<rect class="ink" x="${railX0}" y="${railY - 1}" width="${railX1 - railX0}" height="2" rx="1" style="transform-origin:${railX0}px ${railY}px;${sc.rail(steps)}"/>
 ${steps
   .map(([name, at], i) => {
-    const x = stepX(i);
+    const x = n(stepX(i));
     const anchor = i === 0 ? "start" : i === steps.length - 1 ? "end" : "middle";
     const tx = i === 0 ? x - 6 : i === steps.length - 1 ? x + 6 : x;
     return `<circle cx="${x}" cy="${railY}" r="6" fill="${t.paper}"/><circle cx="${x}" cy="${railY}" r="4" fill="${t.faint}"/>
-<circle class="ink" cx="${x}" cy="${railY}" r="5" ${show(at, 0)}/>
+<circle class="ink" cx="${x}" cy="${railY}" r="5" ${sc.show(at, 0)}/>
 <text class="label" x="${tx}" y="${railY + 28}" text-anchor="${anchor}" font-size="12.5">${name}</text>`;
   })
-  .join("\n")}`;
+  .join("\n")}
+</g>`;
+  };
 
-  const qy = 248; // question card top
-  const body = `<rect class="surface" x="${cx}" y="12" width="${cw}" height="498" rx="16"/>
-${mark(t, left, 31, 24, { animate: false })}
-<text x="${left + 36}" y="47.5" font-weight="600">Root cause and fix for issue #412</text>
-<text class="mono muted" x="${left + 276}" y="47.5">owner/shop · claude-code</text>
-${statePill("Starting", dotIdle, during(0, 2.5), 84)}
-${statePill("Working", dotLive, during(2.8, 5.9), 86)}
-${statePill("Needs you", dotAsk, during(6.2, 9.3), 106)}
-${statePill("Working", dotLive, during(9.6, 12.0), 86)}
-${statePill("Done", dotOk, during(12.3, END, 1), 66)}
-<rect x="${cx}" y="72" width="${cw}" height="1" fill="${t.hairline}"/>
-
-<g ${show(0.4)}>
-  <rect class="pill" x="${right - 404}" y="92" width="404" height="38" rx="19"/>
-  <text x="${right - 18}" y="116" text-anchor="end">Find the root cause of issue #412 and fix the bug, open a PR</text>
-</g>
-${work(160, "microVM up · owner/shop cloned · read issue #412", show(1.9))}
-${work(184, "wrote a failing test · reproduced: two coupons give a total of −$4.00", show(3.3))}
-<g ${show(4.7)}>
+  // Scene one: the agent stops for a decision that is yours to make.
+  const A = scene(0, 15.2, true);
+  const qy = 248;
+  const sceneA = `${title(A, "Root cause and fix for issue #412", "owner/shop · claude-code", 276)}
+${statePill("Starting", dotIdle, A.during(0.05, 2.5), 84)}
+${statePill("Working", dotLive, A.during(2.8, 5.9), 86)}
+${statePill("Needs you", dotAsk, A.during(6.2, 9.3), 106)}
+${statePill("Working", dotLive, A.during(9.6, 12.0), 86)}
+${statePill("Done", dotOk, A.during(12.3, undefined, true), 66)}
+${you(A, 0.4, 404, "Find the root cause of issue #412 and fix the bug, open a PR")}
+${work(160, "microVM up · owner/shop cloned · read issue #412", A.show(1.9))}
+${work(184, "wrote a failing test · reproduced: two coupons give a total of −$4.00", A.show(3.3))}
+<g ${A.show(4.7)}>
   <rect class="tile" x="${left}" y="198" width="600" height="36" rx="18"/>
   <text x="${left + 18}" y="221" font-size="13" font-weight="600">Root cause</text>
   <text class="mono" x="${left + 100}" y="220.5">src/cart/total.ts adds every discount, then never floors the total</text>
 </g>
-
-<g ${show(6.2)}>
+<g ${A.show(6.2)}>
   <rect class="tile" x="${left}" y="${qy}" width="560" height="126" rx="14" stroke="${t.ink}" stroke-width="1.25"/>
   <text class="label" x="${left + 20}" y="${qy + 28}">Question · every further tool call is denied until you answer</text>
   <text x="${left + 20}" y="${qy + 56}" font-size="15.5" font-weight="500">Refuse the second coupon, or let the total stop at zero?</text>
@@ -303,38 +325,96 @@ ${work(184, "wrote a failing test · reproduced: two coupons give a total of −
   <text x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Stop at zero</text>
   <rect class="pill" x="${left + 148}" y="${qy + 76}" width="150" height="32" rx="16"/>
   <text x="${left + 223}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Refuse the coupon</text>
-  <g ${show(9.0, 0)}>
+  <g ${A.show(9.0, 0)}>
     <rect class="ink" x="${left + 20}" y="${qy + 76}" width="118" height="32" rx="16"/>
     <text class="on-ink" x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13" font-weight="500">Stop at zero</text>
-    <text class="muted" x="${left + 540}" y="${qy + 96.5}" text-anchor="end" font-size="12.5">answered in the console</text>
+    <text class="muted" x="${left + 540}" y="${qy + 96.5}" text-anchor="end" font-size="12.5">you answered</text>
   </g>
-  <g ${during(6.5, 9.0)}><circle class="ink breathe" cx="${left + 536}" cy="${qy + 24}" r="4"/></g>
+  <g ${A.during(6.5, 9.0)}><circle class="ink breathe" cx="${left + 536}" cy="${qy + 24}" r="4"/></g>
 </g>
+${work(406, "edited src/cart/total.ts · the failing test now passes", A.show(10.2))}
+${work(430, "verify: npm test passed", A.show(11.0))}
+${results(A, 12.4, `<text class="mono muted" x="${left + 356}" y="473.5" text-anchor="end">closes #412</text>`, "1 question · 2 files")}
+${rail(A, [
+  ["Delegate", 0.4],
+  ["Isolate", 1.9],
+  ["Reproduce", 3.3],
+  ["Root cause", 4.7],
+  ["Ask", 6.2],
+  ["Verify", 11.0],
+  ["Pull request", 12.4],
+])}`;
 
-${work(406, "edited src/cart/total.ts · the failing test now passes", show(10.2))}
-${work(430, "verify: npm test passed", show(11.0))}
+  // Scene two: nothing to decide, so the run goes from the task to the pull request on its own.
+  const B = scene(16, 13, false);
+  const py = 204;
+  const plan = [
+    ["Bump Node in .nvmrc, package.json and the CI matrix", 4.2],
+    ["Run the tests: 3 fail in test/stream.test.ts", 5.4],
+    ["Fix the 3 failures", 6.8],
+    ["Run the tests again: all pass", 8.0],
+  ];
+  const sceneB = `${title(B, "Upgrade to Node 22", "owner/api · claude-code", 192)}
+${statePill("Starting", dotIdle, B.during(0.05, 2.2), 84)}
+${statePill("Working", dotLive, B.during(2.5, 9.7), 86)}
+${statePill("Done", dotOk, B.during(10.0), 66)}
+${you(B, 0.4, 432, "Upgrade the repo to Node 22, fix whatever breaks, open a PR")}
+${work(160, "microVM up · owner/api cloned · branch agent/node-22", B.show(1.6))}
+${work(184, "planned 4 steps · nothing here needs a decision from you", B.show(2.6))}
+<g ${B.show(3.2)}>
+  <rect class="tile" x="${left}" y="${py}" width="560" height="170" rx="14"/>
+  <text class="label" x="${left + 20}" y="${py + 28}">Plan · ticked off as the work happens, nobody watching</text>
+${plan
+  .map(([step, at], i) => {
+    const y = py + 58 + i * 28;
+    return `  <circle cx="${left + 28}" cy="${y - 4.5}" r="7" fill="none" stroke="${t.faint}" stroke-width="1.5"/>
+  <g ${B.show(at, 0)}>
+    <circle class="ok" cx="${left + 28}" cy="${y - 4.5}" r="8"/>
+    <path d="M${left + 24.4} ${y - 4.3}l2.6 2.6 4.8-5.4" fill="none" stroke="${t.paper}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  <text x="${left + 46}" y="${y}" font-size="13.5">${step}</text>`;
+  })
+  .join("\n")}
+</g>
+${work(406, "verify: npm test passed", B.show(8.8))}
+${work(430, "pushed branch agent/node-22", B.show(9.4))}
+${results(B, 10.0, `<text class="mono" x="${left + 328}" y="473.5" text-anchor="end" style="fill:${t.ok}">+41</text><text class="mono muted" x="${left + 356}" y="473.5" text-anchor="end">−17</text>`, "0 questions · 6 files")}
+${rail(B, [
+  ["Delegate", 0.4],
+  ["Isolate", 1.6],
+  ["Plan", 3.2],
+  ["Work", 4.2],
+  ["Verify", 8.8],
+  ["Pull request", 10.0],
+])}`;
 
-<g ${show(12.4)}>
-  <rect x="${left}" y="452" width="132" height="34" rx="17" fill="${t.okWash}"/>
-  <path d="M${left + 15} 469.5l4 4 8-9" fill="none" stroke="${t.ok}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="${left + 36}" y="474" font-size="13" font-weight="500">Done, verified</text>
-</g>
-<g ${show(12.7)}>
-  <rect class="tile" x="${left + 142}" y="452" width="232" height="34" rx="17"/>
-  <text x="${left + 160}" y="474" font-size="13" font-weight="500">Pull request</text>
-  <text class="mono muted" x="${left + 356}" y="473.5" text-anchor="end">closes #412</text>
-</g>
-<g ${show(13.0)}>
-  <rect class="tile" x="${left + 384}" y="452" width="262" height="34" rx="17"/>
-  <text x="${left + 402}" y="474" font-size="13" font-weight="500">Receipt</text>
-  <text class="mono muted" x="${left + 628}" y="473.5" text-anchor="end">1 question · 2 files</text>
-</g>
+  // The switch above the card: which of the two runs is playing.
+  const segW = 212;
+  const trackX = W / 2 - segW;
+  frames.push(`@keyframes thumb{0%,${pct(15.5)}{transform:none}${pct(16.1)},${pct(29.3)}{transform:translateX(${segW}px)}${pct(29.9)},100%{transform:none}}`);
+  const tabs = `<rect class="pill" x="${trackX}" y="6" width="${segW * 2}" height="40" rx="20"/>
+<rect class="tile" x="${trackX + 4}" y="10" width="${segW - 8}" height="32" rx="16" style="animation:thumb ${T}s cubic-bezier(.65,0,.35,1) infinite both"/>
+<text x="${trackX + segW / 2}" y="31" text-anchor="middle" font-size="13.5" font-weight="500">Stops to ask you</text>
+<text x="${trackX + segW * 1.5}" y="31" text-anchor="middle" font-size="13.5" font-weight="500">Finishes on its own</text>`;
 
-${rail}`;
+  const body = `${tabs}
+<g transform="translate(0 58)">
+<rect class="surface" x="${cx}" y="12" width="${cw}" height="498" rx="16"/>
+${mark(t, left, 31, 24, { animate: false })}
+<rect x="${cx}" y="72" width="${cw}" height="1" fill="${t.hairline}"/>
+${sceneA}
+${sceneB}
+</g>`;
 
   const css = `${base(t)}
   ${frames.join("\n  ")}`;
-  return svg(W, H, "One delegated run: you ask for the root cause of an issue and a fix, a microVM boots, the agent reproduces the bug, names the root cause, stops to ask a question, is answered, verifies the fix and opens a pull request.", css, body);
+  return svg(
+    W,
+    H,
+    "Two delegated runs. In the first, you ask for the root cause of an issue and a fix: the agent reproduces the bug, names the root cause, stops to ask you a question, then verifies the fix and opens a pull request. In the second, you ask for a Node upgrade: the agent plans, works through every step, verifies and opens a pull request without asking anything.",
+    css,
+    body,
+  );
 }
 
 // ---------------------------------------------------------------------------------------------
