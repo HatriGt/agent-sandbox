@@ -32,10 +32,10 @@ a tested pull request and a receipt.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/run-dark.svg">
-  <img src="docs/assets/run-light.svg" alt="One run: a task is delegated, a microVM boots, the agent works, stops to ask a question, is answered, verifies the result and opens a pull request." width="100%">
+  <img src="docs/assets/run-light.svg" alt="One unattended run: an issue is labelled, a microVM boots, the agent reproduces the bug, stops to ask a question on your phone, is answered, verifies the fix and opens a pull request." width="100%">
 </picture>
 
-<sub>An illustration of one run. The pause is real: a hook in the machine denies every tool call until the question is answered.</sub>
+<sub>An illustration of one unattended run, started by a label on an issue. The pause is real: a hook in the machine denies every tool call until the question is answered.</sub>
 
 </div>
 

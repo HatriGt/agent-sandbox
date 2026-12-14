@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 574" width="960" height="574" role="img" aria-label="One run: a task is delegated, a microVM boots, the agent works, stops to ask a question, is answered, verifies and opens a pull request.">
-<title>One run: a task is delegated, a microVM boots, the agent works, stops to ask a question, is answered, verifies and opens a pull request.</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 574" width="960" height="574" role="img" aria-label="One unattended run: an issue is labelled, a microVM boots, the agent reproduces the bug, stops to ask a question on your phone, is answered, verifies the fix and opens a pull request.">
+<title>One unattended run: an issue is labelled, a microVM boots, the agent reproduces the bug, stops to ask a question on your phone, is answered, verifies the fix and opens a pull request.</title>
 <style>
   text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;fill:#18181b;font-size:14px}
   .muted{fill:#62626c}
@@ -49,8 +49,8 @@
     <path class="" pathLength="1" d="M10 22l22 11 22-11M32 33v20"/>
   </g>
 </g>
-<text x="160" y="47.5" font-weight="600">Add retry to the webhook sender</text>
-<text class="mono muted" x="392" y="47.5">owner/api · claude-code</text>
+<text x="160" y="47.5" font-weight="600">Coupons push the order total below zero</text>
+<text class="mono muted" x="446" y="47.5">owner/shop · claude-code</text>
 <g opacity="0" style="animation:d6 20s ease infinite both">
     <rect class="pill" x="752" y="30" width="84" height="26" rx="13"/>
     <circle cx="766" cy="43" r="3.5" fill="rgba(24,24,27,.34)"/>
@@ -62,9 +62,9 @@
     <text x="776" y="47.5" font-size="12.5" font-weight="500">Working</text>
   </g>
 <g opacity="0" style="animation:d8 20s ease infinite both">
-    <rect class="pill" x="738" y="30" width="98" height="26" rx="13"/>
-    <circle class="ink" cx="752" cy="43" r="3.5"/>
-    <text x="764" y="47.5" font-size="12.5" font-weight="500">Needs you</text>
+    <rect class="pill" x="730" y="30" width="106" height="26" rx="13"/>
+    <circle class="ink" cx="744" cy="43" r="3.5"/>
+    <text x="756" y="47.5" font-size="12.5" font-weight="500">Needs you</text>
   </g>
 <g opacity="0" style="animation:d9 20s ease infinite both">
     <rect class="pill" x="750" y="30" width="86" height="26" rx="13"/>
@@ -79,36 +79,41 @@
 <rect x="96" y="72" width="768" height="1" fill="rgba(24,24,27,.08)"/>
 
 <g style="animation:s11 20s cubic-bezier(.22,1,.36,1) infinite both">
-  <rect class="pill" x="448" y="92" width="388" height="38" rx="19"/>
-  <text x="818" y="116" text-anchor="end">Add retry with backoff to the webhook sender, open a PR</text>
+  <rect class="tile" x="124" y="90" width="500" height="42" rx="21"/>
+  <path d="M144 104v14M144 105h11l-3 3.5 3 3.5h-11" fill="none" stroke="#62626c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="166" y="116" font-size="13.5" font-weight="500">Issue #412 labelled</text>
+  <rect class="pill" x="306" y="100" width="54" height="22" rx="11"/>
+  <text class="mono" x="333" y="115" text-anchor="middle" font-size="11.5">agent</text>
+  <text class="muted" x="604" y="116" text-anchor="end" font-size="12.5">started by an automation</text>
 </g>
 <g style="animation:s12 20s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="152" width="7" height="7" rx="2" fill="rgba(24,24,27,.34)"/>
-    <text class="mono muted" x="142" y="160">microVM up · owner/api cloned · branch agent/webhook-retry</text>
+    <text class="mono muted" x="142" y="160">microVM up · owner/shop cloned · branch agent/issue-412</text>
   </g>
 <g style="animation:s13 20s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="176" width="7" height="7" rx="2" fill="rgba(24,24,27,.34)"/>
-    <text class="mono muted" x="142" y="184">read src/webhook.ts · ran npm test</text>
+    <text class="mono muted" x="142" y="184">wrote a failing test · reproduced: two coupons give a total of −$4.00</text>
   </g>
 
 <g style="animation:s14 20s cubic-bezier(.22,1,.36,1) infinite both">
-  <rect class="tile" x="124" y="208" width="540" height="126" rx="14" stroke="#18181b" stroke-width="1.25"/>
-  <text class="label" x="144" y="236">Question · every further tool call is denied until you answer</text>
-  <text x="144" y="264" font-size="15.5" font-weight="500">Retry on 4xx as well, or only on 5xx and timeouts?</text>
-  <rect class="pill" x="144" y="284" width="178" height="32" rx="16"/>
-  <text x="233" y="304.5" text-anchor="middle" font-size="13">Only 5xx and timeouts</text>
-  <rect class="pill" x="332" y="284" width="70" height="32" rx="16"/>
-  <text x="367" y="304.5" text-anchor="middle" font-size="13">Both</text>
+  <rect class="tile" x="124" y="208" width="560" height="126" rx="14" stroke="#18181b" stroke-width="1.25"/>
+  <text class="label" x="144" y="236">Question · pushed to your phone · tool calls are denied until you answer</text>
+  <text x="144" y="264" font-size="15.5" font-weight="500">Refuse the second coupon, or let the total stop at zero?</text>
+  <rect class="pill" x="144" y="284" width="118" height="32" rx="16"/>
+  <text x="203" y="304.5" text-anchor="middle" font-size="13">Stop at zero</text>
+  <rect class="pill" x="272" y="284" width="150" height="32" rx="16"/>
+  <text x="347" y="304.5" text-anchor="middle" font-size="13">Refuse the coupon</text>
   <g style="animation:s15 20s cubic-bezier(.22,1,.36,1) infinite both">
-    <rect class="ink" x="144" y="284" width="178" height="32" rx="16"/>
-    <text class="on-ink" x="233" y="304.5" text-anchor="middle" font-size="13" font-weight="500">Only 5xx and timeouts</text>
+    <rect class="ink" x="144" y="284" width="118" height="32" rx="16"/>
+    <text class="on-ink" x="203" y="304.5" text-anchor="middle" font-size="13" font-weight="500">Stop at zero</text>
+    <text class="muted" x="664" y="304.5" text-anchor="end" font-size="12.5">answered from the phone app</text>
   </g>
-  <g opacity="0" style="animation:d16 20s ease infinite both"><circle class="ink breathe" cx="640" cy="232" r="4"/></g>
+  <g opacity="0" style="animation:d16 20s ease infinite both"><circle class="ink breathe" cx="660" cy="232" r="4"/></g>
 </g>
 
 <g style="animation:s17 20s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="358" width="7" height="7" rx="2" fill="rgba(24,24,27,.34)"/>
-    <text class="mono muted" x="142" y="366">edited 3 files · added test/webhook-retry.test.ts</text>
+    <text class="mono muted" x="142" y="366">edited src/cart/total.ts · the failing test now passes</text>
   </g>
 <g style="animation:s18 20s cubic-bezier(.22,1,.36,1) infinite both">
     <rect x="124" y="382" width="7" height="7" rx="2" fill="rgba(24,24,27,.34)"/>
@@ -122,27 +127,26 @@
 </g>
 <g style="animation:s20 20s cubic-bezier(.22,1,.36,1) infinite both">
   <rect class="tile" x="266" y="412" width="232" height="34" rx="17"/>
-  <text x="284" y="434" font-size="13" font-weight="500">Pull request opened</text>
-  <text class="mono" x="452" y="433.5" text-anchor="end" style="fill:#007f3d">+64</text>
-  <text class="mono muted" x="480" y="433.5" text-anchor="end">−9</text>
+  <text x="284" y="434" font-size="13" font-weight="500">Pull request</text>
+  <text class="mono muted" x="480" y="433.5" text-anchor="end">closes #412</text>
 </g>
 <g style="animation:s21 20s cubic-bezier(.22,1,.36,1) infinite both">
-  <rect class="tile" x="508" y="412" width="232" height="34" rx="17"/>
+  <rect class="tile" x="508" y="412" width="262" height="34" rx="17"/>
   <text x="526" y="434" font-size="13" font-weight="500">Receipt</text>
-  <text class="mono muted" x="722" y="433.5" text-anchor="end">6 steps · 3 files</text>
+  <text class="mono muted" x="752" y="433.5" text-anchor="end">1 question · 2 files</text>
 </g>
 
 <rect x="136" y="511" width="688" height="2" rx="1" fill="rgba(24,24,27,.08)"/>
 <rect class="ink" x="136" y="511" width="688" height="2" rx="1" style="transform-origin:136px 512px;animation:rail 20s cubic-bezier(.65,0,.35,1) infinite both"/>
 <circle cx="136" cy="512" r="6" fill="#ffffff"/><circle cx="136" cy="512" r="4" fill="rgba(24,24,27,.34)"/>
 <circle class="ink" cx="136" cy="512" r="5" style="animation:s0 20s cubic-bezier(.22,1,.36,1) infinite both"/>
-<text class="label" x="130" y="540" text-anchor="start" font-size="12.5">Delegate</text>
+<text class="label" x="130" y="540" text-anchor="start" font-size="12.5">Trigger</text>
 <circle cx="273.6" cy="512" r="6" fill="#ffffff"/><circle cx="273.6" cy="512" r="4" fill="rgba(24,24,27,.34)"/>
 <circle class="ink" cx="273.6" cy="512" r="5" style="animation:s1 20s cubic-bezier(.22,1,.36,1) infinite both"/>
 <text class="label" x="273.6" y="540" text-anchor="middle" font-size="12.5">Isolate</text>
 <circle cx="411.2" cy="512" r="6" fill="#ffffff"/><circle cx="411.2" cy="512" r="4" fill="rgba(24,24,27,.34)"/>
 <circle class="ink" cx="411.2" cy="512" r="5" style="animation:s2 20s cubic-bezier(.22,1,.36,1) infinite both"/>
-<text class="label" x="411.2" y="540" text-anchor="middle" font-size="12.5">Work</text>
+<text class="label" x="411.2" y="540" text-anchor="middle" font-size="12.5">Reproduce</text>
 <circle cx="548.8" cy="512" r="6" fill="#ffffff"/><circle cx="548.8" cy="512" r="4" fill="rgba(24,24,27,.34)"/>
 <circle class="ink" cx="548.8" cy="512" r="5" style="animation:s3 20s cubic-bezier(.22,1,.36,1) infinite both"/>
 <text class="label" x="548.8" y="540" text-anchor="middle" font-size="12.5">Ask</text>

@@ -237,9 +237,9 @@ function run(t) {
 
   // The rail under the card.
   const steps = [
-    ["Delegate", 0.4],
+    ["Trigger", 0.4],
     ["Isolate", 1.9],
-    ["Work", 3.5],
+    ["Reproduce", 3.5],
     ["Ask", 5.3],
     ["Verify", 10.2],
     ["Pull request", 11.8],
@@ -273,38 +273,43 @@ ${steps
   const qy = 208; // question card top
   const body = `<rect class="surface" x="${cx}" y="12" width="${cw}" height="458" rx="16"/>
 ${mark(t, left, 31, 24, { animate: false })}
-<text x="${left + 36}" y="47.5" font-weight="600">Add retry to the webhook sender</text>
-<text class="mono muted" x="${left + 268}" y="47.5">owner/api · claude-code</text>
+<text x="${left + 36}" y="47.5" font-weight="600">Coupons push the order total below zero</text>
+<text class="mono muted" x="${left + 322}" y="47.5">owner/shop · claude-code</text>
 ${statePill("Starting", dotIdle, during(0, 2.5), 84)}
 ${statePill("Working", dotLive, during(2.8, 5.0), 86)}
-${statePill("Needs you", dotAsk, during(5.3, 8.5), 98)}
+${statePill("Needs you", dotAsk, during(5.3, 8.5), 106)}
 ${statePill("Working", dotLive, during(8.8, 11.4), 86)}
 ${statePill("Done", dotOk, during(11.7, END, 1), 66)}
 <rect x="${cx}" y="72" width="${cw}" height="1" fill="${t.hairline}"/>
 
 <g ${show(0.4)}>
-  <rect class="pill" x="${right - 388}" y="92" width="388" height="38" rx="19"/>
-  <text x="${right - 18}" y="116" text-anchor="end">Add retry with backoff to the webhook sender, open a PR</text>
+  <rect class="tile" x="${left}" y="90" width="500" height="42" rx="21"/>
+  <path d="M${left + 20} 104v14M${left + 20} 105h11l-3 3.5 3 3.5h-11" fill="none" stroke="${t.muted}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="${left + 42}" y="116" font-size="13.5" font-weight="500">Issue #412 labelled</text>
+  <rect class="pill" x="${left + 182}" y="100" width="54" height="22" rx="11"/>
+  <text class="mono" x="${left + 209}" y="115" text-anchor="middle" font-size="11.5">agent</text>
+  <text class="muted" x="${left + 480}" y="116" text-anchor="end" font-size="12.5">started by an automation</text>
 </g>
-${work(160, "microVM up · owner/api cloned · branch agent/webhook-retry", show(1.9))}
-${work(184, "read src/webhook.ts · ran npm test", show(3.5))}
+${work(160, "microVM up · owner/shop cloned · branch agent/issue-412", show(1.9))}
+${work(184, "wrote a failing test · reproduced: two coupons give a total of −$4.00", show(3.5))}
 
 <g ${show(5.3)}>
-  <rect class="tile" x="${left}" y="${qy}" width="540" height="126" rx="14" stroke="${t.ink}" stroke-width="1.25"/>
-  <text class="label" x="${left + 20}" y="${qy + 28}">Question · every further tool call is denied until you answer</text>
-  <text x="${left + 20}" y="${qy + 56}" font-size="15.5" font-weight="500">Retry on 4xx as well, or only on 5xx and timeouts?</text>
-  <rect class="pill" x="${left + 20}" y="${qy + 76}" width="178" height="32" rx="16"/>
-  <text x="${left + 109}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Only 5xx and timeouts</text>
-  <rect class="pill" x="${left + 208}" y="${qy + 76}" width="70" height="32" rx="16"/>
-  <text x="${left + 243}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Both</text>
+  <rect class="tile" x="${left}" y="${qy}" width="560" height="126" rx="14" stroke="${t.ink}" stroke-width="1.25"/>
+  <text class="label" x="${left + 20}" y="${qy + 28}">Question · pushed to your phone · tool calls are denied until you answer</text>
+  <text x="${left + 20}" y="${qy + 56}" font-size="15.5" font-weight="500">Refuse the second coupon, or let the total stop at zero?</text>
+  <rect class="pill" x="${left + 20}" y="${qy + 76}" width="118" height="32" rx="16"/>
+  <text x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Stop at zero</text>
+  <rect class="pill" x="${left + 148}" y="${qy + 76}" width="150" height="32" rx="16"/>
+  <text x="${left + 223}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Refuse the coupon</text>
   <g ${show(8.2, 0)}>
-    <rect class="ink" x="${left + 20}" y="${qy + 76}" width="178" height="32" rx="16"/>
-    <text class="on-ink" x="${left + 109}" y="${qy + 96.5}" text-anchor="middle" font-size="13" font-weight="500">Only 5xx and timeouts</text>
+    <rect class="ink" x="${left + 20}" y="${qy + 76}" width="118" height="32" rx="16"/>
+    <text class="on-ink" x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13" font-weight="500">Stop at zero</text>
+    <text class="muted" x="${left + 540}" y="${qy + 96.5}" text-anchor="end" font-size="12.5">answered from the phone app</text>
   </g>
-  <g ${during(5.6, 8.2)}><circle class="ink breathe" cx="${left + 516}" cy="${qy + 24}" r="4"/></g>
+  <g ${during(5.6, 8.2)}><circle class="ink breathe" cx="${left + 536}" cy="${qy + 24}" r="4"/></g>
 </g>
 
-${work(366, "edited 3 files · added test/webhook-retry.test.ts", show(9.4))}
+${work(366, "edited src/cart/total.ts · the failing test now passes", show(9.4))}
 ${work(390, "verify: npm test passed", show(10.2))}
 
 <g ${show(11.8)}>
@@ -314,21 +319,20 @@ ${work(390, "verify: npm test passed", show(10.2))}
 </g>
 <g ${show(12.1)}>
   <rect class="tile" x="${left + 142}" y="412" width="232" height="34" rx="17"/>
-  <text x="${left + 160}" y="434" font-size="13" font-weight="500">Pull request opened</text>
-  <text class="mono" x="${left + 328}" y="433.5" text-anchor="end" style="fill:${t.ok}">+64</text>
-  <text class="mono muted" x="${left + 356}" y="433.5" text-anchor="end">−9</text>
+  <text x="${left + 160}" y="434" font-size="13" font-weight="500">Pull request</text>
+  <text class="mono muted" x="${left + 356}" y="433.5" text-anchor="end">closes #412</text>
 </g>
 <g ${show(12.4)}>
-  <rect class="tile" x="${left + 384}" y="412" width="232" height="34" rx="17"/>
+  <rect class="tile" x="${left + 384}" y="412" width="262" height="34" rx="17"/>
   <text x="${left + 402}" y="434" font-size="13" font-weight="500">Receipt</text>
-  <text class="mono muted" x="${left + 598}" y="433.5" text-anchor="end">6 steps · 3 files</text>
+  <text class="mono muted" x="${left + 628}" y="433.5" text-anchor="end">1 question · 2 files</text>
 </g>
 
 ${rail}`;
 
   const css = `${base(t)}
   ${frames.join("\n  ")}`;
-  return svg(W, H, "One run: a task is delegated, a microVM boots, the agent works, stops to ask a question, is answered, verifies and opens a pull request.", css, body);
+  return svg(W, H, "One unattended run: an issue is labelled, a microVM boots, the agent reproduces the bug, stops to ask a question on your phone, is answered, verifies the fix and opens a pull request.", css, body);
 }
 
 // ---------------------------------------------------------------------------------------------
