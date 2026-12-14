@@ -2561,7 +2561,7 @@ The repository README carries the same grammar as the console, drawn as animated
 `docs/assets/` by one script, `node docs/assets/build.mjs`. Edit the script, not the SVG files.
 
 - **Four pictures, two schemes each.** `hero` (mark, wordmark, a pill cycling through where a run
-  can start), `run` (one unattended thread, from an issue label to a pull request, with the question card holding the
+  can start), `run` (one delegated thread, "find the root cause of this issue and fix it", through to a pull request, with the question card holding the
   turn), `flow` (entry points, controller, microVM, what comes back) and `logo` (the mark alone).
   Each is written as `-light.svg` and `-dark.svg` and the README picks one with `<picture>`, so it
   follows the reader's GitHub theme. Grounds are transparent.

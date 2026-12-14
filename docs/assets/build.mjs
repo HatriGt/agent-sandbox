@@ -188,7 +188,7 @@ ${starts
 
 function run(t) {
   const W = 960;
-  const H = 574;
+  const H = 614;
   const T = 20; // seconds for one loop
   const END = 18.4; // everything fades out here
   const pct = (s) => `${n((s / T) * 100)}%`;
@@ -237,14 +237,15 @@ function run(t) {
 
   // The rail under the card.
   const steps = [
-    ["Trigger", 0.4],
+    ["Delegate", 0.4],
     ["Isolate", 1.9],
-    ["Reproduce", 3.5],
-    ["Ask", 5.3],
-    ["Verify", 10.2],
-    ["Pull request", 11.8],
+    ["Reproduce", 3.3],
+    ["Root cause", 4.7],
+    ["Ask", 6.2],
+    ["Verify", 11.0],
+    ["Pull request", 12.4],
   ];
-  const railY = 512;
+  const railY = 552;
   const railX0 = cx + 40;
   const railX1 = cx + cw - 40;
   const stepX = (i) => railX0 + ((railX1 - railX0) * i) / (steps.length - 1);
@@ -270,69 +271,70 @@ ${steps
   })
   .join("\n")}`;
 
-  const qy = 208; // question card top
-  const body = `<rect class="surface" x="${cx}" y="12" width="${cw}" height="458" rx="16"/>
+  const qy = 248; // question card top
+  const body = `<rect class="surface" x="${cx}" y="12" width="${cw}" height="498" rx="16"/>
 ${mark(t, left, 31, 24, { animate: false })}
-<text x="${left + 36}" y="47.5" font-weight="600">Coupons push the order total below zero</text>
-<text class="mono muted" x="${left + 322}" y="47.5">owner/shop · claude-code</text>
+<text x="${left + 36}" y="47.5" font-weight="600">Root cause and fix for issue #412</text>
+<text class="mono muted" x="${left + 276}" y="47.5">owner/shop · claude-code</text>
 ${statePill("Starting", dotIdle, during(0, 2.5), 84)}
-${statePill("Working", dotLive, during(2.8, 5.0), 86)}
-${statePill("Needs you", dotAsk, during(5.3, 8.5), 106)}
-${statePill("Working", dotLive, during(8.8, 11.4), 86)}
-${statePill("Done", dotOk, during(11.7, END, 1), 66)}
+${statePill("Working", dotLive, during(2.8, 5.9), 86)}
+${statePill("Needs you", dotAsk, during(6.2, 9.3), 106)}
+${statePill("Working", dotLive, during(9.6, 12.0), 86)}
+${statePill("Done", dotOk, during(12.3, END, 1), 66)}
 <rect x="${cx}" y="72" width="${cw}" height="1" fill="${t.hairline}"/>
 
 <g ${show(0.4)}>
-  <rect class="tile" x="${left}" y="90" width="500" height="42" rx="21"/>
-  <path d="M${left + 20} 104v14M${left + 20} 105h11l-3 3.5 3 3.5h-11" fill="none" stroke="${t.muted}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="${left + 42}" y="116" font-size="13.5" font-weight="500">Issue #412 labelled</text>
-  <rect class="pill" x="${left + 182}" y="100" width="54" height="22" rx="11"/>
-  <text class="mono" x="${left + 209}" y="115" text-anchor="middle" font-size="11.5">agent</text>
-  <text class="muted" x="${left + 480}" y="116" text-anchor="end" font-size="12.5">started by an automation</text>
+  <rect class="pill" x="${right - 404}" y="92" width="404" height="38" rx="19"/>
+  <text x="${right - 18}" y="116" text-anchor="end">Find the root cause of issue #412 and fix the bug, open a PR</text>
 </g>
-${work(160, "microVM up · owner/shop cloned · branch agent/issue-412", show(1.9))}
-${work(184, "wrote a failing test · reproduced: two coupons give a total of −$4.00", show(3.5))}
+${work(160, "microVM up · owner/shop cloned · read issue #412", show(1.9))}
+${work(184, "wrote a failing test · reproduced: two coupons give a total of −$4.00", show(3.3))}
+<g ${show(4.7)}>
+  <rect class="tile" x="${left}" y="198" width="600" height="36" rx="18"/>
+  <text x="${left + 18}" y="221" font-size="13" font-weight="600">Root cause</text>
+  <text class="mono" x="${left + 100}" y="220.5">src/cart/total.ts adds every discount, then never floors the total</text>
+</g>
 
-<g ${show(5.3)}>
+<g ${show(6.2)}>
   <rect class="tile" x="${left}" y="${qy}" width="560" height="126" rx="14" stroke="${t.ink}" stroke-width="1.25"/>
-  <text class="label" x="${left + 20}" y="${qy + 28}">Question · pushed to your phone · tool calls are denied until you answer</text>
+  <text class="label" x="${left + 20}" y="${qy + 28}">Question · every further tool call is denied until you answer</text>
   <text x="${left + 20}" y="${qy + 56}" font-size="15.5" font-weight="500">Refuse the second coupon, or let the total stop at zero?</text>
   <rect class="pill" x="${left + 20}" y="${qy + 76}" width="118" height="32" rx="16"/>
   <text x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Stop at zero</text>
   <rect class="pill" x="${left + 148}" y="${qy + 76}" width="150" height="32" rx="16"/>
   <text x="${left + 223}" y="${qy + 96.5}" text-anchor="middle" font-size="13">Refuse the coupon</text>
-  <g ${show(8.2, 0)}>
+  <g ${show(9.0, 0)}>
     <rect class="ink" x="${left + 20}" y="${qy + 76}" width="118" height="32" rx="16"/>
     <text class="on-ink" x="${left + 79}" y="${qy + 96.5}" text-anchor="middle" font-size="13" font-weight="500">Stop at zero</text>
-    <text class="muted" x="${left + 540}" y="${qy + 96.5}" text-anchor="end" font-size="12.5">answered from the phone app</text>
+    <text class="muted" x="${left + 540}" y="${qy + 96.5}" text-anchor="end" font-size="12.5">answered in the console</text>
   </g>
-  <g ${during(5.6, 8.2)}><circle class="ink breathe" cx="${left + 536}" cy="${qy + 24}" r="4"/></g>
+  <g ${during(6.5, 9.0)}><circle class="ink breathe" cx="${left + 536}" cy="${qy + 24}" r="4"/></g>
 </g>
 
-${work(366, "edited src/cart/total.ts · the failing test now passes", show(9.4))}
-${work(390, "verify: npm test passed", show(10.2))}
+${work(406, "edited src/cart/total.ts · the failing test now passes", show(10.2))}
+${work(430, "verify: npm test passed", show(11.0))}
 
-<g ${show(11.8)}>
-  <rect x="${left}" y="412" width="132" height="34" rx="17" fill="${t.okWash}"/>
-  <path d="M${left + 15} 429.5l4 4 8-9" fill="none" stroke="${t.ok}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-  <text x="${left + 36}" y="434" font-size="13" font-weight="500">Done, verified</text>
-</g>
-<g ${show(12.1)}>
-  <rect class="tile" x="${left + 142}" y="412" width="232" height="34" rx="17"/>
-  <text x="${left + 160}" y="434" font-size="13" font-weight="500">Pull request</text>
-  <text class="mono muted" x="${left + 356}" y="433.5" text-anchor="end">closes #412</text>
-</g>
 <g ${show(12.4)}>
-  <rect class="tile" x="${left + 384}" y="412" width="262" height="34" rx="17"/>
-  <text x="${left + 402}" y="434" font-size="13" font-weight="500">Receipt</text>
-  <text class="mono muted" x="${left + 628}" y="433.5" text-anchor="end">1 question · 2 files</text>
+  <rect x="${left}" y="452" width="132" height="34" rx="17" fill="${t.okWash}"/>
+  <path d="M${left + 15} 469.5l4 4 8-9" fill="none" stroke="${t.ok}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="${left + 36}" y="474" font-size="13" font-weight="500">Done, verified</text>
+</g>
+<g ${show(12.7)}>
+  <rect class="tile" x="${left + 142}" y="452" width="232" height="34" rx="17"/>
+  <text x="${left + 160}" y="474" font-size="13" font-weight="500">Pull request</text>
+  <text class="mono muted" x="${left + 356}" y="473.5" text-anchor="end">closes #412</text>
+</g>
+<g ${show(13.0)}>
+  <rect class="tile" x="${left + 384}" y="452" width="262" height="34" rx="17"/>
+  <text x="${left + 402}" y="474" font-size="13" font-weight="500">Receipt</text>
+  <text class="mono muted" x="${left + 628}" y="473.5" text-anchor="end">1 question · 2 files</text>
 </g>
 
 ${rail}`;
 
   const css = `${base(t)}
   ${frames.join("\n  ")}`;
-  return svg(W, H, "One unattended run: an issue is labelled, a microVM boots, the agent reproduces the bug, stops to ask a question on your phone, is answered, verifies the fix and opens a pull request.", css, body);
+  return svg(W, H, "One delegated run: you ask for the root cause of an issue and a fix, a microVM boots, the agent reproduces the bug, names the root cause, stops to ask a question, is answered, verifies the fix and opens a pull request.", css, body);
 }
 
 // ---------------------------------------------------------------------------------------------
