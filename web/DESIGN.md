@@ -2574,3 +2574,7 @@ The repository README carries the same grammar as the console, drawn as animated
   `prefers-reduced-motion` the reader still sees a complete drawing.
 - **Honesty.** `run` is an illustration and the README says so under it. It shows no timings or
   benchmark figures.
+- **The console screenshot.** `console-light.png` and `console-dark.png` are the real console on
+  the `question` scenario of `.shots/thread-fixture.mjs`, 1440×900 at `--dsf=2`, taken against
+  `npm --prefix web run dev`. Retake both when the thread view changes; the README caption says the
+  data is the sample thread.

@@ -39,6 +39,17 @@ a tested pull request and a receipt.
 
 </div>
 
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/console-dark.png">
+  <img src="docs/assets/console-light.png" alt="The Agent Sandbox console on a paused run. The agent has asked whether a rate limiter should fail open or closed when Redis is unreachable, with three options to pick from, a plan panel on the right and the machine marked action needed in the sidebar." width="100%">
+</picture>
+
+<sub>The console when a run needs you: the question card holds the turn until you answer. A screenshot of the real console, running on the sample thread the project uses for its own UI checks.</sub>
+
+</div>
+
 <table>
   <tr><td><b>Agents</b></td><td>Claude Code · Codex CLI · OpenCode · oh-my-pi</td></tr>
   <tr><td><b>Models</b></td><td>Anthropic · OpenAI · any OpenAI-compatible endpoint · Ollama · your own proxy</td></tr>
