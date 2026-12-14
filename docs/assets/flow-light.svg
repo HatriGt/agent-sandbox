@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 372" width="960" height="372" role="img" aria-label="Architecture: console, phone, IDE, scripts and triggers all reach one controller, which drives a box host over SSH. Each run is a KVM microVM holding the driver agent, the ask gate, a read-only co-pilot and an egress allowlist. A transcript, questions, a diff, a pull request, a receipt and memory come back.">
+<title>Architecture: console, phone, IDE, scripts and triggers all reach one controller, which drives a box host over SSH. Each run is a KVM microVM holding the driver agent, the ask gate, a read-only co-pilot and an egress allowlist. A transcript, questions, a diff, a pull request, a receipt and memory come back.</title>
+<style>
+  text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;fill:#18181b;font-size:14px}
+  .muted{fill:#62626c}
+  .faint{fill:rgba(24,24,27,.34)}
+  .mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;font-size:12px}
+  .label{font-size:11px;font-weight:500;fill:#62626c}
+  .surface{fill:rgba(24,24,27,.045)}
+  .tile{fill:#ffffff}
+  .pill{fill:rgba(24,24,27,.06)}
+  .ink{fill:#18181b}
+  .on-ink{fill:#ffffff}
+  .live{fill:#1f5ed9}
+  .ok{fill:#007f3d}
+  .breathe{animation:breathe 1.8s ease-in-out infinite}
+  @keyframes breathe{0%,100%{opacity:1}50%{opacity:.3}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  .pkt{stroke-dasharray:5 95;animation:pkt 3.4s linear infinite}
+  @keyframes pkt{from{stroke-dashoffset:100}to{stroke-dashoffset:0}}
+  @media (prefers-reduced-motion:reduce){.pkt{display:none}}
+</style>
+<text class="label" x="16" y="34" text-anchor="start" font-size="12">Entry points, all peers</text>
+<text class="label" x="284" y="34" text-anchor="start" font-size="12">Control plane</text>
+<text class="label" x="560" y="34" text-anchor="start" font-size="12">Isolation</text>
+<text class="label" x="944" y="34" text-anchor="end" font-size="12">What comes back</text>
+<path d="M220 87C252 87 252 162 284 162" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M220 87C252 87 252 162 284 162" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-0s"/>
+<path d="M220 161C252 161 252 186 284 186" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M220 161C252 161 252 186 284 186" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-0.7s"/>
+<path d="M220 235C252 235 252 210 284 210" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M220 235C252 235 252 210 284 210" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-1.4s"/>
+<path d="M220 309C252 309 252 234 284 234" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M220 309C252 309 252 234 284 234" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-2.0999999999999996s"/>
+<path d="M488 198H560" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M488 198H560" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-0.4s"/>
+<path d="M792 168C818 168 818 73 844 73" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M792 168C818 168 818 73 844 73" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-0.2s"/>
+<path d="M792 180C818 180 818 123 844 123" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M792 180C818 180 818 123 844 123" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-0.65s"/>
+<path d="M792 192C818 192 818 173 844 173" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M792 192C818 192 818 173 844 173" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-1.1s"/>
+<path d="M792 204C818 204 818 223 844 223" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M792 204C818 204 818 223 844 223" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-1.55s"/>
+<path d="M792 216C818 216 818 273 844 273" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M792 216C818 216 818 273 844 273" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-2s"/>
+<path d="M792 228C818 228 818 323 844 323" fill="none" stroke="rgba(24,24,27,.08)" stroke-width="1.5"/>
+<path class="pkt" d="M792 228C818 228 818 323 844 323" fill="none" stroke="#1f5ed9" stroke-width="2" stroke-linecap="round" pathLength="100" style="animation-delay:-2.45s"/>
+<rect class="surface" x="16" y="56" width="204" height="62" rx="14"/>
+<text x="34" y="83" font-weight="500">Console and phone</text>
+<text class="mono muted" x="34" y="102" font-size="11.5">session cookie</text>
+<rect class="surface" x="16" y="130" width="204" height="62" rx="14"/>
+<text x="34" y="157" font-weight="500">IDE or agent</text>
+<text class="mono muted" x="34" y="176" font-size="11.5">MCP · stdio or HTTP</text>
+<rect class="surface" x="16" y="204" width="204" height="62" rx="14"/>
+<text x="34" y="231" font-weight="500">Script or CI</text>
+<text class="mono muted" x="34" y="250" font-size="11.5">bearer token</text>
+<rect class="surface" x="16" y="278" width="204" height="62" rx="14"/>
+<text x="34" y="305" font-weight="500">Triggers</text>
+<text class="mono muted" x="34" y="324" font-size="11.5">cron · webhook · GitHub</text>
+
+<rect class="surface" x="284" y="56" width="204" height="284" rx="16"/>
+<g transform="translate(302 74) scale(0.41)">
+  <rect width="64" height="64" rx="15" fill="#18181b"/>
+  <path class="" d="M32 33.5 51.5 23.7v17.8L32 51.3V33.5Z" fill="#6b7cff" opacity=".9"/>
+  <g fill="none" stroke="#fafafa" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+    <path class="" pathLength="1" d="M32 11 54 22v20L32 53 10 42V22L32 11Z"/>
+    <path class="" pathLength="1" d="M10 22l22 11 22-11M32 33v20"/>
+  </g>
+</g>
+<text x="338" y="92" font-size="15" font-weight="600">Controller</text>
+<text class="muted" x="302" y="124" font-size="12.5">Node and TypeScript,</text>
+<text class="muted" x="302" y="141" font-size="12.5">one set of handlers</text>
+<rect class="tile" x="300" y="168" width="82" height="30" rx="15"/>
+<text class="mono" x="341" y="187.5" text-anchor="middle" font-size="11.5">identity</text>
+<rect class="tile" x="390" y="168" width="82" height="30" rx="15"/>
+<text class="mono" x="431" y="187.5" text-anchor="middle" font-size="11.5">ownership</text>
+<rect class="tile" x="300" y="208" width="82" height="30" rx="15"/>
+<text class="mono" x="341" y="227.5" text-anchor="middle" font-size="11.5">secrets</text>
+<rect class="tile" x="390" y="208" width="82" height="30" rx="15"/>
+<text class="mono" x="431" y="227.5" text-anchor="middle" font-size="11.5">triggers</text>
+<rect class="tile" x="300" y="248" width="82" height="30" rx="15"/>
+<text class="mono" x="341" y="267.5" text-anchor="middle" font-size="11.5">receipts</text>
+<rect class="tile" x="390" y="248" width="82" height="30" rx="15"/>
+<text class="mono" x="431" y="267.5" text-anchor="middle" font-size="11.5">memory</text>
+<text class="mono muted" x="302" y="322" font-size="11.5">ssh → msb</text>
+
+<rect class="surface" x="560" y="56" width="232" height="284" rx="16"/>
+<text x="578" y="88" font-size="15" font-weight="600">Box host</text>
+<text class="muted" x="578" y="108" font-size="12.5">your VPS or a cloud VM</text>
+<rect class="tile" x="574" y="130" width="204" height="196" rx="12" stroke="#18181b" stroke-width="1.25"/>
+<text x="590" y="156" font-weight="600">microVM</text>
+<text class="mono muted" x="590" y="174" font-size="11.5">KVM · its own kernel</text>
+<circle class="live breathe" cx="596" cy="201.5" r="3.5"/>
+<text x="610" y="206" font-size="13">Driver agent</text>
+<circle cx="596" cy="232.5" r="3.5" fill="rgba(24,24,27,.34)"/>
+<text x="610" y="237" font-size="13">Ask gate</text>
+<circle cx="596" cy="263.5" r="3.5" fill="rgba(24,24,27,.34)"/>
+<text x="610" y="268" font-size="13">Read-only co-pilot</text>
+<circle cx="596" cy="294.5" r="3.5" fill="rgba(24,24,27,.34)"/>
+<text x="610" y="299" font-size="13">Egress allowlist</text>
+
+<rect class="pill" x="844" y="56" width="100" height="34" rx="17"/>
+<text x="894" y="77.5" text-anchor="middle" font-size="12.5" font-weight="500">Transcript</text>
+<rect class="pill" x="844" y="106" width="100" height="34" rx="17"/>
+<text x="894" y="127.5" text-anchor="middle" font-size="12.5" font-weight="500">Questions</text>
+<rect class="pill" x="844" y="156" width="100" height="34" rx="17"/>
+<text x="894" y="177.5" text-anchor="middle" font-size="12.5" font-weight="500">Diff</text>
+<rect class="pill" x="844" y="206" width="100" height="34" rx="17"/>
+<text x="894" y="227.5" text-anchor="middle" font-size="12.5" font-weight="500">Pull request</text>
+<rect class="pill" x="844" y="256" width="100" height="34" rx="17"/>
+<text x="894" y="277.5" text-anchor="middle" font-size="12.5" font-weight="500">Receipt</text>
+<rect class="pill" x="844" y="306" width="100" height="34" rx="17"/>
+<text x="894" y="327.5" text-anchor="middle" font-size="12.5" font-weight="500">Memory</text>
+</svg>

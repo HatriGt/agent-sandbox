@@ -1,34 +1,54 @@
 <div align="center">
 
-# Agent Sandbox
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hero-dark.svg">
+  <img src="docs/assets/hero-light.svg" alt="Agent Sandbox. Your own agent cloud: any coding agent, any model, every run in its own microVM." width="100%">
+</picture>
 
-**Your own agent cloud. Any coding agent, any model, every run in its own microVM.**
+<p>
+  <a href="https://agent-sandbox.ajeethkumar.dev"><b>Hosted beta</b></a> ·
+  <a href="docs/self-hosting.md"><b>Self-host</b></a> ·
+  <a href="docs/README.md">Docs</a> ·
+  <a href="docs/security.md">Security model</a> ·
+  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="docs/status.md">Status</a>
+</p>
+
+[![CI](https://github.com/HatriGt/agent-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/HatriGt/agent-sandbox/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache--2.0-18181b)](LICENSE)
+[![Node](https://img.shields.io/badge/node-%E2%89%A520-18181b?logo=node.js&logoColor=white)](package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-strict-18181b?logo=typescript&logoColor=white)](tsconfig.json)
+[![MCP](https://img.shields.io/badge/MCP-any%20client-18181b)](https://modelcontextprotocol.io)
+[![Isolation](https://img.shields.io/badge/isolation-KVM%20microVM-4f63e6)](docs/security.md)
+
+</div>
 
 Hand a task to an agent, or let your tools hand it one: a new issue, a failing check, a nightly
 schedule, a `/agent` comment on a pull request. The run happens inside a throwaway KVM microVM on
 hardware you control. It asks when it needs a decision instead of guessing, and it comes back with
 a tested pull request and a receipt.
 
-[![CI](https://github.com/HatriGt/agent-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/HatriGt/agent-sandbox/actions/workflows/ci.yml)
-[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
-[![Node](https://img.shields.io/badge/node-%E2%89%A520-5FA04E?logo=node.js&logoColor=white)](package.json)
-[![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
-[![MCP](https://img.shields.io/badge/MCP-any%20client-000000)](https://modelcontextprotocol.io)
-[![Isolation](https://img.shields.io/badge/isolation-KVM%20microVM-8A2BE2)](docs/security.md)
+<div align="center">
 
-[**Hosted beta**](https://agent-sandbox.ajeethkumar.dev) · [**Self-host**](docs/self-hosting.md) · [Docs](docs/README.md) · [Security model](docs/security.md) · [Architecture](docs/architecture.md)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/run-dark.svg">
+  <img src="docs/assets/run-light.svg" alt="One delegated run that finishes on its own: you ask for a Node upgrade, a microVM boots, the agent plans, works through every step, verifies the result and opens a pull request without asking anything." width="100%">
+</picture>
 
-**Agents:** Claude Code · Codex CLI · OpenCode · oh-my-pi
-<br>**Models:** Anthropic · OpenAI · any OpenAI-compatible endpoint · Ollama · your own proxy
-<br>**Reach it from:** the web console · the phone app · Cursor, Claude Code, Codex, VS Code, Windsurf, Zed, Cline · curl and CI
+<sub>An illustration of one delegated run: from a typed task to a verified pull request, with nobody watching.</sub>
 
 </div>
 
----
+<table>
+  <tr><td><b>Agents</b></td><td>Claude Code · Codex CLI · OpenCode · oh-my-pi</td></tr>
+  <tr><td><b>Models</b></td><td>Anthropic · OpenAI · any OpenAI-compatible endpoint · Ollama · your own proxy</td></tr>
+  <tr><td><b>Reach it from</b></td><td>the web console · the phone app · Cursor, Claude Code, Codex, VS Code, Windsurf, Zed, Cline · curl and CI</td></tr>
+  <tr><td><b>Starts on</b></td><td>a message · a cron schedule · a webhook · a GitHub event · a repo watch · another automation finishing</td></tr>
+</table>
 
 ## Contents
 
-- [What it is](#what-it-is)
+- [Why it exists](#why-it-exists)
 - [How a run works](#how-a-run-works)
 - [Features](#features)
 - [Quick start](#quick-start)
@@ -39,14 +59,14 @@ a tested pull request and a receipt.
 - [Development](#development)
 - [License](#license)
 
-## What it is
+## Why it exists
 
 Vendor-hosted coding agents are each locked to one model, one account and one cloud. Self-hosted
 agents are model-agnostic but run on a shared kernel with nobody watching. Agent Sandbox is the
 third option: a small controller that runs **any** coding agent on **any** model inside a
 **hardware-isolated microVM**, supervises it while it works, and keeps a record of what it did.
 
-| Problem | What Agent Sandbox does |
+| The worry | What Agent Sandbox does about it |
 |---|---|
 | Is it safe to run unattended? | Every run is its own KVM guest kernel ([microsandbox](https://github.com/microsandbox/microsandbox)). An `rm -rf /`, a fork bomb or a hostile postinstall ends at the VM boundary. Egress is an allowlist. |
 | It guessed instead of asking. | The agent writes a question and a `PreToolUse` hook denies every further tool call until you answer. It cannot barrel on. |
@@ -61,74 +81,73 @@ comment, or from a cron schedule is the same object, visible and drivable from e
 
 ## How a run works
 
-```
-  Console · Phone      IDE / MCP client       Script · CI        Trigger
-  (session cookie)     (stdio or HTTP)        (bearer token)     (schedule · webhook · GitHub · watch · chain)
-        │                    │                     │                     │
-        └────────────────────┴──────────┬──────────┴─────────────────────┘
-                                        ▼
-                         controller  (Node + TypeScript, one set of handlers)
-                     identity · ownership · secrets · triggers · receipts · memory
-                                        │  ssh → msb
-                                        ▼
-                  box host  (your VPS, a Freestyle VM, an Instabox machine, any host with msb)
-                                        │
-                                        ▼
-                      microVM  (libkrun / KVM, its own kernel, egress allowlist)
-                        • repos cloned in, or your uncommitted working tree copied in
-                        • short-lived credentials from the controller, never stored in the box
-                        • the driver runs the task: Claude Code, Codex CLI, OpenCode or oh-my-pi
-                        • a PreToolUse gate halts the turn on a question
-                        • a read-only co-pilot lane answers "what is it doing?"
-                                        │
-                                        ▼
-          live transcript · question cards · changes & diff · pull request · receipt · memory
-```
+<div align="center">
 
-A `delegate` call ships the repo, launches the agent and waits to a real boundary: the run
-finished, the box paused with a question, or the wait cap elapsed with the box still working. A
-pending question is handed back as text so the calling agent can answer it from context or ask you
-through its own UI, then `resume`. The full flow, with sequence diagrams, is in
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/flow-dark.svg">
+  <img src="docs/assets/flow-light.svg" alt="Architecture: console, phone, IDE, scripts and triggers all reach one controller, which drives a box host over SSH. Each run is a KVM microVM holding the driver agent, the ask gate, a read-only co-pilot and an egress allowlist. A transcript, questions, a diff, a pull request, a receipt and memory come back." width="100%">
+</picture>
+
+</div>
+
+1. **Delegate.** A `delegate` call ships the repos, or your uncommitted working tree, to the
+   controller. The same handler serves the console, MCP clients, scripts and triggers.
+2. **Isolate.** The controller reaches a box host over SSH and starts a microVM (libkrun on KVM)
+   with its own kernel and an egress allowlist. The host can be your VPS, a Freestyle VM, an
+   Instabox machine, or any machine with `msb`. Credentials are short-lived and are never stored
+   in the box.
+3. **Work.** The driver you picked runs the task while tool events stream out live. A read-only
+   co-pilot lane in the same box answers "what is it doing?" without touching the driver.
+4. **Ask.** When the agent needs a decision it writes a question, and a `PreToolUse` gate halts the
+   turn until `resume` carries your answer.
+5. **Return.** The call waits to a real boundary: the run finished, the box paused with a question,
+   or the wait cap elapsed with the box still working. What comes back is a transcript, the changes
+   and diff, a pull request, a receipt, and notes for the next run.
+
+A pending question is handed back as text, so a calling agent can answer it from context or ask you
+through its own UI. The full flow, with sequence diagrams, is in
 [`docs/architecture.md`](docs/architecture.md).
 
 ## Features
 
 ### Runs and supervision
 
-- **One microVM per run.** Warm pool for fast starts, sleep and wake with the workspace intact,
-  pin a machine so it is never reaped, checkpoints and revert points, memory and disk tiers.
-- **Asks instead of guessing.** Structured question cards with typed options, side questions,
-  on-demand secrets injected for one step only, and an in-box gate that makes the pause real.
-- **A conversation, not a log.** Messages reach the agent mid-turn through an inbox, queued
-  follow-ups can be edited or sent now, and a stop is a seam rather than a crash.
-- **Threads outlive boxes.** The transcript and the changes survive a box that falls asleep, is
-  reaped or loses its host. A thread can be brought back on a fresh box or moved between hosts.
-- **Several approaches at once.** Run two or three attempts in parallel, score them, keep one PR.
-- **Verified outcomes and receipts.** A verify step runs before a run is called done. Every finished
-  run leaves a receipt: plan, files, failed commands, questions and answers, duration, tokens, and
-  dollars only when the model has a known price.
+| Capability | What you get |
+|---|---|
+| **One microVM per run** | Warm pool for fast starts, sleep and wake with the workspace intact, pin a machine so it is never reaped, checkpoints and revert points, memory and disk tiers. |
+| **Asks instead of guessing** | Structured question cards with typed options, side questions, on-demand secrets injected for one step only, and an in-box gate that makes the pause real. |
+| **A conversation, not a log** | Messages reach the agent mid-turn through an inbox, queued follow-ups can be edited or sent now, and a stop is a seam rather than a crash. |
+| **Threads outlive boxes** | The transcript and the changes survive a box that falls asleep, is reaped or loses its host. A thread can be brought back on a fresh box or moved between hosts. |
+| **Several approaches at once** | Run two or three attempts in parallel, score them, keep one PR. |
+| **Verified outcomes and receipts** | A verify step runs before a run is called done. Every finished run leaves a receipt: plan, files, failed commands, questions and answers, duration, tokens, and dollars only when the model has a known price. |
 
 ### Automations
 
-- **Triggers:** cron schedules with a timezone, generic webhooks, GitHub events (issue labelled,
-  issue comment, PR opened), polled repo watches, and chains that start when another automation
-  finishes. Managed on the Automations page on web and mobile.
-- **`/agent` on any pull request.** Comment `/agent <ask>` on a PR in any repo a connected account
-  can push to. The agent works on the PR's branch, replies on the PR, and keeps listening for the
-  next comment. No webhook to install. See [`docs/pr-commands.md`](docs/pr-commands.md).
-- **Review to merge.** A PR-review automation follows each PR until it merges, coming back when
-  something changes. Sibling PRs that belong together share one review box.
-- **Schedule from a chat.** A run that needs to continue later hands over a brief, and the
-  controller checks the fresh box has what the brief needs before it fires.
-- **Unattended runs are fenced.** They cannot push to the default branch: a pre-push hook in the
-  machine refuses it and the controller checks again. Changes land on a branch and a PR.
+| Capability | What you get |
+|---|---|
+| **Triggers** | Cron schedules with a timezone, generic webhooks, GitHub events (issue labelled, issue comment, PR opened), polled repo watches, and chains that start when another automation finishes. Managed on the Automations page on web and mobile. |
+| **`/agent` on any pull request** | Comment `/agent <ask>` on a PR in any repo a connected account can push to. The agent works on the PR's branch, replies on the PR, and keeps listening for the next comment. No webhook to install. See [`docs/pr-commands.md`](docs/pr-commands.md). |
+| **Review to merge** | A PR-review automation follows each PR until it merges, coming back when something changes. Sibling PRs that belong together share one review box. See [`docs/pr-follow.md`](docs/pr-follow.md). |
+| **Schedule from a chat** | A run that needs to continue later hands over a brief, and the controller checks the fresh box has what the brief needs before it fires. |
+| **Unattended runs are fenced** | They cannot push to the default branch: a pre-push hook in the machine refuses it and the controller checks again. Changes land on a branch and a PR. |
 
 ### Agents, models and accounts
 
-- **Drivers:** Claude Code, Codex CLI, OpenCode and oh-my-pi, picked per run. Gemini CLI is planned.
-- **Bring your own key.** A per-user, encrypted provider registry: Anthropic, OpenAI, any
-  OpenAI-compatible endpoint, Ollama for local models, or an Anthropic-compatible proxy. Separate
-  routes for chats and automations, and a usage page with per-period totals.
+Drivers are picked per run. A driver is fully supervised only when its ask gate has been seen
+denying tool calls on a live box; the others are selectable behind a visible "supervised: partial"
+acknowledgement.
+
+| Driver | Models | Supervision |
+|---|---|---|
+| Claude Code | Anthropic, or an Anthropic-compatible proxy | Full |
+| oh-my-pi | Anthropic, or an Anthropic-compatible proxy | Full |
+| Codex CLI | OpenAI, any OpenAI-compatible endpoint | Partial, gate not yet verified live |
+| OpenCode | Anthropic, OpenAI, OpenAI-compatible, Ollama | Partial, gate not yet verified live |
+
+Gemini CLI is planned.
+
+- **Bring your own key.** A per-user, encrypted provider registry, with separate routes for chats
+  and automations and a usage page with per-period totals.
 - **GitHub, per repo.** No default account. Each repo's clone, commit identity, push token and `gh`
   come from the connected account that can reach that repo.
 - **MCP servers in the box.** Configure MCP servers once; they are injected into your runs. OAuth
@@ -137,32 +156,27 @@ through its own UI, then `resume`. The full flow, with sequence diagrams, is in
 
 ### Memory, skills and harnesses
 
-- **Memory across runs.** The agent files typed notes as it works, per operator and per repo, and
-  the next run starts with them. Browse, promote and revise them on the Memory page.
-- **Skills.** Per-user playbooks synced into every box, invoked with `/name` or picked up when the
-  description matches. Import from a file or a GitHub repo and pull upstream updates on a click.
-- **Harnesses.** Save a driver, model, skills, rules, verify step and egress as one bundle. Export,
-  import, and compare two harnesses on the same task.
+| Capability | What you get |
+|---|---|
+| **Memory across runs** | The agent files typed notes as it works, per operator and per repo, and the next run starts with them. Browse, promote and revise them on the Memory page. See [`docs/memory.md`](docs/memory.md). |
+| **Skills** | Per-user playbooks synced into every box, invoked with `/name` or picked up when the description matches. Import from a file or a GitHub repo and pull upstream updates on a click. |
+| **Harnesses** | Save a driver, model, skills, rules, verify step and egress as one bundle. Export, import, and compare two harnesses on the same task. |
 
 ### Console and phone
 
-- **A control plane, not a log viewer.** Live transcript with rich activity cards, a workspace pane
-  with an editor and diff view, a command palette, keyboard shortcuts, and light and dark themes
-  as first-class citizens. Installable as a progressive web app.
-- **Pages:** Home, Machines, Automations, Autopilot, History, Activity, Memory, Skills, Playbooks,
-  Harnesses, Integrations, Usage, Organisation, Account and Admin.
-- **Phone app** (Expo, Android and iOS): push when a run needs action, the notification opens the
-  question card, answer and steer from anywhere, review diffs, merge PRs, toggle automations.
+| Capability | What you get |
+|---|---|
+| **A control plane, not a log viewer** | Live transcript with rich activity cards, a workspace pane with an editor and diff view, a command palette, keyboard shortcuts, and light and dark themes as first-class citizens. Installable as a progressive web app. |
+| **Pages** | Home, Machines, Automations, Autopilot, History, Activity, Memory, Skills, Playbooks, Harnesses, Integrations, Usage, Organisation, Account and Admin. |
+| **Phone app** | Expo, Android and iOS. Push when a run needs action, the notification opens the question card, answer and steer from anywhere, review diffs, merge PRs, toggle automations. |
 
 ### Multi-user and hosts
 
-- **Accounts.** Password sign-up, GitHub sign-in, invite codes, personal API keys for IDEs, signed-in
-  device management, per-user quotas, trial and plan machinery, an admin page and an audit log.
-- **Organisations.** One owner invites a team; the org's MCP servers, skills and memory reach every
-  member's runs. A member's own entry wins on a name clash.
-- **Box hosts.** The controller routes runs across a pool of machines: your VPS, Freestyle VMs,
-  Instabox machines, or any host with `msb` that answers SSH. Cloud hosts are built from an API key
-  alone, pause themselves between runs, and are skipped when down or spent.
+| Capability | What you get |
+|---|---|
+| **Accounts** | Password sign-up, GitHub sign-in, invite codes, personal API keys for IDEs, signed-in device management, per-user quotas, trial and plan machinery, an admin page and an audit log. |
+| **Organisations** | One owner invites a team; the org's MCP servers, skills and memory reach every member's runs. A member's own entry wins on a name clash. |
+| **Box hosts** | The controller routes runs across a pool of machines: your VPS, Freestyle VMs, Instabox machines, or any host with `msb` that answers SSH. Cloud hosts are built from an API key alone, pause themselves between runs, and are skipped when down or spent. See [`docs/hosts.md`](docs/hosts.md). |
 
 ## Quick start
 
@@ -306,7 +320,9 @@ src/          controller: shared handlers, stdio entry (index.ts), HTTP entry (h
 web/          console: React 19 + Vite + Tailwind v4; web/DESIGN.md is the design record
 mobile/       phone app: Expo / React Native; see docs/mobile-release.md
 test/         unit tests, node:test via tsx; no VPS, msb or model key required
-docs/         architecture, lifecycle, security, self-hosting, runbook, feature notes
+bench/        benchmarks (code mode against plain tool calls)
+docs/         architecture, lifecycle, security, self-hosting, runbook, feature notes;
+              docs/assets holds the README artwork and the script that draws it
 Dockerfile    the controller image; compose.yaml routes ${ASB_DOMAIN} to it through Traefik
 setup.sh      one-shot scaffold of the deploy key and .env
 ```
@@ -351,3 +367,15 @@ Security-relevant code carries regression tests that fail when the property is w
 
 [Apache-2.0](LICENSE) © 2026 Ajeeth Kumar Ravichandran. Self-hosting is free forever; the hosted
 service runs the same code.
+
+<div align="center">
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+  <img src="docs/assets/logo-light.svg" alt="Agent Sandbox" width="40">
+</picture>
+
+<sub>Your own agent cloud.</sub>
+
+</div>

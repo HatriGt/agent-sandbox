@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Agent Sandbox">
+<title>Agent Sandbox</title>
+<style>
+  text{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Helvetica,Arial,sans-serif;fill:#18181b;font-size:14px}
+  .muted{fill:#62626c}
+  .faint{fill:rgba(24,24,27,.34)}
+  .mono{font-family:ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Liberation Mono',monospace;font-size:12px}
+  .label{font-size:11px;font-weight:500;fill:#62626c}
+  .surface{fill:rgba(24,24,27,.045)}
+  .tile{fill:#ffffff}
+  .pill{fill:rgba(24,24,27,.06)}
+  .ink{fill:#18181b}
+  .on-ink{fill:#ffffff}
+  .live{fill:#1f5ed9}
+  .ok{fill:#007f3d}
+  .breathe{animation:breathe 1.8s ease-in-out infinite}
+  @keyframes breathe{0%,100%{opacity:1}50%{opacity:.3}}
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  .mk-line{stroke-dasharray:1;animation:mk-draw 1.1s cubic-bezier(.22,1,.36,1) both}
+  .mk-fold{animation-delay:.35s}
+  .mk-face{animation:mk-in .7s .9s backwards,mk-glow 3.6s 1.6s ease-in-out infinite}
+  @keyframes mk-draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+  @keyframes mk-in{from{opacity:0}}
+  @keyframes mk-glow{0%,100%{opacity:.9}50%{opacity:.5}}
+</style>
+<g transform="translate(0 0) scale(1)">
+  <rect width="64" height="64" rx="15" fill="#18181b"/>
+  <path class="mk-face" d="M32 33.5 51.5 23.7v17.8L32 51.3V33.5Z" fill="#6b7cff" opacity=".9"/>
+  <g fill="none" stroke="#fafafa" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round">
+    <path class="mk-line" pathLength="1" d="M32 11 54 22v20L32 53 10 42V22L32 11Z"/>
+    <path class="mk-line mk-fold" pathLength="1" d="M10 22l22 11 22-11M32 33v20"/>
+  </g>
+</g>
+</svg>
