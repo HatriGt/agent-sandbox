@@ -29,7 +29,9 @@ const run = (code: string, hooks = stub(), timeoutMs = 10_000) => runInSandbox(c
 
 test("runner: the child program is self-contained JavaScript", () => {
   assert.doesNotThrow(() => new Function(childProgram()));
-  assert.equal(sandbox.permission, true, "node on this machine should support --permission");
+  const [maj, min] = process.versions.node.split(".").map(Number);
+  const nodeHasPermission = maj > 22 || (maj === 22 && min >= 13);
+  assert.equal(sandbox.permission, nodeHasPermission, `node ${process.versions.node}: --permission is ${nodeHasPermission ? "" : "not "}expected`);
 });
 
 test("runner: parallel calls, values parsed in the script, one line per call", async () => {

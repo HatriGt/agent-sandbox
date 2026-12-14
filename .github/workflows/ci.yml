@@ -32,6 +32,11 @@ jobs:
 
       - run: npm ci
 
+      # Some units import pure modules from web/src (the visualizer parsers) that reach react, so the
+      # web workspace is installed too; without it those files fail at import instead of running.
+      - run: npm ci
+        working-directory: web
+
       # Typecheck is the build: tsc emits dist/.
       - name: Build (tsc)
         run: npm run build
