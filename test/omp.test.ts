@@ -206,7 +206,8 @@ test("MCP_DIRECT_BIN_JS: installed npx servers run their bin directly; anything 
         oddFlag: { type: "stdio", command: "npx", args: ["--package=x", "@cap-js/mcp-server"] },
         http: { type: "http", url: "https://x" },
       },
-    })
+    }),
+    { mode: 0o600 } // as in the box: the shell creates the file 600 before the rewrite runs
   );
   const out = execFileSync(process.execPath, ["-e", MCP_DIRECT_BIN_JS, file, join(root, "absent.json")], { env: { ...process.env, R, D: " nope-mcp  @cap-js/other " } }).toString();
   const s = JSON.parse(readFileSync(file, "utf8")).mcpServers;

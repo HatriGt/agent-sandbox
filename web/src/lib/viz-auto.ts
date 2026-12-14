@@ -45,7 +45,7 @@ export function parseUrl(src: string): UrlParts | null {
 function b64urlJson(part: string): Record<string, unknown> | null {
   try {
     const b64 = part.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((part.length + 3) % 4);
-    const text = typeof atob === "function" ? atob(b64) : Buffer.from(b64, "base64").toString("binary");
+    const text = atob(b64);
     const v: unknown = JSON.parse(decodeURIComponent(Array.from(text, (c) => `%${c.charCodeAt(0).toString(16).padStart(2, "0")}`).join("")));
     return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
   } catch {
