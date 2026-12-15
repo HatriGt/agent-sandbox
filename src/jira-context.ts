@@ -125,6 +125,29 @@ function toolJson(result: unknown): { value?: unknown; error?: string } {
   }
 }
 
+/**
+ * The site to read Jira from, out of whatever getAccessibleAtlassianResources answered. The v1
+ * server lists sites as an array of `{ id, url }`; the v2 server wraps them as
+ * `{ data: { resources: [{ cloudId, url, products: [{ id: "jira" }] }] } }` (seen live 2026-12-15,
+ * which left the controller without a cloudId and every read silently empty). A site that names
+ * Jira among its products wins; otherwise the first site.
+ */
+export function jiraSiteOf(value: unknown): { cloudId: string; url?: string } | undefined {
+  const env = obj(value);
+  const data = obj(env?.data);
+  const list: unknown[] = Array.isArray(value) ? value : Array.isArray(env?.data) ? (env!.data as unknown[]) : Array.isArray(env?.resources) ? (env!.resources as unknown[]) : Array.isArray(data?.resources) ? (data!.resources as unknown[]) : [];
+  const sites = list.flatMap((v) => {
+    const s = obj(v);
+    const cloudId = typeof s?.cloudId === "string" ? s.cloudId : typeof s?.id === "string" ? s.id : undefined;
+    if (!s || !cloudId) return [];
+    const products = Array.isArray(s.products) ? (s.products as unknown[]) : [];
+    const jira = products.some((p) => obj(p)?.id === "jira") || (Array.isArray(s.scopes) && (s.scopes as unknown[]).some((x) => typeof x === "string" && x.includes("jira")));
+    return [{ cloudId, ...(typeof s.url === "string" ? { url: s.url.replace(/\/+$/, "") } : {}), jira }];
+  });
+  const pick = sites.find((s) => s.jira) ?? sites[0];
+  return pick ? { cloudId: pick.cloudId, ...(pick.url ? { url: pick.url } : {}) } : undefined;
+}
+
 /** Default route discovery: the owner's enabled http rows that look like Atlassian, signed with their token or headers. */
 async function routesFromStore(cfg: Config, owner: string): Promise<JiraRoute[]> {
   const store = await withOwner(owner === OPERATOR_OWNER ? null : owner, () => loadEffectiveMcpStore(cfg));
@@ -308,12 +331,10 @@ export class JiraContext {
       const tools = (listed?.tools ?? []).map((t) => String(t.name ?? "")).filter(Boolean);
       info = { at: this.now(), tools };
       if (tools.includes("getAccessibleAtlassianResources")) {
-        const sites = await call("getAccessibleAtlassianResources", {});
-        const list = Array.isArray(sites.value) ? sites.value : Array.isArray(obj(sites.value)?.data) ? (obj(sites.value)!.data as unknown[]) : [];
-        const first = obj(list[0]);
-        if (first && typeof first.id === "string") {
-          info.cloudId = first.id;
-          if (typeof first.url === "string") info.siteUrl = first.url.replace(/\/+$/, "");
+        const site = jiraSiteOf((await call("getAccessibleAtlassianResources", {})).value);
+        if (site) {
+          info.cloudId = site.cloudId;
+          if (site.url) info.siteUrl = site.url;
         }
       }
       this.routes.set(rk, info);

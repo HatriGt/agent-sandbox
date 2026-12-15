@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { JiraContext, jiraFilePath, jiraKeysIn, jiraTurnHint, mergeComments } from "../src/jira-context.js";
+import { JiraContext, jiraFilePath, jiraKeysIn, jiraSiteOf, jiraTurnHint, mergeComments } from "../src/jira-context.js";
 
 type Call = { method: string; name?: string; args?: Record<string, unknown>; auth?: string };
 
@@ -46,7 +46,9 @@ function fakeServer(opts: { tools?: string[]; issues?: Record<string, unknown>; 
     if (req.method === "tools/call") {
       const name = req.params?.name;
       const key = String(req.params?.arguments?.issueIdOrKey ?? "");
-      if (name === "getAccessibleAtlassianResources") return reply(text([{ id: "cloud-1", url: "https://atom.atlassian.net", name: "atom" }]));
+      // The v2 server's shape, as seen live on 2026-12-15 (the v1 server answers a bare array of { id, url }).
+      if (name === "getAccessibleAtlassianResources")
+        return reply(text({ data: { resources: [{ cloudId: "cloud-1", url: "https://atom.atlassian.net/", products: [{ id: "jira", access: "read-write" }, { id: "confluence", access: "read-write" }] }] } }));
       if (name === "getJiraIssue") {
         const found = issues[key];
         return reply(found ? text(found) : { isError: true, content: [{ type: "text", text: `Issue does not exist or you do not have permission to see it: ${key}` }] });
@@ -171,4 +173,26 @@ test("mergeComments and the turn's words", () => {
   assert.match(hint, /instead of calling getJiraIssue/);
   assert.match(jiraTurnHint([{ key: "A-1" }, { key: "B-2" }]), /A-1, B-2 are already/);
   assert.equal(jiraTurnHint([]), "");
+});
+
+test("jiraSiteOf: the site out of every shape the resources call has answered with", () => {
+  // v1: a bare array with `id`.
+  assert.deepEqual(jiraSiteOf([{ id: "c1", url: "https://a.atlassian.net" }]), { cloudId: "c1", url: "https://a.atlassian.net" });
+  // v2: data.resources with `cloudId` and a products list; the Jira-capable site wins over an earlier one without it.
+  const v2 = {
+    data: {
+      resources: [
+        { cloudId: "c-conf", url: "https://wiki.atlassian.net", products: [{ id: "confluence" }] },
+        { cloudId: "c-jira", url: "https://atom.atlassian.net/", products: [{ id: "jira" }, { id: "jsm" }] },
+      ],
+    },
+  };
+  assert.deepEqual(jiraSiteOf(v2), { cloudId: "c-jira", url: "https://atom.atlassian.net" });
+  // The envelope with a plain array, and resources at the top: both still read.
+  assert.equal(jiraSiteOf({ data: [{ id: "c2" }] })?.cloudId, "c2");
+  assert.equal(jiraSiteOf({ resources: [{ cloudId: "c3" }] })?.cloudId, "c3");
+  // Nothing usable: no site.
+  assert.equal(jiraSiteOf({ data: { resources: [] } }), undefined);
+  assert.equal(jiraSiteOf({ data: { resources: [{ name: "no id" }] } }), undefined);
+  assert.equal(jiraSiteOf("nope"), undefined);
 });
