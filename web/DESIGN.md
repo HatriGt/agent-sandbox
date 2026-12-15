@@ -2381,6 +2381,22 @@ redirects to `http://127.0.0.1:47613/mcp-oauth/callback`, which those policies l
 page doesn't load), then paste that address. Finish stays disabled until the paste holds a `code=`.
 Proof: `.shots/mcp-oauth/fixture.mjs` shots `bylink`, `bylink-pasted`, `bylink-done`.
 
+### Both ways in behind one Sign in (2026-12-15)
+
+The by-link way was a ghost link icon beside Sign in, and nobody who hit Atlassian's "Access to
+this domain is restricted" page knew it existed. The row now has one **Sign in** button (reads
+*Sign in again* after a revoked grant) and it opens **Sign in to <name>**, a dialog that shows both
+ways as two option cards in the automation editor's grammar (`role=radiogroup`; the chosen card is
+the tile with the raised edge, the other a plain surface): *On this page* (the plain redirect,
+"your organisation allows this site's address") and *By link* ("works where this site's address is
+blocked"). The body under the cards is the chosen way: for *On this page* two sentences, the second
+naming the exact error in ink and pointing at *By link*; for *By link* the two numbered steps as
+before. The footer button is the way's own verb, *Continue to <name>* or *Finish sign-in*. The way
+that worked last time is remembered (`asb-mcp-signin-way`) and preselected, so the second
+sign-in is one click. The "Sign in to an app" pills open the same dialog after adding the server
+instead of leaving at once. Proof: `node .shots/mcp-oauth/fixture.mjs [--dark]` → shots
+`choose`, `bylink`, `bylink-pasted`, `bylink-done`, `here`, `toast`; it prints the remembered way.
+
 ## Round: Jira in the thread, links as rows (2026-12-04)
 
 The work group showed a "2 links" card: a two-column grid of outlined boxes, each with a tinted
