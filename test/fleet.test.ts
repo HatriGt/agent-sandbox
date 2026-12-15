@@ -442,3 +442,23 @@ test("mergeWithMemory: the sleep clock comes from this sweep's view, not from th
   const noClock = mergeWithMemory([{ name: "delegate-1-q", host: "instabox-a", role: "session", boxStatus: "Stopped", runState: "waiting" }], mem, { stale: new Set() });
   assert.equal(noClock[0]?.asleepSec, undefined, "no reading this sweep: no stale figure");
 });
+
+test("makeFleetReader: remembered boxes nobody holds that an awake host no longer lists are forgotten in one go", async () => {
+  const many: string[][] = [];
+  const single: string[] = [];
+  const store = {
+    load: async () => new Map(["delegate-1-fs", "delegate-2-fs"].map((n) => [n, { name: n, host: "freestyle-a", role: "session" as const, runState: "done" as const, task: "old" }])),
+    save: async () => {},
+    forget: async (b: string) => void single.push(b),
+    forgetMany: async (b: string[]) => void many.push(b),
+  };
+  const cfg = { idleTimeout: "15m", poolIdleTimeout: "6h", maxDuration: "1h", maxBoxes: 5, poolSize: 1 } as Config;
+  let t = 0;
+  // Nobody holds them (no keep, no claim, no owner, no live thread row): dropped from memory, not flagged absent.
+  const read = makeFleetReader(cfg, async () => ({ boxes: [running("pool-1-fs", { host: "freestyle-a", role: "pool-free" })], stale: [], held: () => false }), { ttlMs: 1, now: () => (t += 10), store });
+  const snap = await read();
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(snap.boxes.map((b) => b.name), ["pool-1-fs"]);
+  assert.deepEqual(many, [["delegate-1-fs", "delegate-2-fs"]], "one call, every name");
+  assert.deepEqual(single, [], "not one SSH each");
+});
