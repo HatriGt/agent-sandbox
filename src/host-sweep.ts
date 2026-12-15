@@ -107,6 +107,14 @@ export async function sweepHosts(cfg: Config, poolOverride?: HostPool): Promise<
         merge(id, h.lastBoxes.map(asleepOnPausedHost), last.get(id));
         return;
       }
+      // The provider says running but nothing has answered yet: the last listing stands, as it was,
+      // until the pool's probe gets through (src/host-pool.ts settle). Sweeping it only timed out
+      // and called the host unreachable while the VM was still paging in (2026-12-14).
+      if (pool.resuming(id)) {
+        out.stale.push(id);
+        merge(id, h.lastBoxes, last.get(id));
+        return;
+      }
       try {
         const r = await sweepHost(h.cfg, id);
         const boxes = r.boxes.map((b) => (b.host === id ? b : { ...b, host: id }));

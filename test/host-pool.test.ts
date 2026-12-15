@@ -1221,3 +1221,201 @@ test("placeRun: beforeAttempt runs on the picked host before the attempt; its fa
   assert.match(pool.state().find((h) => h.id === "b")?.lastError ?? "", /boot failed: msb load/);
   registerSleepResolver(null);
 });
+
+test("resuming: a VM the provider calls running is served from memory until a probe answers, and the quiet clock starts at the answer", async () => {
+  const { sweepHosts, setSweepForTest } = await import("../src/host-sweep.ts");
+  let state: ProviderState["state"] = "running";
+  const calls: string[] = [];
+  setProviderForTest("freestyle", {
+    metered: true,
+    state: async (): Promise<ProviderState> => ({ state, at: 0 }),
+    pause: async (): Promise<ProviderState> => ((state = "paused"), calls.push("pause"), { state, at: 0 }),
+    start: async (): Promise<ProviderState> => ((state = "running"), calls.push("start"), { state, at: 0 }),
+  });
+  let t = 1_000_000;
+  let probes = 0;
+  const said: string[] = [];
+  const pool = makeHostPool(cfg, openMemoryDb(), {
+    now: () => t,
+    log: (m) => said.push(m),
+    readyPollMs: 1,
+    answerTimeoutMs: 50,
+    probe: async (c) => {
+      if (c.hostId !== "fs-1") return "ok";
+      probes++;
+      // Each probe is a minute of the VM paging in.
+      t += 60_000;
+      if (probes < 3) throw new Error("probe of fs-1 timed out after 0s");
+      return "0 live box(es)";
+    },
+  });
+  let reads = 0;
+  setSweepForTest(async (c, id) => {
+    if (id === "fs-1") reads++;
+    return { boxes: id === "fs-1" ? [box("fresh")] : [], kept: new Set<string>(), claims: new Map<string, number>(), titles: {} };
+  });
+  try {
+    pool.upsert(vmSpec);
+    pool.noteSweep("fs-1", [box("auto-1")]);
+    await pool.pause("fs-1");
+    assert.equal(pool.dormant("fs-1"), true);
+    const wokeAt = (t += 60_000);
+    pool.wake("fs-1", "task");
+    await tick();
+    assert.deepEqual(calls, ["pause", "start"]);
+    // The provider says running; nothing has answered: not dormant, not swept, not unreachable.
+    assert.equal(pool.dormant("fs-1"), false);
+    assert.equal(pool.resuming("fs-1"), true);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.resuming, true);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.asleep, false, "the view says resuming, not asleep");
+    const r = await sweepHosts(cfg, pool);
+    assert.deepEqual(r.stale, ["fs-1"]);
+    assert.equal(reads, 0, "no SSH into a VM that is still paging in");
+    assert.deepEqual(r.boxes.filter((b) => b.host === "fs-1").map((b) => `${b.name}:${b.runState}`), ["auto-1:running"], "the last listing stands as it was, not as stopped");
+    pool.noteSweepError("fs-1", "sweep of fs-1 timed out after 45s");
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.unreachable, false, "a timeout while resuming is not a verdict");
+    await pool.settled("fs-1");
+    assert.equal(probes, 3, "two silent probes, then an answer");
+    assert.equal(pool.resuming("fs-1"), false);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.unreachable, false);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.asleep, false);
+    assert.ok(said.some((m) => /fs-1 answered 180s after the provider said running/.test(m)), said.join("\n"));
+    // The quiet clock runs from the answer, not from the wake: the host is not paused again seconds after it came up.
+    assert.equal(pool.get("fs-1")!.sleep.state().lastWorkAt, t);
+    assert.ok(t > wokeAt);
+    pool.noteSweep("fs-1", []);
+    t += 4 * 60_000;
+    pool.noteSweep("fs-1", []);
+    await tick();
+    assert.deepEqual(calls, ["pause", "start"], "quiet for 4 of the 5 minutes since the answer: still awake");
+    // Swept again now that it answers.
+    await sweepHosts(cfg, pool);
+    assert.equal(reads, 1);
+  } finally {
+    setSweepForTest(null);
+    setProviderForTest("freestyle", null);
+    registerSleepResolver(null);
+  }
+});
+
+test("resuming: a VM that never answers is unreachable after the patience runs out", async () => {
+  let state: ProviderState["state"] = "running";
+  setProviderForTest("freestyle", {
+    metered: true,
+    state: async (): Promise<ProviderState> => ({ state, at: 0 }),
+    pause: async (): Promise<ProviderState> => ((state = "paused"), { state, at: 0 }),
+    start: async (): Promise<ProviderState> => ((state = "running"), { state, at: 0 }),
+  });
+  let t = 1_000_000;
+  let probes = 0;
+  const said: string[] = [];
+  const pool = makeHostPool(cfg, openMemoryDb(), {
+    now: () => t,
+    log: (m) => said.push(m),
+    readyPollMs: 1,
+    answerTimeoutMs: 50,
+    resumePatienceMs: 150_000,
+    probe: async (c) => {
+      if (c.hostId !== "fs-1") return "ok";
+      probes++;
+      t += 60_000;
+      throw new Error("probe of fs-1 timed out after 0s");
+    },
+  });
+  try {
+    pool.upsert(vmSpec);
+    pool.noteSweep("fs-1", []);
+    await pool.pause("fs-1");
+    pool.wake("fs-1", "task");
+    await tick();
+    assert.equal(pool.resuming("fs-1"), true);
+    await pool.settled("fs-1");
+    assert.equal(probes, 3);
+    assert.equal(pool.resuming("fs-1"), false);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.unreachable, true);
+    assert.match(pool.state().find((h) => h.id === "fs-1")?.lastError ?? "", /timed out/);
+    assert.ok(said.some((m) => /fs-1 unreachable: the provider has said running for 3 min and nothing answered/.test(m)), said.join("\n"));
+    assert.equal(pool.pick().host?.spec.id, "primary");
+  } finally {
+    setProviderForTest("freestyle", null);
+    registerSleepResolver(null);
+  }
+});
+
+test("a read-only root filesystem is a fault: guest poweroff, a fresh start, once an hour, else the operator", async () => {
+  let state: ProviderState["state"] = "running";
+  const calls: string[] = [];
+  setProviderForTest("freestyle", {
+    metered: true,
+    state: async (): Promise<ProviderState> => ({ state, at: 0 }),
+    pause: async (): Promise<ProviderState> => ((state = "paused"), calls.push("pause"), { state, at: 0 }),
+    start: async (): Promise<ProviderState> => ((state = "running"), calls.push("start"), { state, at: 0 }),
+  });
+  let t = 1_000_000;
+  const said: string[] = [];
+  const roErr = "msb ls failed (exit 1): open migration lock /root/.microsandbox/db/msb.db.migration.lock: Read-only file system (os error 30)";
+  const pool = makeHostPool(cfg, openMemoryDb(), {
+    now: () => t,
+    log: (m) => said.push(m),
+    readyPollMs: 1,
+    answerTimeoutMs: 50,
+    probe: async () => "0 live box(es)",
+    poweroff: async (c) => {
+      assert.equal(c.hostId, "fs-1");
+      calls.push("poweroff");
+      state = "stopped";
+    },
+  });
+  try {
+    pool.upsert(vmSpec);
+    await pool.refreshProvider("fs-1");
+    pool.noteSweep("fs-1", []);
+    pool.noteSweepError("fs-1", roErr);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.unreachable, true);
+    assert.match(pool.state().find((h) => h.id === "fs-1")?.lastError ?? "", /read-only.*rebooting the VM/);
+    await pool.settled("fs-1");
+    assert.deepEqual(calls, ["poweroff", "start"], "the guest halts itself, the provider boots it fresh");
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.providerState?.state, "running");
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.unreachable, false, "the probe answered after the boot");
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.lastError, undefined);
+    assert.ok(said.some((m) => /fs-1 faulted: the root filesystem is read-only/.test(m)), said.join("\n"));
+    assert.ok(said.some((m) => /fs-1 is stopped after the poweroff; starting it/.test(m)), said.join("\n"));
+    // A second fault within the hour is not a reboot's to fix.
+    t += 10 * 60_000;
+    pool.noteSweepError("fs-1", roErr);
+    await pool.settled("fs-1");
+    assert.deepEqual(calls, ["poweroff", "start"]);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.unreachable, true);
+    assert.match(pool.state().find((h) => h.id === "fs-1")?.lastError ?? "", /again within the hour of a reboot; re-provision this host/);
+    assert.equal(pool.pick().host?.spec.id, "primary");
+    // An hour on, a reboot is tried again; the check path reads the same verdict.
+    t += 60 * 60_000;
+    pool.noteSweep("fs-1", [box("busy")]);
+    pool.noteSweepError("fs-1", roErr);
+    await pool.settled("fs-1");
+    assert.deepEqual(calls, ["poweroff", "start", "poweroff", "start"]);
+    assert.equal(pool.state().find((h) => h.id === "fs-1")?.unreachable, false);
+  } finally {
+    setProviderForTest("freestyle", null);
+    registerSleepResolver(null);
+  }
+});
+
+test("a read-only root filesystem with no poweroff wired, or on a static host, is left for the operator", async () => {
+  const said: string[] = [];
+  const pool = makeHostPool(cfg, openMemoryDb(), {
+    log: (m) => said.push(m),
+    probe: async (c) => {
+      if (c.hostId === "b") throw new Error("msb ls failed (exit 1): Read-only file system (os error 30)");
+      return "ok";
+    },
+  });
+  pool.upsert({ id: "b", name: "b", ssh: "root@b" });
+  const r = await pool.check("b");
+  assert.equal(r.ok, false);
+  assert.equal(pool.state().find((h) => h.id === "b")?.unreachable, true);
+  assert.match(pool.state().find((h) => h.id === "b")?.lastError ?? "", /read-only.*needs attention/);
+  assert.ok(said.some((m) => /b faulted: .*needs attention/.test(m)), said.join("\n"));
+  assert.equal(pool.pick().host?.spec.id, "primary");
+  registerSleepResolver(null);
+});

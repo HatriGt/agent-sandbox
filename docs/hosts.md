@@ -77,6 +77,26 @@ probe decides. A host that `ready` gave up on sits out of the ranking for five m
 (`READY_COOLDOWN_MS`), so each run does not pay the same wait again; a sweep or a check that gets
 through ends the cooldown early.
 
+**Resuming.** The provider's "running" is its word, not the VM's: a Freestyle VM read running for
+five minutes before it actually resumed (2026-12-14), and every sweep in between timed out and
+called the host unreachable. So a VM that turns running after a pause, a stop or a start is
+*resuming* (`resumingSince` in src/host-pool.ts) until one probe answers: the sweeps, the thread
+syncs, the disk and orphan tickers serve it from memory, with the last listing as it was, and the
+Hosts page says "resuming". The pool probes it itself (`settle`), 2, 4, 8 s apart, dropping the
+SSH mux master after each timeout, for up to ten minutes (`RESUME_PATIENCE_MS`); then it is
+unreachable like any other host. The answer, not the wake, starts the host's quiet clock: a VM
+that took minutes to come up used to be paused again seconds after it answered, because the
+clock had run from the wake request.
+
+**Faults.** An error a reboot fixes is handled: "Read-only file system" in a sweep or a check
+means the VM's disk returned an I/O error and ext4 remounted the root read-only (freestyle-a,
+2026-12-15; every `msb ls` failed and a pause would have kept the state). The host is marked
+unreachable, the guest is powered off over SSH (`poweroff` in the pool's options), the provider is
+watched until the VM is down, and it is started again, which boots it fresh; the resume above
+then takes over. Once an hour per host (`RECOVER_ONCE_MS`): a second fault that soon is left for
+the operator, with the host's error reading "re-provision this host". A static host, or one with
+no provider to drive, just reads "needs attention".
+
 **Failover.** A failure before the box exists (the VM never came up, SSH was closed, `msb`
 refused, staging failed to copy) is the host's fault, not the task's: that host is marked
 unreachable, the slot is released, and the run is attempted on the next host in the ranking

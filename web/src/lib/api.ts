@@ -693,6 +693,8 @@ export interface HostView {
   sleepsAt?: number;
   draining?: boolean;
   unreachable: boolean;
+  /** The provider says running but nothing has answered over SSH yet: served from memory. */
+  resuming?: boolean;
   lastError?: string;
   lastSweepAt: number;
   allowance?: { vcpuHours: number; vcpu: number; resetDay: number; month: string; usedHours: number; leftHours: number; pct: number };
