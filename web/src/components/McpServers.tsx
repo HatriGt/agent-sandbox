@@ -101,6 +101,8 @@ export function McpServers({ scope }: { scope?: { org: OrgRef } } = {}) {
       .finally(() => setTesting((t) => ({ ...t, [name]: false })));
   }, [org]);
   const dismiss = React.useCallback((name: string) => setHealth((h) => Object.fromEntries(Object.entries(h).filter(([k]) => k !== name))), []);
+  // The server a sign-in is being chosen for (the row's Sign in, or an app pill that just added one).
+  const [signInFor, setSignInFor] = React.useState<string | null>(null);
 
   // Back from a provider's sign-in page (/mcp-oauth/callback redirects here with ?signin=ok|error):
   // say how it went once, refresh the list, and take the query off the address.
@@ -129,7 +131,7 @@ export function McpServers({ scope }: { scope?: { org: OrgRef } } = {}) {
         toast.success(`Added ${name}`, { description: "It did not ask for a sign-in; test it from the list." });
         return;
       }
-      await startSignIn(name);
+      setSignInFor(name);
     },
     [mutate, servers]
   );
@@ -251,7 +253,7 @@ export function McpServers({ scope }: { scope?: { org: OrgRef } } = {}) {
                   <FilterChip group="mcp" active={filter === "remote"} onClick={() => setFilter("remote")} label="Remote" count={counts.remote} className="hidden sm:flex" />
                 </div>
               }
-              actions={canEdit ? (s) => <ServerActions server={s} health={health[s.name]} testing={!!testing[s.name]} onTest={() => void test(s.name)} onEdit={() => setEditing({ server: s })} onMutate={mutate} onSignedOut={() => cached.refresh()} signInHere={!scope} /> : undefined}
+              actions={canEdit ? (s) => <ServerActions server={s} health={health[s.name]} testing={!!testing[s.name]} onTest={() => void test(s.name)} onEdit={() => setEditing({ server: s })} onMutate={mutate} onSignedOut={() => cached.refresh()} signInHere={!scope} onSignIn={() => setSignInFor(s.name)} /> : undefined}
               empty={
                 <span className="flex flex-col items-center gap-1">
                   <span className="text-foreground text-body font-medium">Nothing here</span>
@@ -284,6 +286,9 @@ export function McpServers({ scope }: { scope?: { org: OrgRef } } = {}) {
       </Sheet>
       <Dialog open={pasting} onOpenChange={setPasting}>
         {pasting && <PasteDialog onMutate={mutate} onClose={() => setPasting(false)} />}
+      </Dialog>
+      <Dialog open={signInFor !== null} onOpenChange={(o) => !o && setSignInFor(null)}>
+        {signInFor && <SignInDialog name={signInFor} onDone={() => { setSignInFor(null); cached.refresh(); }} onClose={() => setSignInFor(null)} />}
       </Dialog>
       {scope && <PickFromMine org={scope.org} kind="servers" open={picking} onClose={() => setPicking(false)} existing={existingNames} onDone={() => cached.refresh()} />}
     </SettingsSection>
@@ -426,6 +431,7 @@ function ServerActions({
   onMutate,
   onSignedOut,
   signInHere,
+  onSignIn,
 }: {
   server: McpServerView;
   health?: Health;
@@ -436,10 +442,10 @@ function ServerActions({
   onSignedOut: () => void;
   /** Sign-in is personal: on an organisation's page each member signs in from their own list. */
   signInHere: boolean;
+  /** Opens the sign-in chooser (both ways in) for this server. */
+  onSignIn: () => void;
 }) {
   const [busy, setBusy] = React.useState(false);
-  const [signing, setSigning] = React.useState(false);
-  const [byLink, setByLink] = React.useState(false);
   const signedIn = !!s.signIn?.connected;
   const toggle = () => {
     setBusy(true);
@@ -449,11 +455,6 @@ function ServerActions({
   };
   const remove = async () => {
     await onMutate({ action: "remove", name: s.name }, `Removed ${s.name}`).catch((e: unknown) => toast.error("Could not remove", { description: errMsg(e) }));
-  };
-  const signIn = () => {
-    setSigning(true);
-    // Leaves the page on success; only a refusal comes back here.
-    startSignIn(s.name).catch(() => setSigning(false));
   };
   const signOut = async () => {
     await api
@@ -467,24 +468,11 @@ function ServerActions({
   return (
     <span className="inline-flex items-center gap-1">
       {s.auth === "oauth" && signInHere && !signedIn && (
-        <Button size="xs" onClick={signIn} loading={signing} disabled={!s.enabled}>
+        <Button size="xs" onClick={onSignIn} disabled={!s.enabled}>
           <LogIn className="size-3.5" />
-          Sign in
+          {s.signIn?.error ? "Sign in again" : "Sign in"}
         </Button>
       )}
-      {s.auth === "oauth" && signInHere && !signedIn && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button size="icon-xs" variant="ghost" onClick={() => setByLink(true)} disabled={!s.enabled} aria-label={`Sign in to ${s.name} by link`}>
-              <Link2 />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>Sign in by link, for organisations that block this site</TooltipContent>
-        </Tooltip>
-      )}
-      <Dialog open={byLink} onOpenChange={setByLink}>
-        {byLink && <SignInByLink name={s.name} onDone={() => { setByLink(false); onSignedOut(); }} onClose={() => setByLink(false)} />}
-      </Dialog>
       {s.auth === "oauth" && signInHere && signedIn && (
         <ArmButton size="icon-xs" variant="ghost" icon={<LogOut />} label={`Sign out of ${s.name}`} armedLabel="Sign out?" onConfirm={signOut} />
       )}
@@ -532,19 +520,47 @@ async function startSignIn(name: string): Promise<void> {
   }
 }
 
+type SignInWay = "here" | "link";
+const SIGN_IN_WAY_KEY = "asb-mcp-signin-way";
+const SIGN_IN_WAYS: Array<{ way: SignInWay; title: string; line: string; needs: string; Icon: typeof LogIn }> = [
+  { way: "here", title: "On this page", line: "Leaves for the provider's sign-in page and comes straight back here.", needs: "your organisation allows this site's address", Icon: LogIn },
+  { way: "link", title: "By link", line: "Opens the sign-in in a new tab; you paste back the address it lands on.", needs: "works where this site's address is blocked", Icon: Link2 },
+];
+const rememberedWay = (): SignInWay => {
+  try {
+    return localStorage.getItem(SIGN_IN_WAY_KEY) === "link" ? "link" : "here";
+  } catch {
+    return "here";
+  }
+};
+const rememberWay = (way: SignInWay) => {
+  try {
+    localStorage.setItem(SIGN_IN_WAY_KEY, way);
+  } catch {
+    /* private mode */
+  }
+};
+
 /**
- * Sign-in for organisations whose admin allows only listed callback domains (Atlassian's "Access to
- * this domain is restricted"): the provider sends the browser to a loopback address instead, which
- * every such policy lets through, and the person pastes the address that tab landed on.
+ * Both ways into a sign-in server, side by side, so nobody has to know the second one exists.
+ * "On this page" is the plain OAuth redirect: the browser leaves for the provider and comes back
+ * with ?signin=ok. "By link" is for organisations whose admin allows only listed callback domains
+ * (Atlassian: "Access to this domain is restricted"): the provider sends the browser to a loopback
+ * address instead, which every such policy lets through, and the person pastes the address that tab
+ * landed on. The way that worked last time is preselected, so the second sign-in is one click.
  */
-function SignInByLink({ name, onDone, onClose }: { name: string; onDone: () => void; onClose: () => void }) {
+function SignInDialog({ name, onDone, onClose }: { name: string; onDone: () => void; onClose: () => void }) {
+  const [way, setWay] = React.useState<SignInWay>(rememberedWay);
+  const [leaving, setLeaving] = React.useState(false);
   const [url, setUrl] = React.useState<string | null>(null);
   const [startErr, setStartErr] = React.useState<string | null>(null);
   const [opened, setOpened] = React.useState(false);
   const [pasted, setPasted] = React.useState("");
   const [busy, setBusy] = React.useState(false);
   const [err, setErr] = React.useState<string | null>(null);
+  // The by-link authorize URL is asked for once, when that way is first shown.
   React.useEffect(() => {
+    if (way !== "link" || url || startErr) return;
     let live = true;
     api
       .mcpSignIn(name, window.location.pathname, true)
@@ -553,7 +569,13 @@ function SignInByLink({ name, onDone, onClose }: { name: string; onDone: () => v
     return () => {
       live = false;
     };
-  }, [name]);
+  }, [way, name, url, startErr]);
+  const leave = () => {
+    setLeaving(true);
+    rememberWay("here");
+    // Leaves the page on success; only a refusal comes back here.
+    startSignIn(name).catch(() => setLeaving(false));
+  };
   const looksRight = /[?&]code=/.test(pasted);
   const finish = async () => {
     if (!looksRight || busy) return;
@@ -561,6 +583,7 @@ function SignInByLink({ name, onDone, onClose }: { name: string; onDone: () => v
     setErr(null);
     try {
       const r = await api.mcpSignInFinish(pasted);
+      rememberWay("link");
       toast.success(`Signed in to ${r.name}`, { description: r.account ? `As ${r.account}. Sandboxes get it from their next run or turn.` : "Sandboxes get it from their next run or turn." });
       onDone();
     } catch (e) {
@@ -569,62 +592,106 @@ function SignInByLink({ name, onDone, onClose }: { name: string; onDone: () => v
     }
   };
   return (
-    <DialogContent title={`Sign in to ${name} by link`} description="For organisations that block this site as a sign-in address. Two steps, same account." className="w-[min(34rem,calc(100vw-2rem))]">
-      <ol className="flex flex-col gap-4 text-meta">
-        <li className="flex flex-col gap-2">
-          <p>
-            <span className="text-muted-foreground stamp mr-2">1</span>
-            Open the sign-in, choose your site and press Accept. The tab then lands on a page that does not load. That is expected.
+    <DialogContent title={`Sign in to ${name}`} description="Two ways in, the same account either way. Pick the one your organisation allows." className="w-[min(36rem,calc(100vw-2rem))]">
+      <div className="flex flex-col gap-4">
+      <div role="radiogroup" aria-label="How to sign in" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {SIGN_IN_WAYS.map((o) => {
+          const on = o.way === way;
+          return (
+            <button
+              key={o.way}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-signin-way={o.way}
+              onClick={() => !on && setWay(o.way)}
+              className={cn(
+                "flex cursor-pointer flex-col gap-1.5 rounded-2xl border p-3 text-left outline-none transition-[border-color,background-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-ring/40",
+                on ? "border-foreground/25 bg-(--viz-tile) raised" : "surface surface-hover border-transparent"
+              )}
+            >
+              <span className="flex items-center gap-2">
+                <o.Icon className={cn("size-4 shrink-0", on ? "text-foreground" : "text-muted-foreground")} strokeWidth={1.75} aria-hidden />
+                <span className="text-foreground text-meta font-medium">{o.title}</span>
+              </span>
+              <span className="text-muted-foreground text-micro leading-relaxed">{o.line}</span>
+              <span className="text-faint font-mono text-micro">{o.needs}</span>
+            </button>
+          );
+        })}
+      </div>
+      {way === "here" ? (
+        <div className="flex flex-col gap-2 text-meta" data-signin-body="here">
+          <p>You choose a site on the provider's page and accept. A moment later you are back here, signed in.</p>
+          <p className="text-muted-foreground">
+            If that page says <span className="text-foreground">“Access to this domain is restricted”</span>, your organisation blocks this site's address: come back here and pick <span className="text-foreground">By link</span>.
           </p>
-          <div>
-            {startErr ? (
-              <p className="bg-destructive/10 text-destructive rounded-lg px-3 py-2" role="alert">
-                {startErr}
-              </p>
-            ) : (
-              <Button size="sm" asChild={!!url} loading={!url} variant={opened ? "secondary" : "default"}>
-                {url ? (
-                  <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>
-                    <ExternalLink />
-                    {opened ? "Open again" : "Open sign-in"}
-                  </a>
-                ) : (
-                  <span>Preparing…</span>
-                )}
-              </Button>
-            )}
-          </div>
-        </li>
-        <li className="flex flex-col gap-2">
-          <p>
-            <span className="text-muted-foreground stamp mr-2">2</span>
-            Copy the whole address of that tab and paste it here.
-          </p>
-          <Field label="Address" hint="Starts with http://127.0.0.1 and holds a code that works once, for you only." error={err ?? (pasted && !looksRight ? "That address has no code in it yet. Press Accept first." : undefined)}>
-            {(w) => (
-              <Input
-                {...w}
-                mono
-                autoFocus={opened}
-                value={pasted}
-                placeholder="http://127.0.0.1:47613/mcp-oauth/callback?code=…"
-                onChange={(e) => setPasted(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") void finish();
-                }}
-              />
-            )}
-          </Field>
-        </li>
-      </ol>
+        </div>
+      ) : (
+        <ol className="flex flex-col gap-4 text-meta" data-signin-body="link">
+          <li className="flex flex-col gap-2">
+            <p>
+              <span className="text-muted-foreground stamp mr-2">1</span>
+              Open the sign-in, choose your site and press Accept. The tab then lands on a page that does not load. That is expected.
+            </p>
+            <div>
+              {startErr ? (
+                <p className="bg-destructive/10 text-destructive rounded-lg px-3 py-2" role="alert">
+                  {startErr}
+                </p>
+              ) : (
+                <Button size="sm" asChild={!!url} loading={!url} variant={opened ? "secondary" : "default"}>
+                  {url ? (
+                    <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)}>
+                      <ExternalLink />
+                      {opened ? "Open again" : "Open sign-in"}
+                    </a>
+                  ) : (
+                    <span>Preparing…</span>
+                  )}
+                </Button>
+              )}
+            </div>
+          </li>
+          <li className="flex flex-col gap-2">
+            <p>
+              <span className="text-muted-foreground stamp mr-2">2</span>
+              Copy the whole address of that tab and paste it here.
+            </p>
+            <Field label="Address" hint="Starts with http://127.0.0.1 and holds a code that works once, for you only." error={err ?? (pasted && !looksRight ? "That address has no code in it yet. Press Accept first." : undefined)}>
+              {(w) => (
+                <Input
+                  {...w}
+                  mono
+                  autoFocus={opened}
+                  value={pasted}
+                  placeholder="http://127.0.0.1:47613/mcp-oauth/callback?code=…"
+                  onChange={(e) => setPasted(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") void finish();
+                  }}
+                />
+              )}
+            </Field>
+          </li>
+        </ol>
+      )}
+      </div>
       <DialogFooter>
         <Button type="button" size="sm" variant="ghost" onClick={onClose} className="ml-auto">
           Cancel
         </Button>
-        <Button size="sm" loading={busy} disabled={!looksRight} onClick={() => void finish()}>
-          <LogIn />
-          Finish sign-in
-        </Button>
+        {way === "here" ? (
+          <Button size="sm" loading={leaving} onClick={leave}>
+            <LogIn />
+            Continue to {name}
+          </Button>
+        ) : (
+          <Button size="sm" loading={busy} disabled={!looksRight} onClick={() => void finish()}>
+            <LogIn />
+            Finish sign-in
+          </Button>
+        )}
       </DialogFooter>
     </DialogContent>
   );

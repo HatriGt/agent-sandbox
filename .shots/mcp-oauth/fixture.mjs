@@ -72,11 +72,16 @@ if (!empty) {
   await row.hover();
   await page.waitForTimeout(300);
   await mcp.screenshot({ path: out("row") });
-  // Sign in by link: the dialog, then a pasted address.
-  await row.getByRole("button", { name: /by link/ }).click();
+  // Sign in opens the chooser: both ways on cards, "On this page" first for a first visit.
+  await row.getByRole("button", { name: "Sign in", exact: true }).click();
   const dlg = page.getByRole("dialog");
   await dlg.waitFor();
   await page.waitForTimeout(600);
+  console.log("chooser:", (await dlg.innerText()).replace(/\s+/g, " ").slice(0, 400));
+  await dlg.screenshot({ path: out("choose") });
+  // By link: the card, the two steps, a pasted address, finish.
+  await dlg.locator("[data-signin-way='link']").click();
+  await page.waitForTimeout(500);
   await dlg.screenshot({ path: out("bylink") });
   await dlg.getByRole("textbox").fill("http://127.0.0.1:47613/mcp-oauth/callback?code=abc123&state=xyz");
   await page.waitForTimeout(300);
@@ -85,7 +90,15 @@ if (!empty) {
   await page.waitForTimeout(900);
   await page.screenshot({ path: out("bylink-done") });
   console.log("by-link asked:", JSON.stringify(asked.splice(0)));
+  // The next sign-in remembers By link; "On this page" is one click away and leaves for the provider.
   await row.getByRole("button", { name: "Sign in", exact: true }).click();
+  await dlg.waitFor();
+  await page.waitForTimeout(400);
+  console.log("remembered way:", await dlg.locator("[role=radio][aria-checked=true]").getAttribute("data-signin-way"));
+  await dlg.locator("[data-signin-way='here']").click();
+  await page.waitForTimeout(300);
+  await dlg.screenshot({ path: out("here") });
+  await dlg.getByRole("button", { name: /Continue to/ }).click();
   await page.waitForURL(/signin=ok/, { timeout: 10000 }).catch(() => {});
   await page.locator("section[aria-labelledby='mcp-h']").waitFor({ timeout: 15000 });
   await page.waitForTimeout(1200);
