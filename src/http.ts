@@ -131,7 +131,7 @@ import { allGrantSecrets, discoverOAuth, finishSignIn, PASTE_BACK_REDIRECT, pend
 import { parseDurationSec, type BoxView, type WatchSnapshot } from "./monitor.js";
 import { quietSinceSec, shouldNap } from "./nap.js";
 import { listChanges, readDiff, readFullDiff, discardChange, fetchPull, fetchPullDetail, forgetPull } from "./changes.js";
-import { loadRunMetas, saveRunMeta, forgetRunMeta, forgetRunMetas, loadRunMetasLocal, saveRunMetaLocal, forgetRunMetaLocal, type RunMeta } from "./run-memory.js";
+import { loadRunMetas, saveRunMeta, forgetRunMeta, forgetRunMetas, loadRunMetasLocal, saveRunMetaLocal, forgetRunMetaLocal, ghostRunMetas, type RunMeta } from "./run-memory.js";
 import { contentDisposition, readArtifact } from "./artifact.js";
 import { existsSync, readFileSync } from "node:fs";
 import { withStartedBy, currentStartedBy, recordStartedBy, startedByOf, type StartedBy } from "./started-by.js";
@@ -1741,12 +1741,7 @@ const readFleet = makeFleetReader(
             if (runMemoryRead.has(id) || hostPool.dormant(id)) return;
             try {
               const remembered = await loadRunMetas(h.cfg);
-              for (const [k, v] of remembered) {
-                const m: RunMeta = { ...v, host: id };
-                out.set(k, m);
-                // The mirror learns what the host remembers, so the next restart does not depend on the host answering.
-                void saveRunMetaLocal(cfg, m).catch((e) => console.error(`[fleet] run memory mirror of ${k}: ${String((e as Error).message ?? e).slice(0, 120)}`));
-              }
+              for (const [k, v] of remembered) out.set(k, { ...v, host: id });
               runMemoryRead.add(id);
               console.error(`[fleet] run memory of ${id}: ${remembered.size} run(s) remembered on the host`);
             } catch (e) {
@@ -1754,6 +1749,26 @@ const readFleet = makeFleetReader(
             }
           })
         );
+        // A remembered run with no live thread row is a ghost (src/run-memory.ts ghostRunMetas): the
+        // box was destroyed and its memory file outlived it. Not seeded (it would be listed asleep
+        // for as long as its host sleeps, and the sleep reaper judges thread rows only), its mirror
+        // copy removed now, and the host told once in a batch while it is up (a dormant host is
+        // never woken for housekeeping; the filter holds until it is).
+        const ghosts = ghostRunMetas(out, (id) => {
+          const row = getThread(db, id);
+          return row != null && row.deleted_at == null;
+        }, PRIMARY_HOST_ID);
+        for (const [host, names] of ghosts) {
+          for (const n of names) out.delete(n);
+          console.error(`[fleet] ${names.length} remembered run(s) on ${host} have no live thread: not listed, their memory is dropped`);
+          void Promise.all(names.map((n) => forgetRunMetaLocal(cfg, n).catch(() => {})));
+          const rt = hostPool.get(host);
+          if (rt && !hostPool.dormant(host)) void forgetRunMetas(rt.cfg, names).catch((e) => console.error(`[fleet] run memory of ${host}: ghosts not forgotten: ${String((e as Error).message ?? e).slice(0, 120)}`));
+        }
+        // The mirror learns what the hosts remember, so the next restart does not depend on a host answering.
+        for (const [k, m] of out) {
+          if (m.host && runMemoryRead.has(m.host)) void saveRunMetaLocal(cfg, m).catch((e) => console.error(`[fleet] run memory mirror of ${k}: ${String((e as Error).message ?? e).slice(0, 120)}`));
+        }
         return out;
       },
       incomplete: () => hostPool.active().some((h) => !runMemoryRead.has(h.spec.id)),

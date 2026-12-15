@@ -273,7 +273,14 @@ export function makeFleetReader(
         const merged = mergeWithMemory(boxes, memory, { stale, held, gone });
         persist(boxes);
         if (opts.store) {
-          for (const name of before) if (!memory.has(name)) void opts.store.forget(name).catch(() => {});
+          // Dropped from memory (an awake host no longer lists them, nobody holds them): one
+          // forget for the lot, not one SSH each. Sixty-eight at once through the Freestyle proxy
+          // timed out one by one and the files stayed on the host (2026-12-15).
+          const dropped = [...before].filter((name) => !memory.has(name));
+          if (dropped.length) {
+            const store = opts.store;
+            void (store.forgetMany && dropped.length > 1 ? store.forgetMany(dropped) : Promise.all(dropped.map((n) => store.forget(n)))).catch(() => {});
+          }
           // A box an awake host no longer lists leaves the durable store too: after a restart the
           // thread row speaks for it, instead of a remembered "stopped" on a host that is asleep.
           // In one go: a host can lose dozens at once, and one SSH each was a storm at its proxy.

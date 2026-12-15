@@ -112,3 +112,23 @@ export function parseRunMetas(stdout: string): Map<string, RunMeta> {
   }
   return m;
 }
+
+/**
+ * Remembered runs that are nobody's thread any more. Every box a host ever listed has a thread row
+ * (src/threads.ts recordThreads; the runs remembered before the table existed were given one at
+ * its deploy), and a deleted row means the box was destroyed on purpose. A remembered run with no
+ * live row is a ghost: its memory file outlived the box (the per-box forget over a proxied host
+ * timed out), and seeding the fleet from it listed sixty-eight "sleeping" boxes on freestyle-a
+ * that did not exist (2026-12-15). Returns the ghosts grouped by host, so each host is told once.
+ */
+export function ghostRunMetas(metas: Map<string, RunMeta>, live: (id: string) => boolean, defaultHost: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const [name, meta] of metas) {
+    if (live(name)) continue;
+    const host = meta.host ?? defaultHost;
+    const l = out.get(host) ?? [];
+    l.push(name);
+    out.set(host, l);
+  }
+  return out;
+}
