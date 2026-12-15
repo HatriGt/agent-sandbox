@@ -165,6 +165,18 @@ function StateCell({ host: h }: { host: HostView }) {
   // Starting before asleep: a resuming VM counts as dormant to the pool (nothing SSHes it yet), but
   // what the operator wants to see is that it is on its way up.
   if (h.providerState?.state === "starting") return <StatusDot tone="live" pulse>starting</StatusDot>;
+  // The provider says running; nothing has answered over SSH yet. Served from memory until it does.
+  if (h.resuming)
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">
+            <StatusDot tone="live" pulse>resuming</StatusDot>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent>The provider reports the VM running; the controller is waiting for it to answer over SSH before it is used.</TooltipContent>
+      </Tooltip>
+    );
   if (h.asleep) return <StatusDot tone="sleep">asleep{h.sleepSince ? ` · ${fmtAgo(Math.floor(h.sleepSince / 1000))}` : ""}</StatusDot>;
   if (h.providerState?.state === "paused") return <StatusDot tone="sleep">paused</StatusDot>;
   if (h.running > 0) return <StatusDot tone="live" pulse>working</StatusDot>;

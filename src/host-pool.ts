@@ -75,6 +75,20 @@ export interface HostRuntime {
   pausing?: boolean;
   /** When the provider last reported the VM running after a start (ms): the reaper's grace clock. */
   lastStartAt?: number;
+  /**
+   * The provider said "running" at this moment after a pause, a stop or a start, and nothing has
+   * answered over SSH since: served from memory, not swept, until one probe gets through (`settle`).
+   * Freestyle reported a VM running for five minutes before it actually resumed (2026-12-14): every
+   * sweep timed out, the host read unreachable, and the quiet clock, started at the wake, paused it
+   * again eight seconds after it finally answered.
+   */
+  resumingSince?: number;
+  /** The settle loop in flight (one per host). */
+  settling?: Promise<void>;
+  /** A fault the host cannot answer its way out of (a read-only root filesystem); the recovery in flight; when it was last recovered. */
+  faultedAt?: number;
+  recovering?: Promise<void>;
+  recoveredAt?: number;
   /** Boots in flight (picked, not yet in `msb ls`). */
   reserved: number;
   /** Awake milliseconds this billing month (metered hosts), mirrored from the table. */
@@ -107,6 +121,8 @@ export interface HostStateView {
   /** Disabled, but boxes still live on it: swept until they are gone, never picked. */
   draining: boolean;
   unreachable: boolean;
+  /** The provider says running but nothing has answered yet: served from memory, probed until it does. */
+  resuming?: boolean;
   lastError?: string;
   lastSweepAt: number;
   allowance?: { vcpuHours: number; vcpu: number; resetDay: number; month: string; usedHours: number; leftHours: number; pct: number };
@@ -141,6 +157,14 @@ export interface HostPoolOpts {
    * stays IO-free; tests leave it out.
    */
   quiesce?: (cfg: Config) => Promise<void>;
+  /**
+   * Power the guest off (`systemctl poweroff` over SSH): the one way out of a root filesystem that
+   * went read-only (src/host-pool.ts `fault`). A provider with no restart call boots a stopped VM
+   * fresh on the next start. Injected so this module stays IO-free; tests pass their own or none.
+   */
+  poweroff?: (cfg: Config) => Promise<void>;
+  /** Tests: how long the settle loop keeps probing a VM the provider calls running (RESUME_PATIENCE_MS). */
+  resumePatienceMs?: number;
 }
 
 /** Boxes that hold a session on a host: the figure capacity is measured against. */
@@ -192,6 +216,10 @@ export interface HostPool {
   allAsleep(): boolean;
   /** Asleep by its clock, or paused/stopped at its provider (see `dormant`). */
   dormant(id: string): boolean;
+  /** The provider says running but nothing has answered over SSH yet (HostRuntime.resumingSince): served from memory. */
+  resuming(id: string): boolean;
+  /** Resolves once the host is not resuming any more (answered, paused again, or given up on). */
+  settled(id: string): Promise<void>;
   /** Count awake time against each metered host's month. */
   tickUsage(): void;
   state(): HostStateView[];
@@ -309,6 +337,12 @@ export function dormant(h: HostRuntime): boolean {
 
 /** A host that `ready` gave up on is left out of the ranking this long, so every run does not pay the wait again. */
 export const READY_COOLDOWN_MS = 5 * 60_000;
+/** How long a VM the provider calls running is probed, served from memory, before it is called unreachable (a Freestyle resume took five minutes live, 2026-12-14). */
+export const RESUME_PATIENCE_MS = 10 * 60_000;
+/** A host recovered from a fault (rebooted) is not rebooted again within this long: a second fault that soon is the operator's. */
+export const RECOVER_ONCE_MS = 60 * 60_000;
+/** The error text of a root filesystem that ext4 remounted read-only after an I/O error (seen live on freestyle-a, 2026-12-15). */
+export const READ_ONLY_FS_RE = /Read-only file system/i;
 /** How long a host a run found out of disk sits out; the disk sweep (ten minutes) or a run's own reading above the floor ends it early. */
 export const DISK_FULL_COOLDOWN_MS = 15 * 60_000;
 
@@ -404,8 +438,144 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
     const wasOff = h.provider?.state === "paused" || h.provider?.state === "stopped";
     if (off && !wasOff) h.dormantSince = r.at || now();
     else if (!off) h.dormantSince = undefined;
+    // Running again after a pause, a stop or a start: the provider's word, not the VM's. Nothing is
+    // swept until a probe answers (a ready() in flight probes itself; otherwise the settle loop).
+    const prev = h.provider?.state;
     h.provider = r;
+    if (off) h.resumingSince = undefined;
+    else if (r.state === "running" && prev !== undefined && prev !== "running" && prev !== "unknown" && providerFor(h.spec).canDrive(h.spec)) {
+      h.resumingSince = r.at || now();
+      if (!readying.has(h.spec.id)) void settle(h);
+    }
     return r;
+  };
+
+  /** The host answered over SSH: every "not yet" mark goes, and the quiet clock starts now, not at the wake. */
+  const answered = (h: HostRuntime, how?: string): void => {
+    const was = h.resumingSince;
+    h.resumingSince = undefined;
+    h.lastError = undefined;
+    h.unreachableSince = undefined;
+    h.readyFailedAt = undefined;
+    if (was !== undefined) {
+      // The sleep gate counts quiet from the answer: a VM that took minutes to resume was paused
+      // again seconds after it came up because the clock had run from the wake (2026-12-14).
+      h.sleep.wake("answered");
+      h.lastStartAt = now();
+      log(`[hosts] ${h.spec.id} answered ${Math.round((now() - was) / 1000)}s after the provider said running${how ? ` (${how})` : ""}`);
+    }
+    dialTunnel(h);
+  };
+
+  const delay = (ms: number): Promise<void> =>
+    new Promise((r) => {
+      const t = setTimeout(r, ms);
+      t.unref?.();
+    });
+
+  /**
+   * Probe a VM the provider calls running until it answers, with the host served from memory
+   * meanwhile. Timeouts drop the mux master (its connection may be dead at the proxy); the lane
+   * front is the probe's (http.ts). After RESUME_PATIENCE_MS of silence the host is unreachable
+   * and the sweeps take over again, so a VM that never comes up is still reported.
+   */
+  const settle = (h: HostRuntime): Promise<void> => {
+    if (h.settling) return h.settling;
+    const id = h.spec.id;
+    h.settling = (async () => {
+      if (!opts.probe) {
+        h.resumingSince = undefined;
+        return;
+      }
+      const cap = opts.answerTimeoutMs ?? HOST_ANSWER_TIMEOUT_MS;
+      const patience = opts.resumePatienceMs ?? RESUME_PATIENCE_MS;
+      const spacing = (i: number): number => opts.readyPollMs ?? Math.min(8_000, 2_000 * 2 ** i);
+      for (let i = 0; h.resumingSince !== undefined; i++) {
+        // Gone, paused again, or a ready() took over: its probe clears the mark.
+        if (runtimes.get(id) !== h || dormant(h)) {
+          h.resumingSince = undefined;
+          return;
+        }
+        const r = readying.get(id);
+        if (r) {
+          await r.catch(() => {});
+          continue;
+        }
+        try {
+          const detail = await withTimeout(opts.probe(h.cfg), cap, `probe of ${id}`);
+          answered(h, detail);
+          return;
+        } catch (e) {
+          const msg = String((e as Error).message ?? e);
+          if (/timed out/.test(msg)) await closeSshMasters(h.cfg.vpsSsh).catch(() => {});
+          if (h.resumingSince !== undefined && now() - h.resumingSince >= patience) {
+            h.resumingSince = undefined;
+            h.lastError = msg.slice(0, 200);
+            h.unreachableSince ??= now();
+            log(`[hosts] ${id} unreachable: the provider has said running for ${Math.round(patience / 60_000)} min and nothing answered (${msg.slice(0, 120)})`);
+            return;
+          }
+          await delay(spacing(i));
+        }
+      }
+    })().finally(() => {
+      h.settling = undefined;
+    });
+    return h.settling;
+  };
+
+  /**
+   * A fault SSH cannot answer its way out of. The root filesystem read-only (ext4 after an I/O
+   * error on the virtual disk, seen live 2026-12-15): every `msb ls` fails, and a pause keeps the
+   * state in memory, so only a fresh boot clears it. The guest is powered off, the provider is
+   * watched until the VM is down, and it is started again (a stopped VM boots fresh); the resume
+   * mark and the settle loop then do the rest. Once an hour: a second fault that soon is not
+   * something a reboot fixes, and the operator is told to re-provision the host.
+   */
+  const fault = (h: HostRuntime, why: string): void => {
+    const id = h.spec.id;
+    h.faultedAt = now();
+    h.unreachableSince ??= now();
+    if (h.recovering) return;
+    if (!opts.poweroff || !providerFor(h.spec).canDrive(h.spec)) {
+      h.lastError = `${why}; needs attention`;
+      log(`[hosts] ${id} faulted: ${why}; needs attention`);
+      return;
+    }
+    if (h.recoveredAt !== undefined && now() - h.recoveredAt < RECOVER_ONCE_MS) {
+      h.lastError = `${why} again within the hour of a reboot; re-provision this host`;
+      log(`[hosts] ${id} faulted again: ${why}, ${Math.round((now() - h.recoveredAt) / 60_000)} min after its reboot; left for the operator (re-provision it from a snapshot)`);
+      return;
+    }
+    h.lastError = `${why}; rebooting the VM`;
+    h.recoveredAt = now();
+    log(`[hosts] ${id} faulted: ${why}; rebooting the VM (guest poweroff, then a start)`);
+    h.recovering = (async () => {
+      try {
+        await opts.poweroff!(h.cfg);
+      } catch (e) {
+        log(`[hosts] ${id}: the poweroff could not be sent (${String((e as Error).message ?? e).slice(0, 120)}); starting it anyway`);
+      }
+      const p = providerFor(h.spec);
+      const t0 = now();
+      let st = await p.state(h.spec).catch((e): ProviderState => ({ state: "unknown", detail: String((e as Error).message ?? e), at: now() }));
+      while (st.state === "running" && now() - t0 < 120_000) {
+        await delay(opts.readyPollMs ?? 5_000);
+        st = await p.state(h.spec).catch(() => st);
+      }
+      setProvider(h, st);
+      if (st.state === "running") {
+        h.lastError = `${why}; the VM still reads running ${Math.round((now() - t0) / 1000)}s after the poweroff; needs attention`;
+        log(`[hosts] ${id}: ${h.lastError}`);
+        return;
+      }
+      log(`[hosts] ${id} is ${st.state} after the poweroff; starting it`);
+      await providerSync(h, "start");
+    })()
+      .catch((e) => log(`[hosts] ${id}: recovery failed: ${String((e as Error).message ?? e).slice(0, 160)}`))
+      .finally(() => {
+        h.recovering = undefined;
+      });
   };
 
   const reload = (): void => {
@@ -451,8 +621,9 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
         reserved: h.reserved,
         maxBoxes: h.cfg.maxBoxes,
         // A warm box on a dormant host is frozen with it: a resume plus a claim is slower than a cold boot elsewhere.
-        warmReady: !dormant(h) && (warmReady ? warmReady(h) : h.lastBoxes.some((b) => b.role === "pool-free" && /^running$/i.test(b.boxStatus))),
-        asleep: dormant(h),
+        warmReady: !dormant(h) && h.resumingSince === undefined && (warmReady ? warmReady(h) : h.lastBoxes.some((b) => b.role === "pool-free" && /^running$/i.test(b.boxStatus))),
+        // Resuming ranks as asleep: a run that picks it waits in ready() for the probe, like for a start.
+        asleep: dormant(h) || h.resumingSince !== undefined,
         priority: h.spec.priority,
         allowanceLeft: left?.leftHours,
         minAllowance: minAllowanceHours,
@@ -681,10 +852,7 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
       }
       h.lastBoxes = boxes;
       h.lastSweepAt = now();
-      h.lastError = undefined;
-      h.unreachableSince = undefined;
-      h.readyFailedAt = undefined;
-      dialTunnel(h);
+      answered(h);
       for (const b of boxes) {
         if (boxHost.get(b.name) !== id) {
           boxHost.set(b.name, id);
@@ -705,7 +873,13 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
       // reached a paused machine says nothing about the host; it is dormant, and the Fleet page
       // flashed "unreachable · Connection refused" for it (seen live 2026-11-19 on Instabox).
       if (dormant(h)) return;
+      // A sweep that started before the provider said running again: the settle loop judges.
+      if (h.resumingSince !== undefined) return;
       const drivable = providerFor(h.spec).canDrive(h.spec);
+      if (READ_ONLY_FS_RE.test(err)) {
+        fault(h, "the root filesystem is read-only (the VM's disk returned an I/O error)");
+        return;
+      }
       // The gateway names the state itself ("administratively prohibited: machine … is suspended"
       // on a fresh connection, "Session open refused by peer" through a mux master; the provider's
       // idle timer, or someone at its console, paused the machine behind the controller's back):
@@ -750,6 +924,15 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
     dormant: (id) => {
       const h = get(id);
       return !!h && dormant(h);
+    },
+    resuming: (id) => {
+      const h = get(id);
+      return !!h && h.resumingSince !== undefined;
+    },
+    settled: async (id) => {
+      const h = get(id);
+      if (!h) return;
+      while (h.resumingSince !== undefined || h.settling || h.recovering) await (h.recovering ?? h.settling ?? delay(5));
     },
     tickUsage: () => {
       const t = now();
@@ -817,6 +1000,7 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
             ...(h.sleep.enabled && h.spec.enabled && !dormant(h) && !h.lastBoxes.some(isWorkingBox) ? { sleepsAt: Math.max(h.sleep.state().lastWorkAt, h.sleep.state().heldUntil) + h.spec.sleepAfterMs } : {}),
             draining: draining(h),
             unreachable: !!h.unreachableSince && !dormant(h),
+            ...(h.resumingSince !== undefined ? { resuming: true } : {}),
             lastError: h.lastError,
             lastSweepAt: h.lastSweepAt,
             ...(h.spec.allowance && left ? { allowance: { ...h.spec.allowance, month: h.usageMonth, ...left } } : {}),
@@ -877,15 +1061,15 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
       try {
         const detail = opts.probe ? await withTimeout(opts.probe(h.cfg), opts.answerTimeoutMs ?? HOST_ANSWER_TIMEOUT_MS, `check of ${id}`) : "no probe configured";
         r = { ok: true, ms: now() - t0, detail, at: now() };
-        h.lastError = undefined;
-        h.unreachableSince = undefined;
-        h.readyFailedAt = undefined;
-        dialTunnel(h);
+        answered(h, opts.probe ? detail : undefined);
       } catch (e) {
         r = { ok: false, ms: now() - t0, detail: (e as Error).message.slice(0, 300), at: now() };
         // A host that does not answer a check is not picked until a sweep or a check gets through.
-        h.lastError = r.detail;
-        h.unreachableSince ??= now();
+        if (READ_ONLY_FS_RE.test(r.detail)) fault(h, "the root filesystem is read-only (the VM's disk returned an I/O error)");
+        else {
+          h.lastError = r.detail;
+          h.unreachableSince ??= now();
+        }
       }
       h.check = r;
       return r;
@@ -935,7 +1119,9 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
 
   async function readyInner(h: HostRuntime, reason: string | undefined, o: { patienceMs?: number }): Promise<void> {
     const id = h.spec.id;
-    const wasAsleep = dormant(h);
+    // Resuming counts as asleep: the provider's "running" is not an answer, and a run launched on
+    // a VM that is still paging in dies on its first SSH.
+    const wasAsleep = dormant(h) || h.resumingSince !== undefined;
     // The clock directly, not wake(): the provider start is this function's, with the wait that follows.
     h.sleep.wake(reason);
     // The host is being brought up: its SSH may open again (the start below, the probe after it).
@@ -1018,11 +1204,8 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
     let restarted = false;
     for (let i = 0; i < tries; i++) {
       try {
-        await withTimeout(opts.probe(h.cfg), cap, `probe of ${id}`);
-        h.lastError = undefined;
-        h.unreachableSince = undefined;
-        h.readyFailedAt = undefined;
-        dialTunnel(h);
+        const detail = await withTimeout(opts.probe(h.cfg), cap, `probe of ${id}`);
+        answered(h, detail);
         return;
       } catch (e) {
         lastErr = (e as Error).message;
@@ -1047,6 +1230,8 @@ export function makeHostPool(base: Config, db: Db, opts: HostPoolOpts = {}): Hos
     }
     h.lastError = lastErr.slice(0, 300);
     h.unreachableSince ??= now();
+    // Unreachable now, not resuming: the sweeps report it from here.
+    h.resumingSince = undefined;
     throw new Error(`host ${id} did not answer: ${lastErr}`);
   }
   return pool;

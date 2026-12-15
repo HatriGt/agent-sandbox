@@ -52,7 +52,7 @@ import { RESCUE_MAX_MB, capturedTurn, listRescues, moveSeam, pullRescue, pushRes
 import { KeptBoxError, CONTEXT_MARK } from "./msb.js";
 import { JiraContext, jiraFilePath, jiraTurnHint, type JiraContextIssue } from "./jira-context.js";
 import { getThread, listThreads, markThreadDeleted, readTranscript, removeTranscript, syncTranscript, threadFromBox, threadRunMetas, threadViews, upsertThread, noteAbsentThreads, noteDormantThreads } from "./threads.js";
-import { closeSshMasters } from "./ssh.js";
+import { closeSshMasters, sshMuxOpts } from "./ssh.js";
 import { PRIMARY_HOST_ID, boxHostOf, slugify as hostSlug } from "./hosts.js";
 import { attentionHoldMs } from "./host-sleep.js";
 import { listProviders, providerFor } from "./host-providers.js";
@@ -184,6 +184,11 @@ const hostPool = configureHostPool(
   makeHostPool(cfg, db, {
     log: (m) => console.error(m),
     quiesce: (c) => closeSshMasters(c.vpsSsh).then(() => new Promise<void>((r) => setTimeout(r, 1_500))),
+    // The way out of a read-only root filesystem (src/host-pool.ts fault): the guest halts itself a
+    // moment after the command returns, so the SSH comes back before the machine goes.
+    poweroff: async (c) => {
+      await runCmd("ssh", [...sshMuxOpts(c), c.vpsSsh, "nohup sh -c 'sleep 1; systemctl poweroff || poweroff' >/dev/null 2>&1 & echo ok"], { check: false, timeoutMs: 20_000 });
+    },
     probe: async (c) => {
       // Front of the host's ssh lane: the probe is what makes a woken host "answer", and behind a
       // sweep's commands through the proxy it ran out of its cap (src/exec.ts, sshLaneFront).
@@ -581,7 +586,10 @@ const watchHub = new WatchHub({
   },
   // A thread open on a box whose host is asleep or paused is served its last snapshot: an SSH would
   // hang on the proxy, and on a Freestyle VM it would start a resume nobody asked for.
-  skip: (s) => hostPool.dormant(hostPool.hostOfBox(s) ?? PRIMARY_HOST_ID),
+  skip: (s) => {
+    const id = hostPool.hostOfBox(s) ?? PRIMARY_HOST_ID;
+    return hostPool.dormant(id) || hostPool.resuming(id);
+  },
   // The live thread's first frame of a long run: the whole log, not the tail window (readFull).
   readLog: async (s) => {
     const live = await readAgentLogFull(hcfg(s), s).catch(() => "");
@@ -1410,7 +1418,8 @@ const maybeNap = (boxes: BoxView[], claims: Map<string, number>, nowMs: number) 
   for (const b of boxes) {
     if (napInFlight.has(b.name)) continue;
     // A paused host's listing is memory: nothing is stopped on it until it is up for something else.
-    if (hostPool.dormant(hostPool.hostOfBox(b.name) ?? PRIMARY_HOST_ID)) continue;
+    const bh = hostPool.hostOfBox(b.name) ?? PRIMARY_HOST_ID;
+    if (hostPool.dormant(bh) || hostPool.resuming(bh)) continue;
     const since = quietSinceSec(b.lastOutputAt, wokenAtOf(b.name));
     const verdict = shouldNap({ role: b.role, boxStatus: b.boxStatus, runState: b.runState, lastOutputAtSec: since, idleTimeoutSec, nowMs, turnStartedAtMs: turnStarted.get(b.name) });
     if (!verdict) continue;
@@ -1647,7 +1656,7 @@ const readFleet = makeFleetReader(
     for (const b of boxes) {
       if (!/^running$/i.test(b.boxStatus) || b.role === "pool-free") continue;
       const hostId = b.host ?? PRIMARY_HOST_ID;
-      if (unanswered.has(hostId) || hostPool.dormant(hostId)) continue;
+      if (unanswered.has(hostId) || hostPool.dormant(hostId) || hostPool.resuming(hostId)) continue;
       void syncThreadTranscript(b.name);
     }
     const copies = await rescueBoxes(cfg).catch(() => new Set<string>());
@@ -1738,7 +1747,7 @@ const readFleet = makeFleetReader(
         await Promise.all(
           hostPool.active().map(async (h) => {
             const id = h.spec.id;
-            if (runMemoryRead.has(id) || hostPool.dormant(id)) return;
+            if (runMemoryRead.has(id) || hostPool.dormant(id) || hostPool.resuming(id)) return;
             try {
               const remembered = await loadRunMetas(h.cfg);
               for (const [k, v] of remembered) out.set(k, { ...v, host: id });
@@ -4740,7 +4749,7 @@ app.get("/rescue.json", async (req: Request, res: Response) => {
     // Not listed is not gone: the box's host may be asleep or unreachable, in which case the fleet
     // is going by memory. The client words the page accordingly and the restore checks the host first.
     const lastHost = hostPool.hostOfBox(session) ?? boxHostOf(db, session) ?? null;
-    const unsure = (h: { id: string; asleep: boolean; unreachable: boolean }) => h.asleep || h.unreachable;
+    const unsure = (h: { id: string; asleep: boolean; unreachable: boolean; resuming?: boolean }) => h.asleep || h.unreachable || !!h.resuming;
     const hosts = hostPool.state();
     const uncertain = !present && (lastHost ? hosts.some((h) => h.id === lastHost && unsure(h)) : hosts.some(unsure));
     res.json({ rescue: m ? summarize(m) : null, present, uncertain, host: lastHost, maxMb: RESCUE_MAX_MB });
@@ -5891,7 +5900,7 @@ registerTriggerRoutes(app, {
   // Chat names for the Scheduled table. Cosmetic: a slow fleet read just shows machine names.
   titles: () =>
     Promise.race([
-      Promise.all(hostPool.active().filter((h) => !hostPool.dormant(h.spec.id) && !h.unreachableSince).map((h) => loadTitles(h.cfg).catch(() => ({})))).then((all) => Object.assign({}, ...all) as Record<string, string>),
+      Promise.all(hostPool.active().filter((h) => !hostPool.dormant(h.spec.id) && !hostPool.resuming(h.spec.id) && !h.unreachableSince).map((h) => loadTitles(h.cfg).catch(() => ({})))).then((all) => Object.assign({}, ...all) as Record<string, string>),
       new Promise<Record<string, string>>((r) => setTimeout(() => r({}), 1500)),
     ]),
   rejects: (box) => scheduleRejects.get(box) ?? [],
@@ -6592,7 +6601,7 @@ const HOST_DISK_POLL_MS = 10 * 60_000;
 const hostDiskTick = async (): Promise<void> => {
   // Every awake host is read; the primary's reading is the one /health.json has always carried.
   for (const h of hostPool.enabled()) {
-    if (hostPool.dormant(h.spec.id) || h.unreachableSince) continue;
+    if (hostPool.dormant(h.spec.id) || hostPool.resuming(h.spec.id) || h.unreachableSince) continue;
     let state: typeof hostDiskState;
     try {
       const reading = await hostDisk(h.cfg);
@@ -6614,7 +6623,7 @@ let lastOrphanSweep: { at: number; removed: string[]; freedMib?: number; error?:
 const orphanSweepTick = async (): Promise<void> => {
   if (hostSleep.asleep()) return;
   try {
-    const all = await Promise.all(hostPool.enabled().filter((h) => !hostPool.dormant(h.spec.id) && !h.unreachableSince).map((h) => sweepOrphanSandboxDirs(h.cfg)));
+    const all = await Promise.all(hostPool.enabled().filter((h) => !hostPool.dormant(h.spec.id) && !hostPool.resuming(h.spec.id) && !h.unreachableSince).map((h) => sweepOrphanSandboxDirs(h.cfg)));
     const r = { removed: all.flatMap((x) => x.removed), ...(all.some((x) => x.freedMib) ? { freedMib: all.reduce((n, x) => n + (x.freedMib ?? 0), 0) } : {}) };
     lastOrphanSweep = { at: Date.now(), ...r };
     if (r.removed.length) console.error(`[host-disk] removed ${r.removed.length} orphaned sandbox dir(s)${r.freedMib ? `, ${r.freedMib} MiB` : ""}: ${r.removed.join(" ")}`);
@@ -6703,7 +6712,7 @@ const imageUpdater = makeImageUpdater({
  */
 const pruneImagesEverywhere = async (reason: string): Promise<Array<{ host: string; removed: string[]; kept: Array<{ reference: string; why: string }>; bytes: number; failed: string[]; error?: string }>> => {
   const keep = [cfg.claudeImage, imageBefore.claudeImage, configuredImage().claudeImage];
-  const targets = [PRIMARY_HOST_ID, ...hostPool.enabled().map((h) => h.spec.id).filter((id) => id !== PRIMARY_HOST_ID && !hostPool.dormant(id) && !hostPool.get(id)?.unreachableSince)];
+  const targets = [PRIMARY_HOST_ID, ...hostPool.enabled().map((h) => h.spec.id).filter((id) => id !== PRIMARY_HOST_ID && !hostPool.dormant(id) && !hostPool.resuming(id) && !hostPool.get(id)?.unreachableSince)];
   return Promise.all(
     targets.map(async (id) => {
       try {
@@ -6839,7 +6848,7 @@ const syncImagesToHosts = async (reason: string): Promise<void> => {
   await Promise.all(
     hostPool.enabled().map(async (h) => {
       const id = h.spec.id;
-      if (id === PRIMARY_HOST_ID || hostPool.dormant(id) || h.unreachableSince) return;
+      if (id === PRIMARY_HOST_ID || hostPool.dormant(id) || hostPool.resuming(id) || h.unreachableSince) return;
       const host = hostPool.cfgFor(id);
       try {
         const streamed = await syncImages(primary, host, id, imagesWanted(primary, host), { hold: (ms, why) => h.sleep.hold(ms, why) }, (m) => console.error(`[hosts] images ${id}: ${m}`));
