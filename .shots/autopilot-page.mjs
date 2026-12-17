@@ -213,9 +213,34 @@ const triggers = [
     name: "Force-merge 3 production PRs at 12:45 PM Dubai time; the user explicitly authori",
     taskTemplate:
       "Force-merge 3 production PRs at 12:45 PM Dubai time; the user explicitly authorized this and said not to ask again. Run each with `gh pr merge <n> -R <repo> --admin` plus the merge method the repo allows (prefer merge commit, keep the branch): atom-insurance/atom-ui-spacerdb#282, atom-insurance/elseco-riskdb-services#164, atom-insurance/elseco-deal-service#2889.",
+    // The brief of the fired row, four steps; the archived digest (history.json?id=456) marks what the run did.
+    handoff: {
+      v: 1,
+      when: "2026-12-14T12:45+04:00",
+      title: "Force-merge 3 production PRs",
+      does: "Admin-merges the three Production PRs the user authorised, keeping each branch",
+      gives: "Three merged PRs on Production",
+      needs: [{ kind: "cli", name: "gh" }],
+      checks: [{ kind: "cli", name: "gh", ok: true, why: "in the image" }],
+      goal: "The user explicitly authorised these three merges at 12:45 PM Dubai time and said not to ask again.",
+      inputs: [
+        { name: "PR 1", value: "atom-insurance/atom-ui-spacerdb#282" },
+        { name: "PR 2", value: "atom-insurance/elseco-riskdb-services#164" },
+        { name: "PR 3", value: "atom-insurance/elseco-deal-service#2889" },
+      ],
+      steps: [
+        "Merge atom-insurance/atom-ui-spacerdb#282 with gh pr merge --admin --merge and confirm MERGED",
+        "Merge atom-insurance/elseco-riskdb-services#164 the same way and confirm MERGED",
+        "Merge atom-insurance/elseco-deal-service#2889 the same way and confirm MERGED",
+        "Report the three merge commit SHAs back to this chat",
+      ],
+      doneWhen: "all three PRs show MERGED on Production",
+      stopIf: ["a PR has conflicts", "gh merge --admin is refused"],
+      report: "this chat",
+    },
     spec: { at: now - 3 * D },
     lastFired: now - 3 * D,
-    lastResult: { at: now - 3 * D, outcome: "started", box: "pool-1791700000000-omp-fm3", finished: { state: "done", headline: "done · 4 steps", archiveId: 456 } },
+    lastResult: { at: now - 3 * D, outcome: "started", box: "pool-1791700000000-omp-fm3", finished: { state: "failed", headline: "failed · 3 of 4 steps", archiveId: 456 } },
     scope: "scheduled",
     status: "done",
     sourceBox: "pool-1791700000000-omp-src3",
@@ -274,6 +299,31 @@ await page.route("**/harnesses.json*", (r) => r.fulfill({ json: { harnesses: [] 
 await page.route("**/pr-followups.json*", (r) => r.fulfill({ json: { prefs: { keepGreen: true, addressReviews: true, commandAnywhere: true }, hook: null, installs: [] } }));
 await page.route("**/trigger-deliveries.json*", (r) => r.fulfill({ json: { deliveries: [] } }));
 await page.route("**/triggers/*/deliveries.json*", (r) => r.fulfill({ json: { deliveries: [] } }));
+await page.route((u) => u.pathname.endsWith("/history.json") && u.searchParams.get("id") === "456", (r) =>
+  r.fulfill({
+    json: {
+      run: {
+        id: 456,
+        digest: {
+          box: "pool-1791700000000-omp-fm3",
+          task: "Force-merge 3 production PRs",
+          state: "failed",
+          startedAt: now - 3 * D,
+          endedAt: now - 3 * D + 4 * 60_000 + 12_000,
+          plan: [
+            { text: "Merge atom-insurance/atom-ui-spacerdb#282 with gh pr merge --admin --merge and confirm MERGED", state: "done" },
+            { text: "Merge atom-insurance/elseco-riskdb-services#164 the same way and confirm MERGED", state: "done" },
+            { text: "Merge atom-insurance/elseco-deal-service#2889 the same way and confirm MERGED", state: "done", failed: true },
+            { text: "Report the three merge commit SHAs back to this chat", state: "active" },
+          ],
+          files: [],
+          failedCommands: [{ name: "Bash", arg: "gh pr merge 2889 --admin" }],
+          questions: [],
+        },
+      },
+    },
+  })
+);
 await page.route("**/titles.json*", (r) => r.fulfill({ json: { titles: {} } }));
 
 await page.goto(`http://localhost:${port}/dashboard/autopilot`, { waitUntil: "load" });
@@ -398,6 +448,16 @@ console.log("runs brief:", JSON.stringify(await page.evaluate(() => {
 await page.setViewportSize({ width: 820, height: 1400 });
 await page.waitForTimeout(600);
 await page.screenshot({ path: out("runs-brief-820"), fullPage: false });
+await page.setViewportSize({ width: W, height: 1600 });
+// A brief that has fired: the archived run's marks over the plan (two drawn checks, a failed one, the step it stopped on).
+await page.goto(`http://localhost:${port}/dashboard/autopilot/automations/t-once-old-long/runs`, { waitUntil: "load" });
+await page.waitForSelector("[data-brief-plan]", { timeout: 20000 });
+await page.waitForTimeout(1200);
+await page.screenshot({ path: out("runs-brief-fired"), fullPage: false });
+console.log("fired brief:", JSON.stringify(await page.evaluate(() => {
+  const el = document.querySelector("[data-brief-plan]");
+  return { rail: [...el.querySelectorAll("ol li > span.absolute")].slice(0, 2).map((s) => { const r = s.getBoundingClientRect(); const l = s.closest("li").getBoundingClientRect(); const c = s.parentElement.getBoundingClientRect(); return [Math.round(r.top - l.top), Math.round(r.height), Math.round(l.height), Math.round(c.height), getComputedStyle(s).backgroundColor]; }), stamps: [...el.querySelectorAll(".stamp")].slice(0, 6).map((e) => e.innerText), marks: [...el.querySelectorAll("ol li")].map((li) => (li.querySelector("svg") ? "check" : "ring") + (li.innerText.includes("failed here") ? "!" : "")) };
+})));
 await page.setViewportSize({ width: W, height: 1600 });
 await page.goto(`http://localhost:${port}/dashboard/autopilot`, { waitUntil: "load" });
 await page.waitForSelector(T, { timeout: 20000 });
