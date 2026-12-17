@@ -1812,11 +1812,39 @@ export interface ThreadScheduleReject {
 /** Mirrors GET /triggers.json rows. Stamps are epoch ms. Never carries the webhook secret. */
 export type AutomationScope = "scheduled" | "automation";
 export type ScheduleStatus = "needs-ok" | "waiting" | "running" | "done" | "failed" | "paused" | "cancelled";
+/** One line of a brief's `needs`, with the controller's verdict once the needs check ran. */
+export interface AutomationBriefNeed {
+  kind: "cli" | "mcp" | "skill" | "secret";
+  name: string;
+  ok?: boolean;
+  why?: string;
+  resolved?: string;
+}
+/** The ```schedule brief a row was made from (src/schedule-brief.ts ScheduleBrief): the handoff every run starts from. */
+export interface AutomationBrief {
+  when: string;
+  title: string;
+  does: string;
+  repo?: string;
+  gives: string;
+  needs: AutomationBriefNeed[];
+  goal: string;
+  inputs: Array<{ name: string; value: string }>;
+  steps: string[];
+  doneWhen: string;
+  stopIf: string[];
+  report: "this chat" | "pr comment" | "issue comment" | "nothing";
+  asked?: boolean;
+  /** The needs with their verdicts, once the controller checked them. */
+  checks?: AutomationBriefNeed[];
+}
 export interface Automation extends AutomationDraft {
   id: string;
   when: string;
   /** What the grid shows: the given facts over what the server read from the title, summary and task. */
   brief: TaskFacts;
+  /** The whole brief when the row came from a ```schedule fence; absent for a one-line marker or an editor row. An edited task drops it. */
+  handoff?: AutomationBrief;
   /** scheduled: made from a chat (usually once) · automation: a standing rule. */
   scope: AutomationScope;
   status: ScheduleStatus;

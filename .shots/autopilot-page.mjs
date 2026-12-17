@@ -53,6 +53,43 @@ const triggers = [
     summary: "Merges #2910, #2911 and #2912 with admin override once their checks are green",
     outcome: "Three merged PRs",
     facts: { target: "PRs #2910–#2912", into: "main" },
+    // The brief the agent wrote (the live one of 2026-12-17, shortened): every run starts from it.
+    handoff: {
+      v: 1,
+      when: "2026-12-17T18:30+04:00",
+      title: "Force-merge 3 production PRs",
+      does: "Merges #2910, #2911 and #2912 with admin override once their checks are green",
+      repo: "atom-insurance/elseco-deal-service",
+      gives: "Three merged Production PRs and the Jira ticket in Done with a deployment comment",
+      asked: true,
+      needs: [
+        { kind: "cli", name: "gh" },
+        { kind: "mcp", name: "atlassian" },
+      ],
+      checks: [
+        { kind: "cli", name: "gh", ok: true, why: "in the image" },
+        { kind: "mcp", name: "atlassian", ok: true, why: "signed in as ak@acme.dev", resolved: "atlassian-rovo-mcp" },
+      ],
+      goal: "The user asked: after 6.30 PM Dubai time force-merge the three Production PRs, then move SPC-2458 to Done and comment tagging Joshua AndersonThomas that it is deployed to Prod.",
+      inputs: [
+        { name: "PRs", value: "#2910, #2911, #2912 on atom-insurance/elseco-deal-service (base Production, 8 checks green at scheduling time)" },
+        { name: "Jira site", value: "atom-insurance.atlassian.net" },
+        { name: "Done transition", value: "id 31 (\"Done\"); current status Ready for Deployment" },
+        { name: "Joshua accountId", value: "712020:6a5d97cf-a25c-490f-a58d-ae7fd7d59b90" },
+        { name: "Comment text", value: "@Joshua AndersonThomas This is deployed to Prod." },
+      ],
+      steps: [
+        "Run gh pr view 2910 -R atom-insurance/elseco-deal-service --json state,mergeable,baseRefName and expect OPEN, MERGEABLE, base Production",
+        "Run gh pr merge 2910 -R atom-insurance/elseco-deal-service --merge --admin and confirm state MERGED",
+        "Repeat the view and merge for #2911 and #2912",
+        "Transition SPC-2458 with transitionJiraIssue, transition id 31, and confirm status Done",
+        "Add a comment on SPC-2458 that mentions accountId 712020:6a5d97cf-a25c-490f-a58d-ae7fd7d59b90 followed by ' This is deployed to Prod.'",
+        "Report the three merge commit SHAs and the ticket status back to this chat",
+      ],
+      doneWhen: "all three PRs show MERGED into Production and SPC-2458 is Done with the comment",
+      stopIf: ["any PR is closed, not MERGEABLE or has conflicts", "gh merge --admin is refused", "transition id 31 is not available on the ticket"],
+      report: "this chat",
+    },
     taskTemplate: "Merge PRs #2910, #2911 and #2912 in atom-insurance/elseco-deal-service with `gh pr merge --admin` once CI is green on each; report what merged and what did not.",
     repos: ["atom-insurance/elseco-deal-service"],
     spec: { at: now + 2 * H + 10 * 60_000 },
@@ -236,6 +273,7 @@ await page.route("**/workflows.json*", (r) => r.fulfill({ json: { workflows: [] 
 await page.route("**/harnesses.json*", (r) => r.fulfill({ json: { harnesses: [] } }));
 await page.route("**/pr-followups.json*", (r) => r.fulfill({ json: { prefs: { keepGreen: true, addressReviews: true, commandAnywhere: true }, hook: null, installs: [] } }));
 await page.route("**/trigger-deliveries.json*", (r) => r.fulfill({ json: { deliveries: [] } }));
+await page.route("**/triggers/*/deliveries.json*", (r) => r.fulfill({ json: { deliveries: [] } }));
 await page.route("**/titles.json*", (r) => r.fulfill({ json: { titles: {} } }));
 
 await page.goto(`http://localhost:${port}/dashboard/autopilot`, { waitUntil: "load" });
@@ -347,6 +385,23 @@ await page.waitForTimeout(300);
 }
 await archiveBtn.click();
 await page.waitForTimeout(400);
+
+// The runs page of a brief-made row: the brief drawn as the plan every run starts with, the holdings beside it.
+await page.goto(`http://localhost:${port}/dashboard/autopilot/automations/t-once-wait/runs`, { waitUntil: "load" });
+await page.waitForSelector("[data-brief-plan]", { timeout: 20000 });
+await page.waitForTimeout(900);
+await page.screenshot({ path: out("runs-brief"), fullPage: false });
+console.log("runs brief:", JSON.stringify(await page.evaluate(() => {
+  const el = document.querySelector("[data-brief-plan]");
+  return { steps: el.querySelectorAll("ol li").length, eyebrows: [...el.querySelectorAll(".label")].map((e) => e.innerText), parts: [...el.querySelectorAll("p.text-faint")].map((e) => e.innerText.slice(0, 40)), w: el.clientWidth, h: el.clientHeight };
+})));
+await page.setViewportSize({ width: 820, height: 1400 });
+await page.waitForTimeout(600);
+await page.screenshot({ path: out("runs-brief-820"), fullPage: false });
+await page.setViewportSize({ width: W, height: 1600 });
+await page.goto(`http://localhost:${port}/dashboard/autopilot`, { waitUntil: "load" });
+await page.waitForSelector(T, { timeout: 20000 });
+await page.waitForTimeout(900);
 
 // Phone.
 await page.setViewportSize({ width: 420, height: 900 });
