@@ -2629,6 +2629,31 @@ Proof: `node .shots/autopilot-page.mjs [--dark]`; the fired row `t-once-old-long
 digest whose plan is done · done · failed · stopped and the script prints the rail geometry and
 the marks it finds.
 
+## Round: why it stopped, and continue from the step (2026-12-17)
+
+A scheduled run that stopped used to read `done` with a bare `failed here` on one step: the
+command that refused it was in the digest by name only, the run's closing words were never
+delivered, and its machine was destroyed on finish with its transcript. Set beside the references
+the gap was not in the drawing but in what the screen knew. The controller now keeps a stopped
+brief run's copy (`src/brief-verdict.ts`, `/triggers/:id/continue.json`) and the two surfaces that
+show a run draw what it knows:
+
+- **The reason under the step.** In the dossier the failed command's output (its last 1200
+  characters) sits under the step it belongs to as a mono block behind an ink hairline, the way a
+  quote is set, never a red box. The row's own mark stays the one coloured thing: `failed here`
+  in the stamp face. The chat card does the same with `step 3 of 4` as a red stamp and the step
+  text in ink.
+- **What the run said.** The run's closing message under the plan, clamped to three lines with
+  a `More` that appears only when the clamp hides something (measured, not guessed by length).
+- **Continue from step N.** One primary pill in the plan tile's header, beside `last run ↗`, and
+  in the chat card's footer, shown only while a copy of the machine is kept. It carries the step
+  number so the owner knows what will happen before pressing. `Run now` stays for starting over.
+  `continued once · last run` notes a resumed run in the same mono line.
+
+Proof: `node .shots/autopilot-page.mjs [--dark]` prints `continue` and `report` for the fired row
+and presses the button (the request and the toast are logged); `node .shots/continue-card.mjs
+[--dark]` does the same for the chat card under a finished thread.
+
 ## README artwork (2026-12-14)
 
 The repository README carries the same grammar as the console, drawn as animated SVG in

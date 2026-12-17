@@ -97,6 +97,9 @@ test("sleep reaper: an automation's box goes as soon as it is not running, whate
     listening: (id) => id.startsWith("chat"),
   });
   assert.deepEqual(w.map((a) => [a.id, a.action]), [["chat-gone", "forget"], ["done", "destroy"]]);
+  // A stopped run whose copy is kept (the owner may continue it) keeps its row; without the copy it closes.
+  const held = reapVerdicts({ rows: [row("gone", { box_status: "absent" }), row("gone2", { box_status: "absent" })], startedBy: () => trigger, nowMs: 10 * H, sleepTtlSec: 3600, parkTtlSec: 3600, hasCopy: (id) => id === "gone" });
+  assert.deepEqual(held.map((a) => [a.id, a.action]), [["gone2", "forget"]]);
 });
 
 test("sleep reaper: destroys are grouped by host so a paused host is woken once", () => {

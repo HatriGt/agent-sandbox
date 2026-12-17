@@ -184,6 +184,31 @@ thing the run gets.
 transcript copy as a card (the thread is held, so there is somewhere to post), and the push
 notification deep-links to the child. A failed `stop if` reads as a report, never as a failure.
 
+## When a run stops
+
+Built 2026-12-17 after a real one: a four-merge brief stopped on the third PR (the branch wanted
+two approvals and `--admin` did not cover the organisation rule), the digest kept the command but
+not its output, the run filed as done, the report never reached the chat, and the box with its
+transcript was destroyed on finish. Now:
+
+- `digest.failedCommands[].out` keeps the tail of a failed command's output (`outputTail`, 1200
+  characters).
+- `src/brief-verdict.ts` judges a brief run at finish: the first failed step, else the first step
+  not done, becomes `stoppedAt {step, of, text, why, briefStep}`; the digest's state becomes
+  `failed` and the headline `stopped at step N of M · <why>`. The run's last `say` is stored as
+  `finished.report` on the trigger's last result.
+- A stopped brief run keeps its rescue copy (`teardown(…, { keepCopy })`), the sleep reaper does
+  not forget a thread whose copy exists, and the copy lives as long as any (`RESCUE_TTL_DAYS`).
+- `POST /triggers/:id/continue.json` brings the box back from its copy, reopens the fire row
+  (`markContinued`, `continued` counts) and resumes the same agent session with
+  `continueMessage`: where it stopped, why, check before redoing, the remaining steps, done when,
+  stop if, report.
+- The runs page and the chat's ScheduledCard show the reason under the step, the report, and
+  `Continue from step N` while the copy is kept.
+
+Not built: a preflight at schedule time that checks approvals and branch rules before the run
+starts.
+
 ## Questions from a scheduled run
 
 The child still asks when it truly cannot continue. Two small rules make those answerable:

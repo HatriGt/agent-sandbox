@@ -618,12 +618,13 @@ export const deps: HandlerDeps = {
     // Callers hold the per-box checkpoint lock (see `resume` above) — never take it here.
     await resumeAgentTask(cfg, session, message, undefined, secrets, creds, model);
   },
-  async teardown(cfg, session, opts: { force?: boolean } = {}) {
+  async teardown(cfg, session, opts: { force?: boolean; keepCopy?: boolean } = {}) {
     cfg = await cfgForBoxReady(cfg, session, `teardown ${session}`);
-    await msbTeardown(cfg, session, stagingPathFor(cfg, session), opts);
+    await msbTeardown(cfg, session, stagingPathFor(cfg, session), { ...(opts.force ? { force: true } : {}) });
     hostPool()?.forgetBox(session);
-    // Destroyed on purpose: the copy kept against an accident goes with it.
-    void dropRescue(cfg, session);
+    // Destroyed on purpose: the copy kept against an accident goes with it — unless the thread is
+    // meant to outlive the box (a stopped automation run the owner may continue).
+    if (!opts.keepCopy) void dropRescue(cfg, session);
   },
 
   async poolStatus(cfg, opts) {

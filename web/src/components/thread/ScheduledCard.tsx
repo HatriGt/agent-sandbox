@@ -2,7 +2,7 @@ import * as React from "react";
 import { ArrowUpRight, CalendarClock, ChevronDown, Loader2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@/lib/motion-pref";
-import type { ThreadScheduleBrief, ThreadScheduleItem, ThreadScheduleReject } from "@/lib/api";
+import type { BriefStop, ThreadScheduleBrief, ThreadScheduleItem, ThreadScheduleReject } from "@/lib/api";
 import { Collapse } from "@/components/ui/collapse";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -109,6 +109,8 @@ function Card({ it, now, still, busy, actions, onDiscuss }: { it: ThreadSchedule
           {it.outcome ? <span className="text-faint"> · gives {it.outcome}</span> : null}
         </p>
         {pending && <p className="text-muted-foreground mt-1 text-meta leading-relaxed">{it.why ?? "The agent asked you to confirm it first"}. It stays paused until you approve.</p>}
+        {it.stoppedAt && <StoppedAt stop={it.stoppedAt} />}
+        {it.report && <RunReport text={it.report} />}
         {it.brief && <BriefDetails brief={it.brief} />}
       </div>
       <div className="flex items-center justify-between gap-3 border-t px-3 py-2">
@@ -133,14 +135,58 @@ function Card({ it, now, still, busy, actions, onDiscuss }: { it: ThreadSchedule
           </>
         ) : (
           <>
-            <p className="text-muted-foreground min-w-0 truncate text-micro leading-snug">{it.relation === "created" && it.enabled && !over ? "On the schedule. You can pause or run it early from Autopilot." : "Kept in Autopilot."}</p>
-            <Button variant="ghost" size="xs" className="shrink-0" onClick={() => actions.openAutopilot()}>
-              Open in Autopilot <ArrowUpRight className="size-3.5" />
-            </Button>
+            <p className="text-muted-foreground min-w-0 truncate text-micro leading-snug">
+              {it.status === "failed" && it.lastBox ? "Its machine is kept, so it can go on from where it stopped." : it.relation === "created" && it.enabled && !over ? "On the schedule. You can pause or run it early from Autopilot." : "Kept in Autopilot."}
+            </p>
+            <div className="flex shrink-0 items-center gap-1">
+              {it.status === "failed" && it.lastBox && (
+                <Button size="xs" disabled={busy} onClick={() => void actions.continueRun(it)}>
+                  {busy && <Loader2 className="animate-spin" />}
+                  {busy ? "Continuing…" : it.stoppedAt ? `Continue from step ${it.stoppedAt.step}` : "Continue"}
+                </Button>
+              )}
+              <Button variant="ghost" size="xs" onClick={() => actions.openAutopilot()}>
+                Open in Autopilot <ArrowUpRight className="size-3.5" />
+              </Button>
+            </div>
           </>
         )}
       </div>
     </motion.div>
+  );
+}
+
+/** Where the last run stopped: the step, and the command's own words for why. Machine state, so the one red line. */
+function StoppedAt({ stop }: { stop: BriefStop }) {
+  return (
+    <div className="mt-2">
+      <p className="text-foreground text-meta leading-relaxed">
+        <span className="stamp text-destructive">step {stop.step} of {stop.of}</span> · {stop.text}
+      </p>
+      {stop.why && <pre className="stamp text-muted-foreground border-line-strong mt-1 max-h-40 overflow-y-auto border-l pl-2.5 whitespace-pre-wrap break-words">{stop.why}</pre>}
+    </div>
+  );
+}
+
+/** The run's closing words, landed in the chat it reports to; long ones fold. */
+function RunReport({ text }: { text: string }) {
+  const [open, setOpen] = React.useState(false);
+  const ref = React.useRef<HTMLParagraphElement>(null);
+  const [clamped, setClamped] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    if (el) setClamped(el.scrollHeight > el.clientHeight + 1);
+  }, [text, open]);
+  return (
+    <div className="mt-2">
+      <p className="label text-muted-foreground">The run said</p>
+      <p ref={ref} className={cn("text-foreground mt-0.5 text-meta leading-relaxed whitespace-pre-wrap", !open && "line-clamp-4")}>{text}</p>
+      {(open || clamped) && (
+        <button type="button" onClick={() => setOpen((v) => !v)} className="text-muted-foreground hover:text-foreground mt-0.5 cursor-pointer text-micro font-medium transition-colors">
+          {open ? "Less" : "More"}
+        </button>
+      )}
+    </div>
   );
 }
 

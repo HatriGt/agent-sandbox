@@ -27,7 +27,9 @@ export function AutomationRunsPage({ id, onBack, onOpenBox }: { id: string; onBa
   const [deliveries, setDeliveries] = React.useState<AutomationDelivery[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [filter, setFilter] = React.useState<Filter>("all");
-  const [busy, setBusy] = React.useState<"run" | "test" | null>(null);
+  const [busy, setBusy] = React.useState<"run" | "test" | "continue" | null>(null);
+  // Bumped while a run is in flight so the digest below is re-read (the marks move as it goes).
+  const [tick, setTick] = React.useState(0);
 
   const load = React.useCallback(() => {
     setError(null);
@@ -48,6 +50,7 @@ export function AutomationRunsPage({ id, onBack, onOpenBox }: { id: string; onBa
     const t = window.setInterval(() => {
       void load();
       void refreshTriggers();
+      if (live) setTick((n) => n + 1);
     }, live ? 10_000 : 60_000);
     return () => window.clearInterval(t);
   }, [a?.active, load, refreshTriggers]);
@@ -95,9 +98,52 @@ export function AutomationRunsPage({ id, onBack, onOpenBox }: { id: string; onBa
     const ctrl = new AbortController();
     const archiveId = last.finished?.archiveId;
     const digest = archiveId ? api.historyRun(archiveId, ctrl.signal).then((r) => r.run.digest) : api.digest(box, ctrl.signal);
-    digest.then((d) => d && setRun({ box, state: d.state, plan: d.plan, startedAt: d.startedAt, endedAt: d.endedAt, at: last.at })).catch(() => setRun(null));
+    digest
+      .then(
+        (d) =>
+          d &&
+          setRun({
+            box,
+            state: d.state,
+            plan: d.plan,
+            startedAt: d.startedAt,
+            endedAt: d.endedAt,
+            at: last.at,
+            failedCommands: d.failedCommands,
+            ...(d.stoppedAt ?? last.finished?.stoppedAt ? { stoppedAt: d.stoppedAt ?? last.finished?.stoppedAt } : {}),
+            ...(last.finished?.report ? { report: last.finished.report } : {}),
+            ...(last.continued ? { continued: last.continued } : {}),
+          })
+      )
+      .catch(() => setRun(null));
     return () => ctrl.abort();
-  }, [hasBrief, last?.box, last?.finished?.archiveId, last?.at]);
+  }, [hasBrief, last?.box, last?.finished?.archiveId, last?.finished?.stoppedAt, last?.finished?.report, last?.continued, last?.at, tick]);
+
+  // A stopped run can be continued while a copy of its machine is kept (src/rescue.ts).
+  const stopped = last?.finished?.state === "failed" ? last.box : undefined;
+  const [copy, setCopy] = React.useState<boolean>(false);
+  React.useEffect(() => {
+    if (!stopped) return setCopy(false);
+    const ctrl = new AbortController();
+    api
+      .rescue(stopped, ctrl.signal)
+      .then((r) => setCopy(!!r.rescue || r.present))
+      .catch(() => setCopy(false));
+    return () => ctrl.abort();
+  }, [stopped]);
+  const continueRun = async () => {
+    setBusy("continue");
+    try {
+      const r = await api.continueTrigger(id);
+      toast.success("Continuing where it stopped", { description: r.box });
+    } catch (e) {
+      toast.error("Could not continue", { description: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusy(null);
+      void load();
+      void triggers.refresh();
+    }
+  };
 
   const Glyph = a ? GLYPH[a.kind] : HistoryIcon;
   const canTest = a?.kind === "webhook" && !!a.spec.preset;
@@ -180,6 +226,8 @@ export function AutomationRunsPage({ id, onBack, onOpenBox }: { id: string; onBa
             nextFire={a.nextFire}
             run={run}
             onOpenRun={run ? () => onOpenBox(run.box) : undefined}
+            onContinue={copy && a.kind !== "chain" ? () => void continueRun() : undefined}
+            continuing={busy === "continue"}
             sourceTitle={a.sourceTitle}
             onOpenSource={a.sourceBox ? () => onOpenBox(a.sourceBox!) : undefined}
             className="mb-6"

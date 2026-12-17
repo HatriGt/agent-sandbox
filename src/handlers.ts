@@ -84,7 +84,8 @@ export interface HandlerDeps {
   resumeDetached?(cfg: Config, session: string, message: string, secrets?: Record<string, string>, model?: string): Promise<void>;
   /** Stop + remove the box. */
   /** `force` destroys a KEPT box too (a deliberate Destroy that names the keep); without it a kept box is refused. */
-  teardown(cfg: Config, session: string, opts?: { force?: boolean }): Promise<void>;
+  /** `keepCopy`: leave the rescue copy (src/rescue.ts) in place — the thread outlives this box on purpose. */
+  teardown(cfg: Config, session: string, opts?: { force?: boolean; keepCopy?: boolean }): Promise<void>;
   /** Warm pool status line. */
   /** `names: false` (users) reports counts only; the operator and admins see box names (the warm pool is nobody's). */
   poolStatus(cfg: Config, opts?: { names?: boolean }): Promise<string>;

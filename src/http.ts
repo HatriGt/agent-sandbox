@@ -101,6 +101,7 @@ import { isBoxName } from "./sync.js";
 import { run as runCmd, shellQuote, sshLaneFront } from "./exec.js";
 import { touchClaimed, markParked } from "./claims.js";
 import { reapVerdicts, groupByHost, asleepSecOf } from "./sleep-reaper.js";
+import { judgeBriefRun } from "./brief-verdict.js";
 import { askParkEnabled, askParkGraceMs, askParkTtlSec, parkWaitingBox, shouldPark } from "./snapshot.js";
 import { safeWorkspacePath } from "./artifact.js";
 import { gitStatus, gitCommitAll, gitPush } from "./git-ops.js";
@@ -785,21 +786,31 @@ const captureBeforeMessage = async (box: string): Promise<void> => {
  * (src/rescue.ts), so the thread survives the box. Fire-and-forget, off every user-facing path;
  * a copy of the same turn already here costs one file read and no SSH.
  */
-const noteCaptured = (box: string, stdout: string): void => {
+const pullCopy = async (box: string, stdout: string): Promise<void> => {
   const c = capturedTurn(stdout);
   if (!c) return;
-  void (async () => {
-    const snap = await watchHub.read(box).catch(() => null);
-    const titles = await loadTitles(hcfg(box)).catch(() => ({}) as Record<string, string>);
-    await pullRescue(hcfg(box), box, c.turn, {
-      owner: ownerOf(db, box) ?? null,
-      hostId: hostPool.hostOfBox(box),
-      agent: snap?.agent,
-      task: snap?.task,
-      title: titles[box],
-      kept: isKeptBox(box),
-    });
-  })().catch(() => {});
+  const snap = await watchHub.read(box).catch(() => null);
+  const titles = await loadTitles(hcfg(box)).catch(() => ({}) as Record<string, string>);
+  await pullRescue(hcfg(box), box, c.turn, {
+    owner: ownerOf(db, box) ?? null,
+    hostId: hostPool.hostOfBox(box),
+    agent: snap?.agent,
+    task: snap?.task,
+    title: titles[box],
+    kept: isKeptBox(box),
+  });
+};
+const noteCaptured = (box: string, stdout: string): void => {
+  void pullCopy(box, stdout).catch(() => {});
+};
+/**
+ * A copy of the box, now and awaited: the last thing before a stopped automation run's box is
+ * destroyed, so the owner can continue the run from it (the turn-end capture races the finish
+ * path otherwise). Idempotent: a copy of this turn already here costs one file read.
+ */
+const copyBeforeDestroy = async (box: string): Promise<void> => {
+  const r = await execInBox(hcfg(box), box, captureCmd());
+  await pullCopy(box, r.stdout);
 };
 /** Kept, by the last sweep's markers or the thread row (the row is on the controller, so it answers while the host is out of reach). */
 const isKeptBox = (box: string): boolean => lastKept.has(box) || getThread(db, box)?.kept === 1;
@@ -1270,6 +1281,17 @@ const archiveFinishedRunInner = async (box: string, opts: { withFiles: boolean; 
     retries: retriesOf(box),
     ...runProvenance(box, snap.agent, snap.mcpNotes),
   });
+  // A run from a schedule brief is judged by its board, not its exit code (src/brief-verdict.ts):
+  // a step left failed or open makes the run failed and names the step, so the Autopilot row, the
+  // chat's card and the notification all say "stopped at step 4" rather than "done".
+  const sb = digest.provenance?.startedBy;
+  const briefOf = sb?.kind === "trigger" ? getTriggerById(db, sb.triggerId)?.handoff : undefined;
+  if (briefOf) {
+    const v = judgeBriefRun(digest, briefOf);
+    digest.state = v.state;
+    digest.headline = v.headline;
+    if (v.stoppedAt) digest.stoppedAt = v.stoppedAt;
+  }
   const runOwner = ownerOf(db, box) ?? OPERATOR_OWNER;
   // Code mode: what the box learned about the owner's MCP servers (result shapes, tool counts)
   // goes into the owner's knowledge blob, so the next box starts from it and the auto decision has
@@ -1343,11 +1365,15 @@ const archiveFinishedRunInner = async (box: string, opts: { withFiles: boolean; 
   if (fin.destroy && opts.withFiles && !followups.listening(box) && !grp.hold) {
     const kept = await listKept(hcfg(box)).catch(() => null);
     if (kept && !kept.has(box)) {
+      // A run that stopped short keeps its copy: the owner can continue it from the step it failed
+      // at (POST /triggers/:id/continue.json) for as long as the copy is kept (src/rescue.ts TTL).
+      const keepCopy = digest.state === "failed";
+      if (keepCopy) await copyBeforeDestroy(box).catch((e) => console.error(`[rescue] ${box}: no copy before the destroy: ${String((e as Error).message ?? e).slice(0, 200)}`));
       await deps
-        .teardown(hcfg(box), box)
+        .teardown(hcfg(box), box, keepCopy ? { keepCopy: true } : {})
         .then(() => {
           void forgetTitle(hcfg(box), box).catch(() => {});
-          console.error(`[triggers] ${box}: destroyed on finish (automation box policy)`);
+          console.error(`[triggers] ${box}: destroyed on finish (automation box policy${keepCopy ? ", copy kept to continue from" : ""})`);
         })
         .catch((e) => console.error(`[triggers] ${box}: destroy on finish failed: ${(e as Error).message.slice(0, 200)}`));
     }
@@ -5463,6 +5489,9 @@ const sleepReapTick = async (): Promise<void> => {
         console.error(`[siblings] ${g.box}: could not destroy after the window closed: ${String((e as Error).message ?? e).slice(0, 200)}`);
       }
     }
+    // A stopped automation run whose copy is kept stays a thread (Away, with its copy) so the owner
+    // can continue it; its row closes once the copy is swept.
+    const copies = await rescueBoxes(cfg).catch(() => new Set<string>());
     const actions = reapVerdicts({
       rows: listThreads(db),
       startedBy: (id) => startedByOf(db, id),
@@ -5470,6 +5499,7 @@ const sleepReapTick = async (): Promise<void> => {
       sleepTtlSec,
       parkTtlSec: askParkEnabled() ? askParkTtlSec() : sleepTtlSec,
       listening: (id) => followups.listening(id) || dispatcher.holding(id),
+      hasCopy: (id) => copies.has(id),
     });
     for (const a of actions) {
       if (a.action === "clock") upsertThread(db, { id: a.id, boxStatus: "stopped" }, now);
@@ -5886,11 +5916,31 @@ registerFollowupRoutes(app, {
   audit: auditTrigger,
   gh: ghAsOwner,
 });
+/**
+ * Continue a stopped automation run on its own machine: brought back from its kept copy when the
+ * box is gone, the thread row revived, the fire row reopened so the next finish stamps the
+ * automation again, and the message (src/brief-verdict.ts continueMessage) resumes the same agent
+ * session with its board and workspace as it left them.
+ */
+const continueTriggerRun = async (t: TriggerRow, box: string, message: string): Promise<void> => {
+  attend(box, `continue ${box}`);
+  await hostPool.readyForBox(box, `continue ${box}`);
+  if ((await startBoxIfStopped(hcfg(box), box)) === "absent") {
+    if (!(await readRescue(cfg, box))) throw new Error("no copy of that run is kept any more, so it cannot be continued; run it again instead");
+    await bringBack(box);
+  }
+  upsertThread(db, { id: box, boxStatus: "running" }, Date.now(), { revive: true });
+  dispatcher.reopen(t.id, box);
+  console.error(`[triggers] ${t.id}: ${box} continued by the owner`);
+  await resumeQuietly(box, message);
+};
+
 registerTriggerRoutes(app, {
   followups,
   db,
   box: secretBox,
   dispatcher,
+  continueRun: continueTriggerRun,
   dashAuthed,
   principalOf,
   failWith,
