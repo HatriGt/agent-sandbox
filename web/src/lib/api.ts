@@ -792,7 +792,10 @@ export interface RunDigest {
   endedAt?: number;
   plan: DigestPlanStep[];
   files: { path: string; status: string; additions: number; deletions: number }[];
-  failedCommands: { name: string; arg?: string }[];
+  /** `out`: the tail of what the command printed — why it failed, when the log had it. */
+  failedCommands: { name: string; arg?: string; out?: string }[];
+  /** A brief run: the step it stopped on and why (src/brief-verdict.ts). */
+  stoppedAt?: BriefStop;
   /** Calls the in-box guard denied — trust made visible, split from ordinary failures.
    *  Optional: archived digests written before the field exist without it. */
   blocked?: { name: string; arg?: string }[];
@@ -1601,6 +1604,8 @@ export const api = {
   threadSchedule: (box: string, signal?: AbortSignal) =>
     fetch(url(`/triggers/for-box.json?box=${encodeURIComponent(box)}`), { headers: authHeaders, signal }).then(parse<{ items: ThreadScheduleItem[]; rejected?: ThreadScheduleReject[] }>),
   runTrigger: (id: string) => post<{ result: AutomationResult }>(`/triggers/${encodeURIComponent(id)}/run.json`, {}),
+  /** Continue the last run where it stopped: its machine comes back from the kept copy and the same session carries on. */
+  continueTrigger: (id: string) => post<{ ok: true; box: string; result: AutomationResult | null }>(`/triggers/${encodeURIComponent(id)}/continue.json`, {}),
   testTrigger: (id: string) => post<{ ok: boolean; test: true; result?: AutomationResult; skipped?: string; ignored?: string }>(`/triggers/${encodeURIComponent(id)}/test.json`, {}),
   triggerDeliveries: (id: string) => fetch(url(`/triggers/${encodeURIComponent(id)}/deliveries.json`), { headers: authHeaders }).then(parse<{ deliveries: AutomationDelivery[] }>),
   /** Live preview of a task template: against the automation's last real payload, else a sample of the draft's event. */
@@ -1750,12 +1755,26 @@ export interface AutomationDraft {
   /** Write-only: the vendor's signing secret (Sentry client secret, PagerDuty webhook secret, Datadog header token). */
   signingSecret?: string;
 }
+/** Where a brief run stopped and why (src/brief-verdict.ts BriefStop). */
+export interface BriefStop {
+  /** 1-based, on the run's own board. */
+  step: number;
+  of: number;
+  text: string;
+  /** The failed command's output (its tail), or why the step counts as not done. */
+  why?: string;
+  /** The same step's 1-based index in the brief, when the text matches. */
+  briefStep?: number;
+}
 export interface AutomationResult {
   at: number;
   outcome: "started" | "skipped" | "failed";
   box?: string;
   reason?: string;
-  finished?: { state: string; headline: string; archiveId?: number };
+  /** `stoppedAt`: a brief run's stop; `report`: the run's closing words. */
+  finished?: { state: string; headline: string; archiveId?: number; stoppedAt?: BriefStop; report?: string };
+  /** How many times the owner continued this run on its kept copy. */
+  continued?: number;
 }
 /** Something scheduled as part of one thread (src/thread-schedule.ts). */
 export interface ThreadScheduleItem {
@@ -1783,6 +1802,12 @@ export interface ThreadScheduleItem {
   why?: string;
   /** The handoff the run starts from when the agent wrote a ```schedule brief (src/thread-schedule.ts ScheduleItemBrief). */
   brief?: ThreadScheduleBrief;
+  /** Where the last run stopped and why, when it did not finish its brief. */
+  stoppedAt?: BriefStop;
+  /** The last run's closing words: a brief that reports to this chat lands here. */
+  report?: string;
+  /** How many times the last run was continued on its kept copy. */
+  continued?: number;
 }
 export interface ThreadScheduleNeed {
   kind: "cli" | "mcp" | "skill" | "secret";

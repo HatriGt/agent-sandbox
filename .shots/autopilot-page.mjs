@@ -240,7 +240,18 @@ const triggers = [
     },
     spec: { at: now - 3 * D },
     lastFired: now - 3 * D,
-    lastResult: { at: now - 3 * D, outcome: "started", box: "pool-1791700000000-omp-fm3", finished: { state: "failed", headline: "failed · 3 of 4 steps", archiveId: 456 } },
+    lastResult: {
+      at: now - 3 * D,
+      outcome: "started",
+      box: "pool-1791700000000-omp-fm3",
+      finished: {
+        state: "failed",
+        headline: "stopped at step 3 of 4 · X Pull request #2889 is not mergeable: the base branch requires 2 approving reviews (1 given) and approval of the most recent push.",
+        archiveId: 456,
+        stoppedAt: { step: 3, of: 4, text: "Merge atom-insurance/elseco-deal-service#2889 the same way and confirm MERGED", why: "X Pull request #2889 is not mergeable: the base branch requires 2 approving reviews (1 given) and approval of the most recent push.\nhttps://docs.github.com/articles/about-protected-branches", briefStep: 3 },
+        report: "Merged atom-ui-spacerdb#282 (a1f3c9e) and elseco-riskdb-services#164 (9132f61) into Production. elseco-deal-service#2889 was refused: the Production branch needs two approving reviews after the last push and has one, and the admin override does not cover the organisation rule. Stopping here as the brief says; the ticket and the report step did not run.",
+      },
+    },
     scope: "scheduled",
     status: "done",
     sourceBox: "pool-1791700000000-omp-src3",
@@ -317,7 +328,8 @@ await page.route((u) => u.pathname.endsWith("/history.json") && u.searchParams.g
             { text: "Report the three merge commit SHAs back to this chat", state: "active" },
           ],
           files: [],
-          failedCommands: [{ name: "Bash", arg: "gh pr merge 2889 --admin" }],
+          failedCommands: [{ name: "Bash", arg: "gh pr merge 2889 --admin", out: "X Pull request #2889 is not mergeable: the base branch requires 2 approving reviews (1 given) and approval of the most recent push.\nhttps://docs.github.com/articles/about-protected-branches" }],
+          stoppedAt: { step: 3, of: 4, text: "Merge atom-insurance/elseco-deal-service#2889 the same way and confirm MERGED", why: "X Pull request #2889 is not mergeable: the base branch requires 2 approving reviews (1 given) and approval of the most recent push.\nhttps://docs.github.com/articles/about-protected-branches", briefStep: 3 },
           questions: [],
         },
       },
@@ -325,6 +337,8 @@ await page.route((u) => u.pathname.endsWith("/history.json") && u.searchParams.g
   })
 );
 await page.route("**/titles.json*", (r) => r.fulfill({ json: { titles: {} } }));
+await page.route("**/rescue.json*", (r) => r.fulfill({ json: { rescue: { box: "pool-1791700000000-omp-fm3", turn: 1, at: now - 3 * D + 5 * 60_000, bytes: 4_650_000, agent: "claude" }, present: false, uncertain: false, host: "instabox-a", maxMb: 512 } }));
+await page.route("**/triggers/*/continue.json*", (r) => r.fulfill({ json: { ok: true, box: "pool-1791700000000-omp-fm3", result: null } }));
 
 await page.goto(`http://localhost:${port}/dashboard/autopilot`, { waitUntil: "load" });
 const T = "[aria-label='Automations']";
@@ -456,8 +470,15 @@ await page.waitForTimeout(1200);
 await page.screenshot({ path: out("runs-brief-fired"), fullPage: false });
 console.log("fired brief:", JSON.stringify(await page.evaluate(() => {
   const el = document.querySelector("[data-brief-plan]");
-  return { rail: [...el.querySelectorAll("ol li > span.absolute")].slice(0, 2).map((s) => { const r = s.getBoundingClientRect(); const l = s.closest("li").getBoundingClientRect(); const c = s.parentElement.getBoundingClientRect(); return [Math.round(r.top - l.top), Math.round(r.height), Math.round(l.height), Math.round(c.height), getComputedStyle(s).backgroundColor]; }), stamps: [...el.querySelectorAll(".stamp")].slice(0, 6).map((e) => e.innerText), marks: [...el.querySelectorAll("ol li")].map((li) => (li.querySelector("svg") ? "check" : "ring") + (li.innerText.includes("failed here") ? "!" : "")) };
+  return { rail: [...el.querySelectorAll("ol li > span.absolute")].slice(0, 2).map((s) => { const r = s.getBoundingClientRect(); const l = s.closest("li").getBoundingClientRect(); const c = s.parentElement.getBoundingClientRect(); return [Math.round(r.top - l.top), Math.round(r.height), Math.round(l.height), Math.round(c.height), getComputedStyle(s).backgroundColor]; }), stamps: [...el.querySelectorAll(".stamp")].slice(0, 6).map((e) => e.innerText.slice(0, 40)), marks: [...el.querySelectorAll("ol li")].map((li) => (li.querySelector("svg") ? "check" : "ring") + (li.innerText.includes("failed here") ? "!" : "") + (li.querySelector("[data-reason]") ? " +reason" : "")), continue: el.querySelector("[data-continue]")?.innerText ?? null, report: el.querySelector("[data-report]")?.innerText.replace(/\s+/g, " ").slice(0, 80) ?? null };
 })));
+// Continue: the call goes out, the button shows its spinner, the toast lands.
+{
+  const btn = page.locator("[data-brief-plan] [data-continue]");
+  const [req] = await Promise.all([page.waitForRequest((r) => r.url().includes("/continue.json")), btn.click()]);
+  await page.waitForTimeout(700);
+  console.log("continue:", req.method(), new URL(req.url()).pathname, "toast:", JSON.stringify((await page.locator("[data-sonner-toast]").first().innerText().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 80)));
+}
 await page.setViewportSize({ width: W, height: 1600 });
 await page.goto(`http://localhost:${port}/dashboard/autopilot`, { waitUntil: "load" });
 await page.waitForSelector(T, { timeout: 20000 });

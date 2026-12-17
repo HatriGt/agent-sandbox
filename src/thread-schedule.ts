@@ -1,5 +1,6 @@
 import type { StartedBy } from "./started-by.js";
 import type { BriefInput, BriefReport, Need, NeedCheck, ScheduleBrief } from "./schedule-brief.js";
+import type { BriefStop } from "./brief-verdict.js";
 import { automateNeedsApproval, type TriggerKind, type TriggerSpec } from "./triggers.js";
 
 /**
@@ -33,7 +34,7 @@ export interface ScheduleTrigger {
   proposed: boolean;
   nextFire: number | null;
   lastFired?: number | null;
-  lastResult?: { at: number; outcome: string; box?: string; reason?: string; finished?: { state: string } } | null;
+  lastResult?: { at: number; outcome: string; box?: string; reason?: string; finished?: { state: string; headline?: string; stoppedAt?: BriefStop; report?: string }; continued?: number } | null;
   repos?: string[];
   sourceBox?: string;
   scope?: "automation" | "scheduled";
@@ -79,6 +80,12 @@ export interface ScheduleItem {
   why?: string;
   /** The handoff the run will start from, when the agent wrote a brief; absent for a one-line marker. */
   brief?: ScheduleItemBrief;
+  /** Where the last run stopped and why (src/brief-verdict.ts), when it did not finish its brief. */
+  stoppedAt?: BriefStop;
+  /** The last run's closing words: a brief that reports to this chat lands here. */
+  report?: string;
+  /** How many times the owner continued the last run on its kept copy. */
+  continued?: number;
 }
 
 const briefView = (b: ScheduleBrief): ScheduleItemBrief => ({
@@ -135,6 +142,9 @@ export function threadSchedule(box: string, startedBy: StartedBy | undefined, tr
       nextFire: t.enabled ? t.nextFire : null,
       lastFired: t.lastFired ?? null,
       ...(t.lastResult ? { lastOutcome: t.lastResult.outcome, ...(t.lastResult.box ? { lastBox: t.lastResult.box } : {}) } : {}),
+      ...(t.lastResult?.finished?.stoppedAt ? { stoppedAt: t.lastResult.finished.stoppedAt } : {}),
+      ...(t.lastResult?.finished?.report ? { report: t.lastResult.finished.report } : {}),
+      ...(t.lastResult?.continued ? { continued: t.lastResult.continued } : {}),
       ...(t.repos?.length ? { repos: t.repos } : {}),
       enabled: t.enabled,
       task: t.taskTemplate.slice(0, 2000),

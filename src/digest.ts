@@ -111,7 +111,10 @@ export interface RunDigest {
   endedAt?: number;
   plan: DigestPlanStep[];
   files: DigestFile[];
-  failedCommands: Array<{ name: string; arg?: string }>;
+  /** `out`: the tail of what the command printed (its error, usually) — the reason a step failed, kept whole enough to read. */
+  failedCommands: Array<{ name: string; arg?: string; out?: string }>;
+  /** For a run from a schedule brief: the step the run stopped on and why (src/brief-verdict.ts), set at archive time. */
+  stoppedAt?: import("./brief-verdict.js").BriefStop;
   /** Calls the in-box guard denied (src/guard.ts). Split from failures: a blocked exfiltration
    *  attempt is a safety event the owner should SEE, not a command that merely errored. */
   blocked: Array<{ name: string; arg?: string }>;
@@ -185,6 +188,14 @@ export function verifiedLabel(pass: boolean, retries = 0): string {
   return retries ? `UNVERIFIED after ${tries} tries` : "UNVERIFIED";
 }
 
+/** The last lines of a failed command's output: what the owner reads to learn why. */
+export const FAILED_OUTPUT_TAIL = 1200;
+export function outputTail(result: string | undefined): string | undefined {
+  const s = (result ?? "").replace(/\r/g, "").trim();
+  if (!s) return undefined;
+  return s.length <= FAILED_OUTPUT_TAIL ? s : `…${s.slice(-FAILED_OUTPUT_TAIL)}`;
+}
+
 /**
  * Derive the digest. Attribution rule (same one the task board uses, web/src/lib/planTasks.ts):
  * work between two consecutive plan snapshots belongs to the step that was ACTIVE in the first —
@@ -199,7 +210,7 @@ export function buildDigest(input: DigestInput): RunDigest {
   let lastPlan: PlanItem[] = [];
   let startedAt: number | undefined;
   let endedAt: number | undefined;
-  const failedCommands: Array<{ name: string; arg?: string }> = [];
+  const failedCommands: Array<{ name: string; arg?: string; out?: string }> = [];
   const blocked: Array<{ name: string; arg?: string }> = [];
   const questions: Array<{ question: string; answer?: string }> = [];
   let pendingAsk: string | undefined;
@@ -227,7 +238,7 @@ export function buildDigest(input: DigestInput): RunDigest {
       // exfiltration attempt" is a different fact from "npm test failed".
       const entry = { name: ev.name, ...(ev.arg ? { arg: ev.arg } : {}) };
       if (/^\s*Refusing /.test(ev.result ?? "")) blocked.push(entry);
-      else failedCommands.push(entry);
+      else failedCommands.push({ ...entry, ...(outputTail(ev.result) ? { out: outputTail(ev.result) } : {}) });
       if (activeStep >= 0) failedByStep.set(activeStep, true);
     } else if (ev.kind === "usage") {
       usage = { inputTokens: ev.inputTokens, outputTokens: ev.outputTokens, contextTokens: ev.contextTokens };

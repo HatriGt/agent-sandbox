@@ -18,7 +18,7 @@ import {
   type GithubMatch,
 } from "./triggers.js";
 import {
-  advanceNextFire, chainsAfter, countDeferred, deliveryFiredAt, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, logDelivery, markDeliveryFinished, markDeliveryReceipt, markFinished, markFired, markSkipped, patchDeliveryFactsFor, setBriefChecks, takeDeferred,
+  advanceNextFire, chainsAfter, countDeferred, deliveryFiredAt, dropDeferred, dueSchedules, enqueueDeferred, getTriggerById, listDeferred, logDelivery, markDeliveryFinished, markDeliveryReceipt, markContinued, markFinished, markFired, markSkipped, patchDeliveryFactsFor, setBriefChecks, takeDeferred,
   type TriggerResult, type TriggerRow,
 } from "./trigger-store.js";
 import { briefPlanLines, describeCheck, failedChecks, renderBriefTask, type Need, type NeedCheck } from "./schedule-brief.js";
@@ -429,7 +429,16 @@ export function makeDispatcher(d: DispatcherDeps) {
     closeBox(box);
     const t = getTriggerById(d.db, id);
     if (!t) return { destroy: false, hold: false };
-    markFinished(d.db, id, box, { state: digest.state, headline: digest.headline, ...(archiveId ? { archiveId } : {}) });
+    // A brief run's closing words are its report: they land on the row, so the chat it reports to
+    // and the Autopilot page can show what the run said even though its box is gone.
+    const closing = t.handoff ? [...(opts.events ?? [])].reverse().find((e): e is Extract<TraceEvent, { kind: "say" }> => e.kind === "say")?.text.trim() : undefined;
+    markFinished(d.db, id, box, {
+      state: digest.state,
+      headline: digest.headline,
+      ...(archiveId ? { archiveId } : {}),
+      ...(digest.stoppedAt ? { stoppedAt: digest.stoppedAt } : {}),
+      ...(closing ? { report: closing } : {}),
+    });
     // The ledger row the Automations page reads: quiet (nothing needed the operator) or a report, plus
     // the result facts. A sibling group stamps each member's own row and posts each receipt instead.
     const hold = group ? (await onTurnFinished(box, digest, archiveId, opts)).hold : false;
@@ -676,7 +685,16 @@ export function makeDispatcher(d: DispatcherDeps) {
   /** Register a hook that runs after every fire (immediate or deferred) with its context and result. */
   const onFire = (f: AfterFire) => void afterFire.push(f);
 
-  return { fire, admits, onFire, tick, onRunFinished, onTurnFinished, holding, expiredGroups, forget, start, activeCount, reconcile, quietTriggerOf };
+  /**
+   * The owner continues a stopped run on its own box (http.ts continueTriggerRun): a fresh fire row
+   * holds the slot until the next finish closes it, and the result reads as started again.
+   */
+  function reopen(id: string, box: string): void {
+    d.db.prepare(`INSERT INTO trigger_fires (trigger_id, at, box) VALUES (?, ?, ?)`).run(id, now(), box);
+    markContinued(d.db, id, box, now());
+  }
+
+  return { fire, admits, onFire, tick, onRunFinished, onTurnFinished, holding, expiredGroups, forget, start, activeCount, reconcile, quietTriggerOf, reopen };
 }
 
 export type Dispatcher = ReturnType<typeof makeDispatcher>;

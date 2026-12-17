@@ -22,8 +22,10 @@ export interface TriggerResult {
   outcome: "started" | "skipped" | "failed" | "deferred";
   box?: string;
   reason?: string;
-  /** Filled in when the started run finishes (the receipt chip on the row). */
-  finished?: { state: string; headline: string; archiveId?: number };
+  /** Filled in when the started run finishes (the receipt chip on the row). `stoppedAt`: a brief run's stop (src/brief-verdict.ts); `report`: the run's closing words, for the chat it reports to. */
+  finished?: { state: string; headline: string; archiveId?: number; stoppedAt?: import("./brief-verdict.js").BriefStop; report?: string };
+  /** How many times the owner continued this run on its kept copy after it stopped. */
+  continued?: number;
 }
 
 export interface TriggerRow extends TriggerInput {
@@ -339,6 +341,26 @@ export function dropDeferred(db: Db, triggerId: string, detail: string): number 
   for (const r of rows) if (r.log_id) upd.run(detail.slice(0, 300), r.log_id);
   db.prepare(`DELETE FROM trigger_deferred WHERE trigger_id = ?`).run(triggerId);
   return rows.length;
+}
+
+/**
+ * The owner continues the stopped run on the same box (brought back from its kept copy): the result
+ * reads as started again, without its finish, so the row shows it running and the next finish
+ * stamps it afresh. Counts the continuations.
+ */
+export function markContinued(db: Db, id: string, box: string, now = Date.now()): void {
+  const r = db.prepare(`SELECT last_result_json FROM triggers WHERE id = ?`).get(id) as { last_result_json: string | null } | undefined;
+  if (!r?.last_result_json) return;
+  try {
+    const last = JSON.parse(r.last_result_json) as TriggerResult;
+    if (last.box !== box) return;
+    const { finished: _f, ...rest } = last;
+    void _f;
+    db.prepare(`UPDATE triggers SET last_result_json = ? WHERE id = ?`).run(JSON.stringify({ ...rest, at: now, outcome: "started", continued: (last.continued ?? 0) + 1 }), id);
+    touchSource(db, id);
+  } catch {
+    /* corrupt result: leave it */
+  }
 }
 
 export function markFinished(db: Db, id: string, box: string, finished: NonNullable<TriggerResult["finished"]>): void {

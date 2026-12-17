@@ -167,6 +167,7 @@ export function useActions(reload: () => void) {
     dismiss: (it: Item) => run(it.id, () => api.deleteTrigger(it.id), "Dismissed"),
     remove: (it: Item) => run(it.id, () => api.deleteTrigger(it.id), `Deleted: ${it.name}`),
     runNow: (it: Item) => run(it.id, () => api.runTrigger(it.id), `Started: ${it.name}`),
+    continueRun: (it: Item) => run(it.id, () => api.continueTrigger(it.id), `Continuing: ${it.name}`),
     setOn: (it: Item, on: boolean) => run(it.id, () => api.setTriggerEnabled(it.id, on), `${on ? "Resumed" : "Paused"}: ${it.name}`),
     openAutopilot: () => go({ view: "automations" }),
     openBox: (name: string) => go({ view: "box", name }),

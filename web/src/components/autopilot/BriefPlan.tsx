@@ -1,7 +1,8 @@
 import * as React from "react";
 import { ArrowUpRight, ChevronDown, MessageSquare } from "lucide-react";
 import { motion } from "motion/react";
-import type { AutomationBrief, AutomationBriefNeed, DigestPlanStep } from "@/lib/api";
+import type { AutomationBrief, AutomationBriefNeed, BriefStop, DigestPlanStep } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import { useReducedMotion } from "@/lib/motion-pref";
 import { useNow } from "@/hooks/useNow";
 import { shortDuration } from "@/lib/planTasks";
@@ -32,6 +33,14 @@ export interface BriefRun {
   endedAt?: number;
   /** When the automation fired this run (the delivery's clock). */
   at?: number;
+  /** The commands that failed, with the tail of their output when the log had it. */
+  failedCommands?: Array<{ name: string; arg?: string; out?: string }>;
+  /** Where the run stopped and why (src/brief-verdict.ts), when it did not finish the brief. */
+  stoppedAt?: BriefStop;
+  /** The run's closing words. */
+  report?: string;
+  /** How many times it was continued on its kept copy. */
+  continued?: number;
 }
 
 const EASE = [0.2, 0.8, 0.2, 1] as const;
@@ -41,6 +50,8 @@ export function BriefPlan({
   nextFire,
   run,
   onOpenRun,
+  onContinue,
+  continuing,
   sourceTitle,
   onOpenSource,
   compact,
@@ -52,6 +63,9 @@ export function BriefPlan({
   /** The last run that fired, when its digest could be read. */
   run?: BriefRun | null;
   onOpenRun?: () => void;
+  /** Continue the stopped run from the step it failed at (its copy is kept); absent when nothing can be continued. */
+  onContinue?: () => void;
+  continuing?: boolean;
   /** The chat the brief was written in, when known. */
   sourceTitle?: string;
   onOpenSource?: () => void;
@@ -68,6 +82,20 @@ export function BriefPlan({
   const untilFire = nextFire && nextFire > now ? nextFire - now : null;
   const marks = React.useMemo(() => joinRun(b.steps, run), [b.steps, run]);
   const [open, setOpen] = React.useState(!compact);
+  const [reportOpen, setReportOpen] = React.useState(false);
+  // The fold shows only when the clamp actually hides something: measured, not guessed from length.
+  const reportRef = React.useRef<HTMLParagraphElement>(null);
+  const [reportClamped, setReportClamped] = React.useState(false);
+  React.useLayoutEffect(() => {
+    const el = reportRef.current;
+    if (el) setReportClamped(el.scrollHeight > el.clientHeight + 1);
+  }, [run?.report, reportOpen]);
+  // The reason sits under the step it belongs to: the stop's own step when its text is one of the
+  // brief's, else the row marked failed. The run's last failed command is the fallback wording.
+  const stopRow = run?.stoppedAt ? (run.stoppedAt.briefStep ? run.stoppedAt.briefStep - 1 : marks.steps.findIndex((m) => m?.failed)) : marks.steps.findIndex((m) => m?.failed);
+  const reason = run?.stoppedAt?.why ?? run?.failedCommands?.[run.failedCommands.length - 1]?.out;
+  const canContinue = !!onContinue && run?.state === "failed";
+  const continueLabel = run?.stoppedAt ? `Continue from step ${run.stoppedAt.briefStep ?? run.stoppedAt.step}` : "Continue the run";
 
   const holdLine = [`${b.inputs.length} ${b.inputs.length === 1 ? "input" : "inputs"}`, needs.length ? (missing ? `${missing} of ${needs.length} needs missing` : checked ? `${needs.length} needs ready` : `${needs.length} needs`) : "", `reports to ${b.report}`]
     .filter(Boolean)
@@ -97,10 +125,20 @@ export function BriefPlan({
             {marks.summary && <span className="stamp">{marks.summary}</span>}
           </span>
           {run && onOpenRun ? (
-            <button type="button" onClick={onOpenRun} className="text-muted-foreground hover:text-foreground inline-flex min-w-0 cursor-pointer items-center gap-1 text-micro transition-colors" title="Open the last run">
-              <span className="truncate">last run{run.at ? ` · ${new Date(run.at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}</span>
-              <ArrowUpRight className="size-3 shrink-0" aria-hidden />
-            </button>
+            <span className="flex min-w-0 items-center gap-3">
+              {canContinue && (
+                <Button size="xs" onClick={onContinue} loading={continuing} data-continue>
+                  {continueLabel}
+                </Button>
+              )}
+              <button type="button" onClick={onOpenRun} className="text-muted-foreground hover:text-foreground inline-flex min-w-0 cursor-pointer items-center gap-1 text-micro transition-colors" title="Open the last run">
+                <span className="truncate">
+                  {run.continued ? `continued ${run.continued === 1 ? "once" : `${run.continued} times`} · ` : ""}
+                  last run{run.at ? ` · ${new Date(run.at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}` : ""}
+                </span>
+                <ArrowUpRight className="size-3 shrink-0" aria-hidden />
+              </button>
+            </span>
           ) : sourceTitle && onOpenSource ? (
             <button type="button" onClick={onOpenSource} className="text-muted-foreground hover:text-foreground inline-flex min-w-0 cursor-pointer items-center gap-1.5 text-micro transition-colors" title="Open the chat this was written in">
               <MessageSquare className="size-3 shrink-0" aria-hidden />
@@ -130,7 +168,14 @@ export function BriefPlan({
                     <Mark step={m} reduce={reduce} runLive={run?.state === "running"} />
                   </span>
                 </span>
-                <span className="text-foreground min-w-0 flex-1 text-meta leading-relaxed">{s}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="text-foreground block text-meta leading-relaxed">{s}</span>
+                  {i === stopRow && reason && (
+                    <pre className="stamp text-muted-foreground border-line-strong mt-1.5 mb-0.5 max-h-48 overflow-y-auto border-l pl-2.5 whitespace-pre-wrap break-words" data-reason>
+                      {reason}
+                    </pre>
+                  )}
+                </span>
                 {m?.failed && <span className="stamp text-destructive shrink-0 pt-px">failed here</span>}
                 {m?.state === "active" && run?.state !== "running" && !m.failed && <span className="stamp text-faint shrink-0 pt-px">stopped here</span>}
               </motion.li>
@@ -138,6 +183,17 @@ export function BriefPlan({
           })}
         </ol>
         {marks.rewrote && <p className="text-faint px-2 pt-1.5 text-micro">The last run rewrote its plan; its steps are in the run itself.</p>}
+        {run?.report && (
+          <div className="border-line mt-1.5 border-t px-2 pt-2" data-report>
+            <p className="label text-muted-foreground">What the run said</p>
+            <p ref={reportRef} className={cn("text-foreground mt-0.5 text-meta leading-relaxed whitespace-pre-wrap", !reportOpen && "line-clamp-3")}>{run.report}</p>
+            {(reportOpen || reportClamped) && (
+              <button type="button" onClick={() => setReportOpen((v) => !v)} className="text-muted-foreground hover:text-foreground mt-0.5 cursor-pointer text-micro font-medium transition-colors">
+                {reportOpen ? "Less" : "More"}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* In hand: what the run holds, as ruled rows. */}

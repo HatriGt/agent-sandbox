@@ -16,6 +16,7 @@ import { samplePayload, sampleSpecOf } from "./trigger-samples.js";
 import crypto from "node:crypto";
 import { startedByOf } from "./started-by.js";
 import { threadSchedule } from "./thread-schedule.js";
+import { continueMessage } from "./brief-verdict.js";
 import { makeRateLimiter } from "./auth-throttle.js";
 import { registerHook, rotateSecret } from "./hooks.js";
 
@@ -51,6 +52,8 @@ export interface TriggerRouteCtx {
   titles?: () => Promise<Record<string, string>>;
   /** Schedule markers a box wrote that could not be scheduled (bad time), so its chat can say so. */
   rejects?: (box: string) => AutomateReject[];
+  /** Continue a stopped run on its box (brought back from its kept copy when gone) with this message. */
+  continueRun?: (t: TriggerRow, box: string, message: string) => Promise<void>;
 }
 
 const isAdmin = (p: Principal): p is Extract<Principal, { kind: "user" }> => p.kind === "user" && p.role === "admin";
@@ -196,6 +199,28 @@ export function registerTriggerRoutes(app: Express, c: TriggerRouteCtx): void {
       const match = t.kind === "github" && payload ? matchGithub(t.spec, t.repos ?? [], githubEventOf(t.spec.event), payload) : t.kind === "watch" ? watchSubject(payload) : undefined;
       const result = await c.dispatcher.fire(t, { payload, manual: true, ...(match?.match ? { match } : {}) });
       res.json({ result });
+    } catch (e) {
+      c.failWith(res, e);
+    }
+  });
+
+  // Continue a stopped run where it stopped (src/brief-verdict.ts continueMessage): the kept copy of
+  // its machine comes back and the same agent session carries on from the step it failed at, with
+  // the recorded reason in hand. "Run now" is the other path: a fresh box from the brief's first step.
+  app.post("/triggers/:id/continue.json", async (req, res) => {
+    if (!c.dashAuthed(req, res)) return;
+    const owner = ownerOfP(c.principalOf(res), req.params.id);
+    const t = getTrigger(c.db, owner, req.params.id);
+    if (!t) return void res.status(404).json({ error: "no such automation" });
+    if (!c.continueRun) return void res.status(501).json({ error: "continuing a run is not available here" });
+    const last = t.lastResult;
+    if (!last?.box || last.outcome !== "started") return void res.status(409).json({ error: "this automation has no run to continue; run it instead" });
+    if (!last.finished) return void res.status(409).json({ error: "the last run is still going" });
+    const box = last.box;
+    try {
+      await c.continueRun(t, box, continueMessage(t.handoff, last.finished.stoppedAt, last.finished.headline));
+      c.audit(owner, "trigger.continue", { trigger: t.id, box });
+      res.json({ ok: true, box, result: getTrigger(c.db, owner, t.id)?.lastResult ?? null });
     } catch (e) {
       c.failWith(res, e);
     }
