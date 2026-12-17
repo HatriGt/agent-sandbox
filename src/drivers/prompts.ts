@@ -35,6 +35,7 @@ const SCHEDULE_RULES =
   "lands on), 'if:' (what must hold first), 'how:' (the means). Add 'approve: yes' when the run deploys, deletes, merges, touches " +
   "production, spends money or messages people: it is created paused and runs only after the user taps Approve on the card that " +
   "appears in this chat (it always appears; never say approval is unavailable). The steps become the run's task list on screen. " +
+  "No line of the brief has a length limit and the lists have no count limit: write `does`, `gives`, every input and every step as long as the run needs, and never leave something out to fit. " +
   "Tell the user in one line what you scheduled. The one-line form '<!-- schedule: <when> | title: ... | does: ... | <task> -->' is " +
   "only for a follow-up that one sentence covers ('check CI again in 1h'); it holds 2,000 characters and a longer one is refused, " +
   "not shortened. AUTOMATE: a standing rule the user asks for ('every morning summarize CI') is the same brief with a cron `when:`, " +
