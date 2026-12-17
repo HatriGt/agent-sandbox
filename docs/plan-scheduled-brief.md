@@ -91,23 +91,26 @@ number, never dropped.
 | Key | Required | What it is |
 | --- | --- | --- |
 | `when` | yes | A time (ISO with offset, `in 2h`) for a one-time run, or a 5-field UTC cron. Same rules as today's `<when>`. |
-| `title` | yes | Short imperative name, no time in it. Up to 80 characters: over that is an error, not a cut. |
+| `title` | yes | Short imperative name, no time in it. |
 | `does` | yes | One line for the Autopilot grid. |
 | `repo` | when it works in one | `owner/name`, cloned at fire time. |
 | `gives` | yes | What the user gets. |
 | `needs` | yes, may be `none` | What a fresh box must have: `gh`, `cf`, a CLI name; `mcp:<server>`; `skill:<name>`; `secret:<ENV_VAR>`. |
 | `goal` | yes | Why, in two or three sentences. The run uses it to judge the unexpected. |
 | `inputs` | yes | Every fact the run will use, **resolved to a literal** here: ids, keys, branch names, URLs, numbers, names with their ids. A value containing `look up`, `TBD`, `TODO`, `<…>`, `?` or `find the` is rejected. |
-| `steps` | yes, 1 to 20 | Ordered, each one action with its command or tool when known. |
+| `steps` | yes, 1 or more | Ordered, each one action with its command or tool when known. |
 | `done when` | yes | The observable end state. |
 | `stop if` | yes, may be `none` | Conditions that end the run with a report instead of a workaround. |
 | `report` | yes | `this chat`, `pr comment`, `issue comment`, `nothing`. |
 | `target`, `into`, `if`, `how` | no | The grid columns, as today. Derived from the brief when absent. |
 
-Limits are generous and loud: the whole fence may be 16 KB, a step 1 KB, inputs 40 rows. Anything
-over is a **rejected brief**, shown in the chat through the existing rejects card
-(`parseAutomateRejects`, `scheduleRejects`) with the reason and the line, and the agent is told
-in the same turn so it can rewrite it. Nothing is ever shortened on the way in.
+There are **no length or count caps** (removed 2026-12-17: an 80-character cap on `gives` threw
+away a complete, correct brief for a six-character overrun, and the box ended its turn saying the
+card was there). The brief is the whole handoff and may be as long as the task needs; the grid
+truncates on screen. The only refusals are structural (a missing key, an unresolved input, an
+unknown key, a time the controller cannot read), shown in the chat through the rejects card
+(`parseAutomateRejects`, `scheduleRejects`) with the reason and the line. Nothing is ever
+shortened on the way in.
 
 ## What the agent must do before it writes one
 

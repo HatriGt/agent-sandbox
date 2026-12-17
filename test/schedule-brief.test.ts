@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { openMemoryDb } from "../src/db.ts";
 import { makeSecretBox } from "../src/secretbox.ts";
-import { BRIEF_LIMITS, briefFences, briefPlanLines, briefPlainText, parseBrief, renderBriefTask, userTurnsOf } from "../src/schedule-brief.ts";
+import { briefFences, briefPlanLines, briefPlainText, parseBrief, renderBriefTask, userTurnsOf } from "../src/schedule-brief.ts";
 import { checkNeeds, resolveName } from "../src/needs-check.ts";
 import { MARKER_TASK_MAX, parseAutomate, parseAutomateRejects } from "../src/triggers.ts";
 import { createTrigger, getTriggerById, heldBySchedule, markFinished, markFired, setBriefChecks, updateTrigger } from "../src/trigger-store.ts";
@@ -87,9 +87,16 @@ test("brief: every refusal names its line and nothing is cut", () => {
   const unknown = parseBrief(FENCE + "budget: none\n");
   assert.ok(unknown.errors.some((e) => e.message === 'unknown key "budget"'));
 
-  const longStep = parseBrief(FENCE.replace("  - Reply here with the ticket link and the comment id.", `  - ${"x".repeat(BRIEF_LIMITS.step + 1)}`));
-  assert.ok(longStep.errors.some((e) => /step 4 is \d+ characters/.test(e.message)));
-  assert.equal(longStep.brief, undefined);
+  // No caps: a long outcome line, a long step and many steps all parse whole (an 80-character cap on
+  // `gives` once dropped a complete brief for six characters, 2026-12-17).
+  const gives = "Two merged Production PRs and two Jira tickets in Done, each with a deployment comment tagging the reviewer and the merge SHA";
+  const longStep = "x".repeat(4_000);
+  const manySteps = Array.from({ length: 60 }, (_, i) => `  - step ${i + 1}`).join("\n");
+  const long = parseBrief(FENCE.replace("gives: SPC-2489 closed with a note", `gives: ${gives}`).replace("  - Reply here with the ticket link and the comment id.", `  - ${longStep}\n${manySteps}`));
+  assert.deepEqual(long.errors, []);
+  assert.equal(long.brief?.gives, gives);
+  assert.equal(long.brief?.steps.length, 64);
+  assert.equal(long.brief?.steps[3], longStep);
 
   const asked = parseBrief(FENCE + "approve: yes\n");
   assert.deepEqual(asked.errors, []);

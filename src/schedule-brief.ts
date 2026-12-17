@@ -15,8 +15,10 @@
  *     inputs:                                           a map: indented "name: value" lines
  *       pr: 329 in atom-insurance/atom-ui-spacerdb
  *
- * Nothing is ever shortened on the way in: a value over its limit is an error with its line, and
- * the agent is told so it can rewrite the brief in the same turn.
+ * Nothing is shortened and nothing is capped on the way in: a brief carries everything the later
+ * run needs, however long that is (a one-line field, a step, the list of inputs). The only
+ * refusals are structural - a missing key, an unresolved input, an unknown key - each with its
+ * line so the agent can rewrite the brief.
  */
 
 export type NeedKind = "cli" | "mcp" | "skill" | "secret";
@@ -83,17 +85,12 @@ export interface BriefError {
   message: string;
 }
 
-export const BRIEF_LIMITS = {
-  fenceBytes: 16_384,
-  title: 80,
-  does: 200,
-  gives: 80,
-  step: 1_000,
-  steps: 20,
-  inputs: 40,
-  stopIf: 12,
-  needs: 20,
-} as const;
+/**
+ * There are deliberately no length or count caps (2026-12-17). An 80-character cap on `gives`
+ * once threw away a complete, correct brief for a six-character overrun, and the grid that
+ * shows these fields truncates on screen anyway. The brief is the whole handoff: it must be
+ * allowed to be as long as the task needs.
+ */
 
 /* ───────────────────────────── parsing ───────────────────────────── */
 
@@ -282,7 +279,6 @@ export interface ParsedBrief {
  */
 export function parseBrief(text: string): ParsedBrief {
   const errors: BriefError[] = [];
-  if (new TextEncoder().encode(text).length > BRIEF_LIMITS.fenceBytes) errors.push({ line: 1, message: `the brief is over ${Math.round(BRIEF_LIMITS.fenceBytes / 1024)} KB` });
   const { raws, errors: structural } = sections(text);
   errors.push(...structural);
   const by = new Map(raws.map((r) => [r.key, r]));
@@ -292,20 +288,19 @@ export function parseBrief(text: string): ParsedBrief {
   for (const k of REQUIRED) if (!by.has(k)) errors.push({ line: 1, message: `"${label(k)}" is missing` });
   if (errors.length) return { errors, ...(title ? { title } : {}), ...(when ? { when } : {}) };
 
-  const scalar = (k: keyof ScheduleBrief, max?: number, required = true): string => {
+  const scalar = (k: keyof ScheduleBrief, required = true): string => {
     const r = get(k)!;
     const v = scalarOf(r);
     if (!v && required) errors.push({ line: r.line, message: `"${label(k)}" is empty` });
-    if (max && v.length > max) errors.push({ line: r.line, message: `"${label(k)}" is ${v.length} characters; the limit is ${max}` });
     return v;
   };
 
   const b: ScheduleBrief = {
     v: 1,
     when: scalar("when"),
-    title: scalar("title", BRIEF_LIMITS.title).replace(/[.!]+$/, ""),
-    does: scalar("does", BRIEF_LIMITS.does),
-    gives: scalar("gives", BRIEF_LIMITS.gives),
+    title: scalar("title").replace(/[.!]+$/, ""),
+    does: scalar("does"),
+    gives: scalar("gives"),
     needs: parseNeeds(get("needs")!, errors),
     goal: scalar("goal"),
     inputs: parseInputs(get("inputs")!, errors),
@@ -324,7 +319,7 @@ export function parseBrief(text: string): ParsedBrief {
     const r = get(k);
     if (r) {
       const v = scalarOf(r);
-      if (v) b[k] = v.slice(0, 120);
+      if (v) b[k] = v;
     }
   }
   const approve = get("asked");
@@ -340,18 +335,11 @@ export function parseBrief(text: string): ParsedBrief {
 
   const steps = get("steps")!;
   if (!b.steps.length) errors.push({ line: steps.line, message: "at least one step" });
-  if (b.steps.length > BRIEF_LIMITS.steps) errors.push({ line: steps.line, message: `${b.steps.length} steps; the limit is ${BRIEF_LIMITS.steps}` });
-  b.steps.forEach((s, i) => {
-    if (s.length > BRIEF_LIMITS.step) errors.push({ line: steps.line, message: `step ${i + 1} is ${s.length} characters; the limit is ${BRIEF_LIMITS.step}` });
-  });
   const inputs = get("inputs")!;
-  if (b.inputs.length > BRIEF_LIMITS.inputs) errors.push({ line: inputs.line, message: `${b.inputs.length} inputs; the limit is ${BRIEF_LIMITS.inputs}` });
   for (const inp of b.inputs) {
     const hit = UNRESOLVED_RE.exec(inp.value);
     if (hit) errors.push({ line: inputs.line, message: `input "${inp.name}" is not resolved ("${hit[0].trim()}") — look it up now and write the value` });
   }
-  if (b.needs.length > BRIEF_LIMITS.needs) errors.push({ line: get("needs")!.line, message: `${b.needs.length} needs; the limit is ${BRIEF_LIMITS.needs}` });
-  if (b.stopIf.length > BRIEF_LIMITS.stopIf) errors.push({ line: get("stopIf")!.line, message: `${b.stopIf.length} stop conditions; the limit is ${BRIEF_LIMITS.stopIf}` });
   return errors.length ? { errors, title: b.title, when: b.when } : { brief: b, errors: [] };
 }
 
