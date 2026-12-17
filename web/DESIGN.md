@@ -2571,6 +2571,29 @@ writes a ` ```schedule ` brief and three places show it, none of them new drawin
 Proof: `.shots/thread-fixture.mjs done out --schedule=brief --interact=brief`, `… scheduled out`,
 `… question out --typed --interact=typed`, light and dark (`.shots/brief-*.png`).
 
+## Round: the brief on the Autopilot page (2026-12-17)
+
+A row made from a ```schedule brief carried the whole brief in `/triggers.json` (`handoff`), but
+the Autopilot page showed only its one-line columns and the editor showed the rendered task as a
+mono wall. One component, `autopilot/BriefPlan.tsx`, now draws the brief the way the thread's plan
+board will open it, because a box this automation starts gets exactly these steps as its board:
+
+- **The plan first.** `PLAN  6 steps` in the board's eyebrow, one row per step with the board's
+  hollow mark (nothing has run here) and the step in body text, the board's row hover. No numbers,
+  no icons. At the right of the eyebrow, `from <chat title>` opens the chat the brief was written in.
+- **In hand, under it.** A hairline, then `IN HAND  5 inputs · 2 needs ready · reports to this chat`
+  and three columns from `lg` (goal and needs · inputs · done-when and stop-if), stacked below.
+  The same sections and mono rows as the card in the chat; the verdicts stay `✓` / `✗` / `·` and a
+  missing need is the only coloured line. A faint mono footer carries gives · repo · report · approval.
+- **Where.** The runs page (row click) shows it under the header, full width. The editor sheet
+  shows the `compact` form above the Task field: the plan, then one fold line `What it holds · …`.
+  Its label hint says the task below is the brief's rendering, and switches to "saving replaces this
+  brief with your text" once the task is edited, because the controller drops the handoff then.
+- **The grid is untouched.** Single-line rows stay; the brief is one click away on both paths.
+
+Proof: `node .shots/autopilot-page.mjs [--dark]` writes `autopilot-runs-brief-*.png` (1760 and 820)
+and `autopilot-sheet-*.png` with the compact form; the Force-merge row carries a real brief.
+
 ## README artwork (2026-12-14)
 
 The repository README carries the same grammar as the console, drawn as animated SVG in

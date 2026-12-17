@@ -3,7 +3,7 @@ import { AlarmClock, ArrowUpRight, CalendarClock, ChevronRight, Copy, FlaskConic
 import type { LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { api, type AlertPreset, type Automation, type AutomationDelivery, type AutomationDraft, type AutomationKind, type GithubEvent, type PrFollow, type TaskFacts, type TriggerPreview, type WatchEvent } from "@/lib/api";
+import { api, type AlertPreset, type Automation, type AutomationBrief, type AutomationDelivery, type AutomationDraft, type AutomationKind, type GithubEvent, type PrFollow, type TaskFacts, type TriggerPreview, type WatchEvent } from "@/lib/api";
 import { fmtAgo, friendlyName } from "@/lib/format";
 import { useCached, writeCache } from "@/lib/cache";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { Textarea } from "@/components/ui/textarea";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
+import { BriefPlan } from "@/components/autopilot/BriefPlan";
 import { Swap } from "@/components/ui/swap";
 import { Collapse } from "@/components/ui/collapse";
 import { Bar } from "@/components/thread/Skeletons";
@@ -446,6 +447,7 @@ export function Automations({ onOpenBox, onOpenPlaybooks, onOpenRuns }: { onOpen
               id={shown.id}
               initial={shown.draft}
               brief={(rows ?? []).find((r) => r.id === shown.id)?.brief}
+              handoff={(rows ?? []).find((r) => r.id === shown.id)?.handoff}
               others={(rows ?? []).filter((r) => r.id !== shown.id)}
               names={names}
               onSaved={(t) => {
@@ -1249,6 +1251,7 @@ function Editor({
   initialHasSecret,
   fired,
   brief,
+  handoff,
 }: {
   id: string | null;
   initial: AutomationDraft;
@@ -1263,6 +1266,8 @@ function Editor({
   fired: boolean;
   /** What the grid shows for this row now: the placeholders of the column fields (a blank field keeps the read value). */
   brief?: TaskFacts;
+  /** The whole brief the row was made from, when the agent wrote one: shown as the run's plan above the raw task. */
+  handoff?: AutomationBrief;
 }) {
   const [d, setD] = React.useState<AutomationDraft>(initial);
   const setFact = (k: keyof TaskFacts, v: string) =>
@@ -1599,6 +1604,12 @@ function Editor({
         </div>
       )}
 
+      {handoff && (
+        <div>
+          <Label hint={d.taskTemplate !== initial.taskTemplate ? "the task below was edited — saving replaces this brief with your text" : "what every run starts with; the task below is its rendering"}>Brief</Label>
+          <BriefPlan brief={handoff} compact />
+        </div>
+      )}
       <div>
         <Label hint={TASK_HINT[d.kind] ? <span className="hidden font-mono sm:inline">{TASK_HINT[d.kind]}</span> : undefined}>Task</Label>
         <Textarea className="min-h-28 font-mono text-meta" value={d.taskTemplate} onChange={(e) => set({ taskTemplate: e.target.value })} />

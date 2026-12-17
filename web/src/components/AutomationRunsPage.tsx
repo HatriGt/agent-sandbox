@@ -5,6 +5,7 @@ import { api, type Automation, type AutomationDelivery } from "@/lib/api";
 import { useCached } from "@/lib/cache";
 import { cn } from "@/lib/utils";
 import { RunsTable } from "@/components/RunsTable";
+import { BriefPlan } from "@/components/autopilot/BriefPlan";
 import { Button } from "@/components/ui/button";
 import { FilterChip } from "@/components/ui/filter-chip";
 import { Swap } from "@/components/ui/swap";
@@ -157,6 +158,8 @@ export function AutomationRunsPage({ id, onBack, onOpenBox }: { id: string; onBa
             </div>
           )}
         </header>
+
+        {a?.handoff && <BriefPlan brief={a.handoff} sourceTitle={a.sourceTitle} onOpenSource={a.sourceBox ? () => onOpenBox(a.sourceBox!) : undefined} className="mb-6" />}
 
         <div role="radiogroup" aria-label="Filter runs" className="mb-4 flex flex-wrap items-center gap-2">
           <FilterChip group="automation-runs" active={filter === "all"} onClick={() => setFilter("all")} label="All" count={counts.all} />
