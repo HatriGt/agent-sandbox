@@ -5,7 +5,7 @@ import { api, type Automation, type AutomationDelivery } from "@/lib/api";
 import { useCached } from "@/lib/cache";
 import { cn } from "@/lib/utils";
 import { RunsTable } from "@/components/RunsTable";
-import { BriefPlan } from "@/components/autopilot/BriefPlan";
+import { BriefPlan, type BriefRun } from "@/components/autopilot/BriefPlan";
 import { Button } from "@/components/ui/button";
 import { FilterChip } from "@/components/ui/filter-chip";
 import { Swap } from "@/components/ui/swap";
@@ -84,6 +84,21 @@ export function AutomationRunsPage({ id, onBack, onOpenBox }: { id: string; onBa
     filter === "all" ? true : filter === "rejected" ? d.outcome === "rejected" || d.outcome === "failed" : filter === "skipped" ? d.outcome === "skipped" || d.outcome === "deferred" : d.outcome === filter
   );
 
+  // The last run that fired, for the brief's plan: the archived digest once it is torn down, the
+  // live digest while the box still answers. Read once per fire, never on the poll.
+  const last = a?.lastResult;
+  const hasBrief = !!a?.handoff;
+  const [run, setRun] = React.useState<BriefRun | null>(null);
+  React.useEffect(() => {
+    if (!hasBrief || !last?.box) return setRun(null);
+    const box = last.box;
+    const ctrl = new AbortController();
+    const archiveId = last.finished?.archiveId;
+    const digest = archiveId ? api.historyRun(archiveId, ctrl.signal).then((r) => r.run.digest) : api.digest(box, ctrl.signal);
+    digest.then((d) => d && setRun({ box, state: d.state, plan: d.plan, startedAt: d.startedAt, endedAt: d.endedAt, at: last.at })).catch(() => setRun(null));
+    return () => ctrl.abort();
+  }, [hasBrief, last?.box, last?.finished?.archiveId, last?.at]);
+
   const Glyph = a ? GLYPH[a.kind] : HistoryIcon;
   const canTest = a?.kind === "webhook" && !!a.spec.preset;
 
@@ -159,7 +174,17 @@ export function AutomationRunsPage({ id, onBack, onOpenBox }: { id: string; onBa
           )}
         </header>
 
-        {a?.handoff && <BriefPlan brief={a.handoff} sourceTitle={a.sourceTitle} onOpenSource={a.sourceBox ? () => onOpenBox(a.sourceBox!) : undefined} className="mb-6" />}
+        {a?.handoff && (
+          <BriefPlan
+            brief={a.handoff}
+            nextFire={a.nextFire}
+            run={run}
+            onOpenRun={run ? () => onOpenBox(run.box) : undefined}
+            sourceTitle={a.sourceTitle}
+            onOpenSource={a.sourceBox ? () => onOpenBox(a.sourceBox!) : undefined}
+            className="mb-6"
+          />
+        )}
 
         <div role="radiogroup" aria-label="Filter runs" className="mb-4 flex flex-wrap items-center gap-2">
           <FilterChip group="automation-runs" active={filter === "all"} onClick={() => setFilter("all")} label="All" count={counts.all} />

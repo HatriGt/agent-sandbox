@@ -2594,6 +2594,41 @@ board will open it, because a box this automation starts gets exactly these step
 Proof: `node .shots/autopilot-page.mjs [--dark]` writes `autopilot-runs-brief-*.png` (1760 and 820)
 and `autopilot-sheet-*.png` with the compact form; the Force-merge row carries a real brief.
 
+## Round: the brief as a dossier (2026-12-17)
+
+The first version above was a flat slab: an uppercase eyebrow, plain rows, three equal columns,
+nothing that said what the automation is for or what happened the last time it ran. Set beside the
+expensive-UI references (hyperiux vault, vanta ui, bencho, obsidian ui, beste) four things differed:
+no headline outcome at the top, no figures to read at a glance, no depth between the parts, and
+no trace of the real world. `autopilot/BriefPlan.tsx` was redrawn as one surface with tiles set
+into it, the way the stat sheet and the receipt card are built:
+
+- **Headline and figures.** `gives` is the title of the surface, `does` the line under it. At the
+  right, the amicro figure row: steps, inputs, `needs ready` as `2/2` (attention tone only when one
+  is missing) and `2h 09m until it runs`, live from `nextFire` and in ink, not blue: a countdown
+  is not machine state.
+- **The plan is a tile.** A `.tile` with `shadow-e1` inside the surface, the `.label` "Plan"
+  (sentence case, no uppercase eyebrow) and a mono summary beside it. Every step is numbered
+  `01 ..` in the stamp face with a hairline rail running through the marks, so a six-step brief
+  reads as a procedure rather than a list.
+- **The last run drawn onto it.** When the automation has fired, the runs page fetches that run's
+  digest and `joinRun` matches its plan board to the brief's steps (by text, then by index when
+  the counts agree). A done step gets the drawn check, a failed one a red check with `failed here`
+  in the row, the step it stopped on `stopped here`; the tile's summary becomes
+  `3 of 4 done · failed at 3 · 4m 12s` and `last run · 14 Dec, 15:55 ↗` opens the box. A live run
+  keeps the blue breathing dot on its current step. If the run rewrote its board the rows stay
+  hollow and one faint line says so.
+- **In hand as a spec sheet.** A second tile with ruled rows: a 6.5rem label column (Goal, Needs,
+  Done when, Stop if, Reports to) and the inputs as mono names beside their values, two columns
+  from `lg`, one below. The editor's `compact` form keeps the plan and folds this tile behind
+  `What it holds · …`.
+- **Motion.** Rows settle in with a 30 ms stagger (capped at twelve), checks draw themselves,
+  all of it off under reduced motion.
+
+Proof: `node .shots/autopilot-page.mjs [--dark]`; the fired row `t-once-old-long` carries a
+digest whose plan is done · done · failed · stopped and the script prints the rail geometry and
+the marks it finds.
+
 ## README artwork (2026-12-14)
 
 The repository README carries the same grammar as the console, drawn as animated SVG in
