@@ -75,13 +75,23 @@ export type CspKind = "app" | "artifact" | "data";
 /** Which CSP profile a request path gets. Static assets under /dashboard count as the app shell. */
 export function cspKindForPath(path: string): CspKind {
   if (path === "/artifact") return "artifact";
-  if (path === "/" || path === "/dashboard" || path.startsWith("/dashboard/") || /^\/(signin|signup)\/?$/.test(path)) return "app";
+  if (path === "/" || path === "/dashboard" || path.startsWith("/dashboard/") || /^\/(signin|signup)\/?$/.test(path) || isSharePagePath(path)) return "app";
   return "data";
 }
 
 export function cspFor(kind: CspKind): string {
   return kind === "app" ? CSP_APP : kind === "artifact" ? CSP_ARTIFACT : CSP_DATA;
 }
+
+/** The readable page of a public share link (src/shares.ts); its .md / .json files are data. */
+export const isSharePagePath = (path: string): boolean => /^\/s\/[A-Za-z0-9_-]{22}\/?$/.test(path);
+
+/**
+ * Everything under /s/ is a public share link: readable by anyone who holds it, listed nowhere.
+ * noindex keeps a link that leaked into a public page (a forum post, a pasted chat log) out of
+ * search results; the other words stop a cached copy or a preview snippet outliving a revoke.
+ */
+const ROBOTS_NONE = "noindex, nofollow, noarchive, nosnippet, noimageindex";
 
 /**
  * The full header set for a request path.
@@ -105,5 +115,6 @@ export function securityHeaders(path: string): HeaderMap {
     "Permissions-Policy": "camera=(), microphone=(self), geolocation=(), payment=(), usb=()",
     "Cross-Origin-Opener-Policy": "same-origin",
     "Cross-Origin-Resource-Policy": "same-origin",
+    ...(path.startsWith("/s/") ? { "X-Robots-Tag": ROBOTS_NONE } : {}),
   };
 }

@@ -106,6 +106,8 @@ import { askParkEnabled, askParkGraceMs, askParkTtlSec, parkWaitingBox, shouldPa
 import { safeWorkspacePath } from "./artifact.js";
 import { gitStatus, gitCommitAll, gitPush } from "./git-ops.js";
 import { loadTitles, generateTitle, forgetTitle, saveTitle, cleanTitle } from "./titles.js";
+import { buildShareBody, getShare, isShareKind, listShares, noteShareView, revokeShare, sharePath, shareView, upsertShare, SHARE_MAX_BYTES } from "./shares.js";
+import { transcriptFilename, withTask } from "./transcript-format.js";
 import { runDelegateFlow } from "./delegate-flow.js";
 import { sseFrame, streamWatch } from "./watch-sse.js";
 import { LaunchRegistry, isLaunchId, type LaunchReporter } from "./launch-progress.js";
@@ -2507,6 +2509,85 @@ if (HAS_WEB) {
       .send("Dashboard bundle missing: run `npm --prefix web ci && npm --prefix web run build`.");
   });
 }
+
+// --- Public share links (src/shares.ts) ----------------------------------------------------------
+// The owner shares from the thread's Share sheet; anyone holding the link reads a frozen copy and
+// can do nothing else. The copy is built here, from the controller's own redacted transcript.
+/** The whole log of a thread without waking anything: a box on a dormant host reads the stored copy. */
+const threadLogForShare = async (box: string): Promise<string> => {
+  const dormant = hostPool.dormant(hostPool.hostOfBox(box) ?? PRIMARY_HOST_ID);
+  const live = dormant ? "" : await readAgentLogFull(hcfg(box), box).catch(() => "");
+  const stored = (await readTranscript(cfg, box).catch(() => null)) ?? "";
+  return redactor.redact(live.length >= stored.length ? live : stored);
+};
+const shareUrl = (req: Request, path: string) => `${(cfg.publicUrl ?? `${req.protocol}://${req.get("host")}`).replace(/\/+$/, "")}${path}`;
+
+app.get("/shares.json", (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const box = String(req.query.box ?? "");
+  if (!isBoxName(box)) return void res.status(400).json({ error: "box is required" });
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ shares: listShares(db, ownerKey(principalOf(res)), box).map((r) => ({ ...shareView(r), url: shareUrl(req, sharePath(r.id, r.kind)) })) });
+});
+
+// Share, or share again (refreshes the copy under the same link).
+app.post("/shares.json", async (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const { box, kind, title, task } = (req.body ?? {}) as { box?: string; kind?: string; title?: string; task?: string };
+  if (!box || !isBoxName(box)) return void res.status(400).json({ error: "box is required" });
+  if (!isShareKind(kind)) return void res.status(400).json({ error: "kind must be chat, md or json" });
+  try {
+    ownership.check(box);
+    // The opening task is the thread row's; the page's copy only when the row never learned it.
+    const opening = getThread(db, box)?.task ?? (typeof task === "string" ? task.slice(0, 20_000) : null);
+    const events = withTask(parseTrace(await threadLogForShare(box)), opening);
+    if (!events.some((e) => e.kind === "you" || e.kind === "say")) return void res.status(409).json({ error: "nothing to share yet: the conversation is empty" });
+    const name = cleanTitle(String(title ?? "")) || getThread(db, box)?.title || "Shared conversation";
+    const body = buildShareBody(kind, events, name);
+    if (Buffer.byteLength(body, "utf8") > SHARE_MAX_BYTES) return void res.status(413).json({ error: "this conversation is too large to share as one link; download it instead" });
+    const row = upsertShare(db, { owner: ownerKey(principalOf(res)), box, kind, title: name, body });
+    res.json({ share: { ...shareView(row), url: shareUrl(req, sharePath(row.id, row.kind)) } });
+  } catch (e) {
+    failWith(res, e);
+  }
+});
+
+app.delete("/shares.json", (req: Request, res: Response) => {
+  if (!dashAuthed(req, res)) return;
+  const id = String(req.query.id ?? "");
+  if (!revokeShare(db, ownerKey(principalOf(res)), id)) return void res.status(404).json({ error: "no such link" });
+  res.json({ ok: true });
+});
+
+// Public reads. Unknown and revoked answer the same 404; nothing is cached, so a revoke is final.
+const SHARE_GONE = "This link was turned off, or it never existed.";
+app.get(/^\/s\/([A-Za-z0-9_-]{22})\/data\.json$/, (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  const row = getShare(db, (req.params as Record<string, string>)[0]);
+  if (!row || row.kind !== "chat") return void res.status(404).json({ error: SHARE_GONE });
+  noteShareView(db, row.id);
+  res.type("application/json").send(row.body);
+});
+app.get(/^\/s\/([A-Za-z0-9_-]{22})\.(md|json)$/, (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  const p = req.params as Record<string, string>;
+  const row = getShare(db, p[0]);
+  if (!row || row.kind !== p[1]) return void res.status(404).type("text/plain").send(SHARE_GONE + "\n");
+  noteShareView(db, row.id);
+  // text/plain, not text/markdown: a browser shows it instead of downloading it; ?download saves it.
+  res.type(row.kind === "json" ? "application/json" : "text/plain; charset=utf-8");
+  if (req.query.download !== undefined) res.attachment(transcriptFilename(row.title, row.kind as "md" | "json", new Date(row.updated_at)));
+  res.send(row.body);
+});
+app.get(/^\/s\/([A-Za-z0-9_-]{22})\/?$/, (req: Request, res: Response) => {
+  res.setHeader("Cache-Control", "no-store");
+  const row = getShare(db, (req.params as Record<string, string>)[0]);
+  // A .md or .json share's bare address goes to its file; the page is only for the conversation.
+  if (row && row.kind !== "chat") return void res.redirect(302, sharePath(row.id, row.kind));
+  if (!HAS_WEB) return void res.status(503).type("text/plain").send("Dashboard bundle missing.");
+  // The shell for a gone link too: the page itself says it is gone, in the console's own voice.
+  res.status(row ? 200 : 404).sendFile(join(WEB_DIST, "index.html"));
+});
 
 // The dashboard's fleet read: boxes + lifecycle facts (idle/max timeouts, capacity) + sleeping boxes.
 // Cached ~1.5s server-side so N tabs cost one SSH sweep.

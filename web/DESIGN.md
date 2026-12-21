@@ -2685,3 +2685,22 @@ The repository README carries the same grammar as the console, drawn as animated
 - **One word for the box.** The README and its artwork say "sandbox". "KVM microVM", libkrun and
   the guest kernel are named once, in the README's Security section, where the detail earns its
   place. The self-host prerequisites still list KVM because it is something to install.
+
+## Share & export, and the public conversation page (2026-12-21)
+
+- **One sheet, three rows, three verbs.** The thread's ⋯ menu had Copy transcript, Export transcript
+  and Export every event as three rows that each did one verb for one format. They are one item,
+  **Share & export…**, opening `ShareDialog`: a surface with a row per way out (Conversation, the
+  readable page; Transcript `.md`; Every event `.json`). Each row carries the verbs that make sense
+  for it as pills: Copy, Download (icon), Public link. The readable page is only ever a link.
+- **A live link is a tile set into its row**: the address in mono, Copy link, open, then a quiet
+  line with when the snapshot was taken and how often it was opened, Update (re-snapshot under the
+  same address) and an armed Turn off. No second dialog, no toggle switch.
+- **The public page** (`/s/<id>`, `pages/SharePage.tsx`) is the thread's two voices on a bare
+  paper column: wordmark and a Read-only pill on top, the title in the serif, "Shared … · N
+  messages", the conversation, one footnote saying it is a copy. Nothing to type into, no console
+  chrome, no API calls but its own data. The opening task leads as your first bubble (`withTask`).
+  Steps keep their names and arguments; tool output, thinking and memory notes are not in the copy.
+  A turned-off link is one surface saying so.
+- Proof: `.shots/share/` (`page-shot.mjs`, `expand-probe.mjs`, `open-sheet.js` with
+  `thread-fixture.mjs --eval-file --shot-after`), both schemes, 1440 and 390.

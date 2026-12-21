@@ -1236,7 +1236,9 @@ if (stream) {
   await page.waitForTimeout(400);
   await shot("-menu");
   const dl = page.waitForEvent("download", { timeout: 5000 });
-  await page.getByRole("menuitem", { name: /Export transcript/ }).click();
+  await page.getByRole("menuitem", { name: /Share & export/ }).click();
+  await page.waitForTimeout(600);
+  await page.locator("[data-share-row=md] button[aria-label=Download]").click();
   const d = await dl;
   const saved = `${outPrefix}-export.md`;
   await d.saveAs(saved);

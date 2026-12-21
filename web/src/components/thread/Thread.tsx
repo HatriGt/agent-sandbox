@@ -20,7 +20,8 @@ import { friendlyName, isSleeping, POLL_MS, threadTitle } from "@/lib/format";
 import { currentDiskTier, currentMemoryTier, deadlineLabel, deadlineOf, displayState, fmtDuration, offerableTiers, tierGib, usageLevel } from "@/lib/lifecycle";
 import { MemoryBumpCard } from "./MemoryCard";
 import { useMemoryToasts } from "./MemoryToast";
-import { downloadText, runStats, toJson, toMarkdown, transcriptFilename, type TranscriptFormat } from "@/lib/transcript";
+import { runStats } from "@/lib/transcript";
+import { ShareDialog } from "./ShareDialog";
 import { contextBreakdown, contextHealthOf } from "@/lib/context-health";
 import type { ContextStatus } from "./ContextRing";
 import { useAutoCompactMode } from "@/hooks/useAutoCompactMode";
@@ -1077,22 +1078,8 @@ export function Thread({
     [stick.scrollRef]
   );
 
-  // "Export transcript": the conversation as a file, Markdown for another agent to read or JSON
-  // with every event. Built here from the events the thread already holds; no round trip.
-  const exportTranscript = React.useCallback(
-    (format: TranscriptFormat) => {
-      const head = { title, machine: friendlyName(box.name), url: window.location.href };
-      const name = transcriptFilename(title, format);
-      try {
-        if (format === "json") downloadText(name, toJson(events, head), "application/json");
-        else downloadText(name, toMarkdown(events, head), "text/markdown");
-        toast.success(`Saved ${name}`);
-      } catch (e) {
-        toast.error("Could not export", { description: e instanceof Error ? e.message : String(e) });
-      }
-    },
-    [events, title, box.name]
-  );
+  // Share & export (ShareDialog): copy, download or a public link for each format, one sheet.
+  const [shareOpen, setShareOpen] = React.useState(false);
 
   // A long agent message must not drag the view to its end. Once the newest reply's first line
   // reaches the top while it is still the last thing in the thread, following stops there and the
@@ -1322,11 +1309,11 @@ export function Thread({
         onRename={rename}
         onAttach={(full) => attach(full)}
         onDestroy={destroy}
-        onCopyTranscript={async () => toMarkdown(events, { title, machine: friendlyName(box.name), url: window.location.href })}
-        onExportTranscript={exportTranscript}
+        onShare={() => setShareOpen(true)}
         onNewFromThis={newFromThis}
         events={events}
       />
+      <ShareDialog open={shareOpen} onOpenChange={setShareOpen} box={box.name} title={title} events={events} machine={friendlyName(box.name)} task={box.task} />
 
       <div className="relative flex min-h-0 flex-1">
       <div data-thread onClickCapture={onThreadClick} className={cn("flex min-h-0 min-w-0 flex-1 flex-col", ((showWorkspace && workspaceFull) || (browserOpen && browserFull && !sleeping)) && "hidden md:hidden")}>

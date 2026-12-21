@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowLeft, Check, Copy, Download, FileText, FolderTree, Globe, HardDrive, Info, Link2, ListTree, Loader2, MemoryStick, MessageCircleQuestion, MessageSquareText, Moon, MoreHorizontal, PanelRight, Pencil, Pin, PinOff, Plus, RotateCw, Square, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Copy, FolderTree, Globe, HardDrive, Info, Link2, ListTree, Loader2, MemoryStick, MessageCircleQuestion, MessageSquareText, Moon, MoreHorizontal, PanelRight, Pencil, Pin, PinOff, Plus, RotateCw, Share2, Square, Trash2 } from "lucide-react";
 import { Swap } from "@/components/ui/swap";
 import { IconSwap } from "@/components/ui/icon-swap";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -11,7 +11,6 @@ import { menuMotion } from "./MentionMenu";
 import { toast } from "sonner";
 import type { BoxView } from "@/lib/api";
 import type { TraceEvent } from "@/lib/trace";
-import type { TranscriptFormat } from "@/lib/transcript";
 import { liveActivity } from "./live-activity";
 import { fmtAgo, friendlyName, isFailedExit, isOperatorStop, roleLabel } from "@/lib/format";
 import { deadlineLabel, deadlineShort, fmtDuration, fmtUsage, type Deadline, type DisplayState } from "@/lib/lifecycle";
@@ -80,8 +79,7 @@ export function ThreadHeader({
   onRename,
   onAttach,
   onDestroy,
-  onCopyTranscript,
-  onExportTranscript,
+  onShare,
   onNewFromThis,
   events,
 }: {
@@ -139,9 +137,8 @@ export function ThreadHeader({
   onRename: (title: string) => Promise<void>;
   onAttach: (fullName: string) => void;
   onDestroy: () => Promise<void>;
-  onCopyTranscript: () => Promise<string>;
-  /** Save the conversation as a file: Markdown for people and agents, JSON with every event. */
-  onExportTranscript: (format: TranscriptFormat) => void;
+  /** The Share & export sheet: copy, download or a public link, per format (ShareDialog). */
+  onShare: () => void;
   onNewFromThis: () => void;
   /** The trace, for the pill's live activity label ("Working · Editing retry.ts"). */
   events?: TraceEvent[];
@@ -207,23 +204,6 @@ export function ThreadHeader({
       toast.success("Link copied");
     } catch (e) {
       toast.error("Could not copy the link", { description: e instanceof Error ? e.message : String(e) });
-    }
-  };
-  // The copy item's icon flips to a check for a beat — the menu may already be closed, but a
-  // reopen within the window still shows the confirmation in place.
-  const [copied, setCopied] = React.useState(false);
-  React.useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1500);
-    return () => clearTimeout(t);
-  }, [copied]);
-  const copyTranscript = async () => {
-    try {
-      await navigator.clipboard.writeText(await onCopyTranscript());
-      setCopied(true);
-      toast.success("Transcript copied as Markdown");
-    } catch (e) {
-      toast.error("Could not copy", { description: e instanceof Error ? e.message : String(e) });
     }
   };
 
@@ -676,20 +656,10 @@ export function ThreadHeader({
               <Link2 />
               Copy link
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={copyTranscript}>
-              {copied ? <Check className="text-ok" /> : <FileText />}
-              Copy transcript
-              <MenuHint>Markdown</MenuHint>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onExportTranscript("md")}>
-              <Download />
-              Export transcript
-              <MenuHint>.md · for another agent</MenuHint>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onExportTranscript("json")}>
-              <Download />
-              Export every event
-              <MenuHint>.json · tools and results</MenuHint>
+            <DropdownMenuItem onSelect={onShare}>
+              <Share2 />
+              Share & export…
+              <MenuHint>copy, download, public link</MenuHint>
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={onNewFromThis} disabled={!box.task}>
               <RotateCw />
