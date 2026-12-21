@@ -120,6 +120,9 @@ export default defineConfig({
         "/triggers",
         "/workflows.json",
         "/workflows",
+        "/shares.json",
+        // A public share link's data and files; the page itself (/s/<id>) stays with Vite.
+        "^/s/[A-Za-z0-9_-]+(/data\\.json|\\.md|\\.json)$",
       ].map((p) => [p, { target: process.env.ASB_API || "http://127.0.0.1:8787", changeOrigin: true }])
     ),
   },

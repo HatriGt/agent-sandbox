@@ -640,6 +640,25 @@ const MIGRATIONS: string[] = [
   ALTER TABLE triggers ADD COLUMN brief_json TEXT;
   ALTER TABLE triggers ADD COLUMN origin_json TEXT;
   `,
+  `
+  -- Public share links (src/shares.ts): a frozen copy of a thread anyone with the link can read.
+  -- id is 128 random bits; one live row per owner x box x kind, refreshed in place; revoked rows
+  -- stay for the audit trail and never answer again.
+  CREATE TABLE IF NOT EXISTS shares (
+    id TEXT PRIMARY KEY,
+    owner TEXT NOT NULL,
+    box TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    revoked_at INTEGER,
+    views INTEGER NOT NULL DEFAULT 0,
+    last_viewed_at INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS shares_owner_box ON shares(owner, box, kind);
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

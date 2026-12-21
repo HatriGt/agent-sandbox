@@ -42,11 +42,14 @@ function AppMotion({ children }: { children: ReactNode }) {
 const Landing = lazy(lazyRetry(() => import("./pages/Landing")));
 const SignInPage = lazy(lazyRetry(() => import("./pages/Auth").then((m) => ({ default: m.SignInPage }))));
 const SignUpPage = lazy(lazyRetry(() => import("./pages/Auth").then((m) => ({ default: m.SignUpPage }))));
+// A public share link's readable page (src/shares.ts): no console, no token.
+const SharePage = lazy(lazyRetry(() => import("./pages/SharePage")));
 
 const router = createBrowserRouter([
   { path: "/", element: <Landing />, errorElement: <RouteError /> },
   { path: "/signin", element: <SignInPage />, errorElement: <RouteError /> },
   { path: "/signup", element: <SignUpPage />, errorElement: <RouteError /> },
+  { path: "/s/:id", element: <SharePage />, errorElement: <RouteError /> },
   {
     path: "/dashboard/*",
     errorElement: <RouteError />,

@@ -1253,6 +1253,10 @@ export const api = {
   setDisk: (session: string, disk: string, opts: { continue?: boolean } = {}) =>
     post<{ ok: true; disk: string; paused: boolean; continued: boolean }>("/disk.json", { box: session, disk, continue: !!opts.continue }),
   rename: (session: string, title: string) => post<{ title: string }>("/rename.json", { box: session, title }),
+  /** Public share links of a thread (src/shares.ts): the live ones, share (or refresh), stop sharing. */
+  shares: (box: string, signal?: AbortSignal) => fetch(url("/shares.json", { box }), { headers: authHeaders, signal }).then(parse<{ shares: ShareLink[] }>),
+  share: (box: string, kind: ShareKind, title?: string, task?: string) => post<{ share: ShareLink }>("/shares.json", { box, kind, ...(title ? { title } : {}), ...(task ? { task } : {}) }),
+  unshare: (id: string) => fetch(url("/shares.json", { id }), { method: "DELETE", headers: authHeaders }).then(parse<{ ok: true }>),
   /** Every workspace file (flat paths) for the explorer tree. */
   tree: (session: string, signal?: AbortSignal) =>
     fetch(url("/tree.json", { box: session }), { headers: authHeaders, signal }).then(parse<{ files: string[]; total: number; truncated: boolean }>),
@@ -2062,4 +2066,20 @@ export function prewakeHint(box?: string): void {
   if (Date.now() - t < 90_000) return;
   prewoke.set(key, Date.now());
   void api.prewake(box).catch(() => {});
+}
+
+/** A public share link: `chat` is the readable page, `md` / `json` the transcript files. */
+export type ShareKind = "chat" | "md" | "json";
+export interface ShareLink {
+  id: string;
+  box: string;
+  kind: ShareKind;
+  title: string;
+  path: string;
+  url: string;
+  bytes: number;
+  createdAt: number;
+  updatedAt: number;
+  views: number;
+  lastViewedAt: number | null;
 }

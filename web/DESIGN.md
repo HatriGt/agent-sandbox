@@ -2685,3 +2685,25 @@ The repository README carries the same grammar as the console, drawn as animated
 - **One word for the box.** The README and its artwork say "sandbox". "KVM microVM", libkrun and
   the guest kernel are named once, in the README's Security section, where the detail earns its
   place. The self-host prerequisites still list KVM because it is something to install.
+
+## Share & export, and the public conversation page (2026-12-21)
+
+- **One format at a time.** The ⋯ menu's three rows (Copy transcript, Export transcript, Export
+  every event) became one item, **Share & export…**, opening `ShareDialog`. The first version
+  stacked a row per format, each with its own nested link tile, facts line and red Turn off: three
+  boxes in a box, repeated chrome, colour on a non-state. Rejected (2026-12-21). Now: a full-width
+  `Segmented` picks Conversation / Markdown / JSON (an ink dot marks a format with a live link);
+  under it a **preview surface** shows exactly what leaves the thread (a miniature page, or the
+  file's first lines in mono, faded), with Copy and Download as pills in its footer where a file
+  makes sense; then **one link field** that keeps its shape in both states: a hairline pill holding
+  "Not shared" + the filled **Create link**, or the address + the filled **Copy link**. One quiet
+  line under it: when the copy was taken, views, Update, Open, and an armed ghost Turn off. The
+  sheet is the same height on every tab and in both states.
+- **The public page** (`/s/<id>`, `pages/SharePage.tsx`) is the thread's two voices on a bare
+  paper column: wordmark and a Read-only pill on top, the title in the serif, "Shared … · N
+  messages", the conversation, one footnote saying it is a copy. Nothing to type into, no console
+  chrome, no API calls but its own data. The opening task leads as your first bubble (`withTask`).
+  Steps keep their names and arguments; tool output, thinking and memory notes are not in the copy.
+  A turned-off link is one surface saying so.
+- Proof: `.shots/share/` (`page-shot.mjs`, `expand-probe.mjs`, `open-sheet.js` with
+  `thread-fixture.mjs --eval-file --shot-after`), both schemes, 1440 and 390.
