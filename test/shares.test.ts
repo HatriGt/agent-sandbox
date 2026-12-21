@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { openMemoryDb } from "../src/db.ts";
-import { buildShareBody, chatEvents, getShare, isShareId, listShares, newShareId, noteShareView, revokeShare, sharePath, upsertShare, type ChatShare } from "../src/shares.ts";
+import { buildShareBody, chatEvents, getShare, isShareId, lastTurn, listShares, newShareId, noteShareView, revokeShare, sharePath, upsertShare, type ChatShare } from "../src/shares.ts";
 import { cspKindForPath, securityHeaders } from "../src/security-headers.ts";
 import type { TraceEvent } from "../src/trace.ts";
 import { withTask } from "../src/transcript-format.ts";
@@ -117,4 +117,34 @@ test("the opening task joins the transcript once, after the session line, and on
   assert.equal(withTask(log, ""), log);
   const opensWithYou: TraceEvent[] = [{ kind: "you", text: "the task as logged" }, { kind: "say", text: "ok" }];
   assert.equal(withTask(opensWithYou, "the task"), opensWithYou, "a log that opens with a you turn keeps it");
+});
+
+test("a turn link carries only the last exchange, with the question an answer replies to", () => {
+  const two: TraceEvent[] = [
+    ...EVENTS,
+    { kind: "you", text: "Now add a test", at: 10 },
+    { kind: "say", text: "Added login.test.ts.", at: 11 },
+  ];
+  assert.deepEqual(lastTurn(two).map((e) => e.kind), ["you", "say"]);
+  const asked: TraceEvent[] = [...two, { kind: "ask", text: "Push it?" }, { kind: "lifecycle", label: "waiting" }, { kind: "you", text: "yes" }, { kind: "say", text: "Pushed." }];
+  assert.deepEqual(lastTurn(asked).map((e) => e.kind), ["ask", "lifecycle", "you", "say"]);
+  const body = JSON.parse(buildShareBody("turn", two, "Login fix")) as ChatShare;
+  assert.equal(JSON.stringify(body.events).includes("Fix the login bug"), false, "earlier turns stay out");
+  assert.equal(sharePath("abc", "turn"), "/s/abc");
+});
+
+test("a turn link is frozen: the same exchange reuses it, a later one gets its own", () => {
+  const db = openMemoryDb();
+  const t1: TraceEvent[] = [{ kind: "you", text: "one", at: 1 }, { kind: "say", text: "first", at: 2 }];
+  const t2: TraceEvent[] = [...t1, { kind: "you", text: "two", at: 3 }, { kind: "say", text: "second", at: 4 }];
+  const a = upsertShare(db, { owner: "o", box: "b", kind: "turn", title: "T", body: buildShareBody("turn", t1, "T") });
+  const again = upsertShare(db, { owner: "o", box: "b", kind: "turn", title: "T", body: buildShareBody("turn", t1, "T", new Date(5)) });
+  assert.equal(again.id, a.id);
+  const b = upsertShare(db, { owner: "o", box: "b", kind: "turn", title: "T", body: buildShareBody("turn", t2, "T") });
+  assert.notEqual(b.id, a.id);
+  assert.match(getShare(db, a.id)!.body, /first/);
+  assert.doesNotMatch(getShare(db, a.id)!.body, /second/);
+  const chat = upsertShare(db, { owner: "o", box: "b", kind: "chat", title: "T", body: buildShareBody("chat", t2, "T") });
+  assert.notEqual(chat.id, a.id, "the whole-conversation link is its own row");
+  assert.equal(listShares(db, "o", "b").length, 3);
 });

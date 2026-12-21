@@ -7,6 +7,9 @@
  *            someone shares to show the conversation should not also publish file contents.
  *  - `md`    the Markdown transcript at /s/<id>.md (src/transcript-format.ts toMarkdown).
  *  - `json`  every event at /s/<id>.json, tool results included; the share sheet says so.
+ *  - `turn`  the same page for one exchange: the last message you sent and what followed it (the
+ *            Done pill's link button). Frozen per exchange: sharing the same exchange again gives
+ *            the same link; a later exchange gets its own, and the earlier link keeps its own turn.
  *
  * The controller builds the copy from its own redacted transcript, never from text the browser
  * posts, so a link can only ever carry what the thread really said. Sharing again refreshes the
@@ -20,8 +23,10 @@ import type { Db } from "./db.js";
 import type { TraceEvent } from "./trace.js";
 import { toJson, toMarkdown } from "./transcript-format.js";
 
-export type ShareKind = "chat" | "md" | "json";
-export const SHARE_KINDS: readonly ShareKind[] = ["chat", "md", "json"];
+export type ShareKind = "chat" | "md" | "json" | "turn";
+export const SHARE_KINDS: readonly ShareKind[] = ["chat", "md", "json", "turn"];
+/** Kinds read as the conversation page (/s/<id> + data.json) rather than as a file. */
+export const isPageKind = (k: ShareKind): boolean => k === "chat" || k === "turn";
 export const isShareKind = (k: unknown): k is ShareKind => typeof k === "string" && (SHARE_KINDS as readonly string[]).includes(k);
 
 /** A copy larger than this is refused rather than stored (a runaway log, not a conversation). */
@@ -32,7 +37,25 @@ export const newShareId = (): string => randomBytes(16).toString("base64url");
 export const isShareId = (s: string): boolean => /^[A-Za-z0-9_-]{22}$/.test(s);
 
 /** Where a share is read: the page for `chat`, the file itself for the other two. */
-export const sharePath = (id: string, kind: ShareKind): string => (kind === "chat" ? `/s/${id}` : `/s/${id}.${kind}`);
+export const sharePath = (id: string, kind: ShareKind): string => (isPageKind(kind) ? `/s/${id}` : `/s/${id}.${kind}`);
+
+/**
+ * The last exchange: from the last message you sent to the end. An answer to the agent's question
+ * is a message you sent too; the question comes with it so the answer reads in context.
+ */
+export function lastTurn(events: TraceEvent[]): TraceEvent[] {
+  let i = events.map((e) => e.kind).lastIndexOf("you");
+  if (i < 0) return events;
+  for (let j = i - 1; j >= 0; j--) {
+    const k = events[j].kind;
+    if (k === "ask") {
+      i = j;
+      break;
+    }
+    if (k !== "lifecycle") break;
+  }
+  return events.slice(i);
+}
 
 /** What the readable page draws. */
 export interface ChatShare {
@@ -40,6 +63,8 @@ export interface ChatShare {
   title: string;
   sharedAt: string;
   events: TraceEvent[];
+  /** Set on a `turn` copy: the page says it is one exchange from a longer conversation. */
+  part?: "turn";
 }
 
 /**
@@ -78,7 +103,7 @@ export function chatEvents(events: TraceEvent[]): TraceEvent[] {
 export function buildShareBody(kind: ShareKind, events: TraceEvent[], title: string, now = new Date()): string {
   if (kind === "md") return toMarkdown(events, { title });
   if (kind === "json") return toJson(events, { title }, now);
-  const body: ChatShare = { format: "agent-sandbox/share@1", title, sharedAt: now.toISOString(), events: chatEvents(events) };
+  const body: ChatShare = { format: "agent-sandbox/share@1", title, sharedAt: now.toISOString(), events: chatEvents(kind === "turn" ? lastTurn(events) : events), ...(kind === "turn" ? { part: "turn" as const } : {}) };
   return JSON.stringify(body);
 }
 
@@ -108,6 +133,18 @@ export interface ShareView {
   updatedAt: number;
   views: number;
   lastViewedAt: number | null;
+  /** A `turn` link's message, first line, so the sheet can tell one exchange from another. */
+  lead?: string;
+}
+
+/** The first message a page copy opens with, one line, short. */
+function leadOf(body: string): string | undefined {
+  try {
+    const you = (JSON.parse(body) as ChatShare).events.find((e) => e.kind === "you");
+    return you && you.kind === "you" ? you.text.trim().split("\n")[0].slice(0, 120) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export const shareView = (r: ShareRow): ShareView => ({
@@ -121,6 +158,7 @@ export const shareView = (r: ShareRow): ShareView => ({
   updatedAt: r.updated_at,
   views: r.views,
   lastViewedAt: r.last_viewed_at,
+  ...(r.kind === "turn" ? { lead: leadOf(r.body) } : {}),
 });
 
 /**
@@ -128,6 +166,7 @@ export const shareView = (r: ShareRow): ShareView => ({
  * refreshes the copy and keeps the address, so a link already sent shows the newer conversation.
  */
 export function upsertShare(db: Db, s: { owner: string; box: string; kind: ShareKind; title: string; body: string }, now = Date.now()): ShareRow {
+  if (s.kind === "turn") return upsertTurn(db, s, now);
   const live = db
     .prepare(`SELECT id FROM shares WHERE owner = ? AND box = ? AND kind = ? AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`)
     .get(s.owner, s.box, s.kind) as { id: string } | undefined;
@@ -137,6 +176,28 @@ export function upsertShare(db: Db, s: { owner: string; box: string; kind: Share
   }
   const id = newShareId();
   db.prepare(`INSERT INTO shares (id, owner, box, kind, title, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(id, s.owner, s.box, s.kind, s.title, s.body, now, now);
+  return getShare(db, id)!;
+}
+
+/**
+ * A `turn` link never changes what it shows: the same exchange shared again reuses its link (the
+ * events match), anything else is a new link. The earlier ones stay as they were.
+ */
+function upsertTurn(db: Db, s: { owner: string; box: string; title: string; body: string }, now: number): ShareRow {
+  const events = (b: string): string => {
+    try {
+      return JSON.stringify((JSON.parse(b) as ChatShare).events);
+    } catch {
+      return "";
+    }
+  };
+  const want = events(s.body);
+  const same = (db.prepare(`SELECT id, body FROM shares WHERE owner = ? AND box = ? AND kind = 'turn' AND revoked_at IS NULL`).all(s.owner, s.box) as { id: string; body: string }[]).find(
+    (r) => events(r.body) === want,
+  );
+  if (same) return getShare(db, same.id)!;
+  const id = newShareId();
+  db.prepare(`INSERT INTO shares (id, owner, box, kind, title, body, created_at, updated_at) VALUES (?, ?, ?, 'turn', ?, ?, ?, ?)`).run(id, s.owner, s.box, s.title, s.body, now, now);
   return getShare(db, id)!;
 }
 

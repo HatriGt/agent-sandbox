@@ -77,7 +77,7 @@ export function RunPill({
   context?: ContextHealth | null;
   onCopy?: () => Promise<string>;
   onAgain?: () => void;
-  /** Creates (or refreshes) the conversation's public link and resolves to its URL; the pill copies it. */
+  /** Creates the public link to the last exchange (your last message and the reply) and resolves to its URL; the pill copies it. */
   onShare?: () => Promise<string>;
   /** The trace, so a finished WATCH reads "Stopped watching <target> · 12m" instead of "Run interrupted". */
   events?: TraceEvent[];
@@ -111,7 +111,7 @@ export function RunPill({
       const { text, copied } = await copyWhenReady(onShare());
       if (copied) {
         setShared("copied");
-        toast.success("Public link copied", { description: "Read-only. Turn it off under ⋯ → Share & export." });
+        toast.success("Link to this reply copied", { description: "Your last message and the reply, read-only. Turn it off under ⋯ → Share & export." });
         window.setTimeout(() => setShared("idle"), 1600);
       } else {
         setShared("idle");
@@ -285,7 +285,7 @@ export function RunPill({
             onClick={share}
             icon={shared === "busy" ? <LoaderCircle className="animate-spin" /> : shared === "copied" ? <Check className="text-ok" /> : <Link2 />}
             label={shared === "copied" ? "Link copied" : "Copy public link"}
-            title="Copy a public, read-only link to this conversation"
+            title="Copy a public, read-only link to your last message and this reply"
           />
         )}
         {onAgain && <Action onClick={onAgain} icon={<RotateCw />} label="Run again" title="Run again — new machine, same brief and repositories" />}

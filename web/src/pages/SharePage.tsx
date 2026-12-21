@@ -16,6 +16,7 @@ interface ChatShare {
   title: string;
   sharedAt: string;
   events: TraceEvent[];
+  part?: "turn";
 }
 
 type ToolEvent = Extract<TraceEvent, { kind: "tool" }>;
@@ -115,7 +116,7 @@ export default function SharePage() {
               <div className="pt-10 pb-8">
                 <h1 className="font-serif text-[2rem] leading-[1.15] tracking-[-0.01em] text-balance">{state.share.title}</h1>
                 <p className="text-muted-foreground mt-2.5 text-meta tabular-nums">
-                  Shared {new Date(state.share.sharedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · {turns} {turns === 1 ? "message" : "messages"}
+                  Shared {new Date(state.share.sharedAt).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} · {state.share.part === "turn" ? "one reply from a longer conversation" : `${turns} ${turns === 1 ? "message" : "messages"}`}
                 </p>
               </div>
               <ol className="flex flex-col gap-3" aria-label="Conversation">

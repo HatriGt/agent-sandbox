@@ -2069,7 +2069,7 @@ export function prewakeHint(box?: string): void {
 }
 
 /** A public share link: `chat` is the readable page, `md` / `json` the transcript files. */
-export type ShareKind = "chat" | "md" | "json";
+export type ShareKind = "chat" | "md" | "json" | "turn";
 export interface ShareLink {
   id: string;
   box: string;
@@ -2082,4 +2082,6 @@ export interface ShareLink {
   updatedAt: number;
   views: number;
   lastViewedAt: number | null;
+  /** A single-exchange link's message, first line. */
+  lead?: string;
 }

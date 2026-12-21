@@ -684,7 +684,7 @@ await page.route("**/*", async (route) => {
       return json(route, { ok: true });
     case "/shares.json": {
       if (route.request().method() === "POST") { await new Promise((r) => setTimeout(r, 400)); const id = "Xq3vN9pLw2RtYc7KbM4sAe"; return json(route, { share: { id, box: NAME, kind: "chat", title: "Sliding-window rate limiter", path: `/s/${id}`, url: `https://agent-sandbox.ajeethkumar.dev/s/${id}`, bytes: 9000, createdAt: Date.now(), updatedAt: Date.now(), views: 0, lastViewedAt: null } }); }
-      return json(route, { shares: [] });
+      return json(route, { shares: flags.includes("--turn-links") ? [{ id: "Rl_C8JP7dsqSG8rFBey0ug", box: NAME, kind: "turn", title: "Sliding-window rate limiter", path: "/s/Rl_C8JP7dsqSG8rFBey0ug", url: "https://agent-sandbox.ajeethkumar.dev/s/Rl_C8JP7dsqSG8rFBey0ug", bytes: 495, createdAt: Date.now() - 3600_000, updatedAt: Date.now() - 3600_000, views: 3, lastViewedAt: null, lead: "Can you also make the bucket count configurable per route?" }, { id: "Ab_C8JP7dsqSG8rFBey0ug", box: NAME, kind: "turn", title: "Sliding-window rate limiter", path: "/s/Ab_C8JP7dsqSG8rFBey0ug", url: "https://agent-sandbox.ajeethkumar.dev/s/Ab_C8JP7dsqSG8rFBey0ug", bytes: 495, createdAt: Date.now() - 600_000, updatedAt: Date.now() - 600_000, views: 0, lastViewedAt: null, lead: "Why fail open on Redis errors instead of closed?" }] : [] });
     }
     case "/workflows.json":
       return json(route, { limits: {}, dir: ".agent-sandbox/workflows", workflows: [] });
