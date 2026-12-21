@@ -2688,14 +2688,17 @@ The repository README carries the same grammar as the console, drawn as animated
 
 ## Share & export, and the public conversation page (2026-12-21)
 
-- **One sheet, three rows, three verbs.** The thread's ⋯ menu had Copy transcript, Export transcript
-  and Export every event as three rows that each did one verb for one format. They are one item,
-  **Share & export…**, opening `ShareDialog`: a surface with a row per way out (Conversation, the
-  readable page; Transcript `.md`; Every event `.json`). Each row carries the verbs that make sense
-  for it as pills: Copy, Download (icon), Public link. The readable page is only ever a link.
-- **A live link is a tile set into its row**: the address in mono, Copy link, open, then a quiet
-  line with when the snapshot was taken and how often it was opened, Update (re-snapshot under the
-  same address) and an armed Turn off. No second dialog, no toggle switch.
+- **One format at a time.** The ⋯ menu's three rows (Copy transcript, Export transcript, Export
+  every event) became one item, **Share & export…**, opening `ShareDialog`. The first version
+  stacked a row per format, each with its own nested link tile, facts line and red Turn off: three
+  boxes in a box, repeated chrome, colour on a non-state. Rejected (2026-12-21). Now: a full-width
+  `Segmented` picks Conversation / Markdown / JSON (an ink dot marks a format with a live link);
+  under it a **preview surface** shows exactly what leaves the thread (a miniature page, or the
+  file's first lines in mono, faded), with Copy and Download as pills in its footer where a file
+  makes sense; then **one link field** that keeps its shape in both states: a hairline pill holding
+  "Not shared" + the filled **Create link**, or the address + the filled **Copy link**. One quiet
+  line under it: when the copy was taken, views, Update, Open, and an armed ghost Turn off. The
+  sheet is the same height on every tab and in both states.
 - **The public page** (`/s/<id>`, `pages/SharePage.tsx`) is the thread's two voices on a bare
   paper column: wordmark and a Read-only pill on top, the title in the serif, "Shared … · N
   messages", the conversation, one footnote saying it is a copy. Nothing to type into, no console

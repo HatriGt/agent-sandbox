@@ -1,31 +1,26 @@
 import * as React from "react";
+import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { Check, Copy, Download, ExternalLink, Globe, Link2, Loader2, RefreshCw } from "lucide-react";
+import { Check, Copy, Download, ExternalLink, Loader2, RefreshCw } from "lucide-react";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { ArmButton } from "@/components/ui/arm-button";
+import { Segmented } from "@/components/ui/segmented";
 import { api, type ShareKind, type ShareLink } from "@/lib/api";
+import { useReducedMotion } from "@/lib/motion-pref";
 import type { TraceEvent } from "@/lib/trace";
 import { downloadText, toJson, toMarkdown, transcriptFilename, withTask, type TranscriptFormat } from "@/lib/transcript";
 import { cn } from "@/lib/utils";
 
 /**
- * Share & export, one sheet. Each way out of a thread is one row, and every row offers the same
- * three verbs where they make sense: Copy (to your clipboard), Download (a file), Public link (a
- * frozen copy anyone with the address can read, src/shares.ts). It replaced three menu rows (Copy
- * transcript, Export transcript, Export every event) that each did one of those for one format.
+ * Share & export, one format at a time. A segmented control picks the format; under it, a preview
+ * of exactly what leaves the thread (with Copy / Download set into its corner where a file makes
+ * sense), then ONE link field that is the same shape shared or not: "Create link" inside it before,
+ * the address and "Copy" after. A dot on a segment says that format has a live link.
  */
-interface Row {
-  kind: ShareKind;
-  name: string;
-  hint: string;
-  /** Local copy/download; the readable page is only ever a link. */
-  file?: TranscriptFormat;
-}
-
-const ROWS: Row[] = [
-  { kind: "chat", name: "Conversation", hint: "A page anyone with the link can read. Your messages and the replies, steps by name; tool output stays private." },
-  { kind: "md", name: "Transcript", hint: "Markdown, tool work folded. For a PR, a ticket or another agent.", file: "md" },
-  { kind: "json", name: "Every event", hint: "JSON with each tool call and its full output, as the agent saw it.", file: "json" },
+const FORMATS: { kind: ShareKind; label: string; file?: TranscriptFormat; note: string }[] = [
+  { kind: "chat", label: "Conversation", note: "Your messages and the replies, steps by name. Tool output stays private." },
+  { kind: "md", label: "Markdown", file: "md", note: "Tool work folded into a list. For a PR, a ticket or another agent." },
+  { kind: "json", label: "JSON", file: "json", note: "Every event, each tool call with its full output." },
 ];
 
 export function ShareDialog({
@@ -46,49 +41,50 @@ export function ShareDialog({
   /** The run's opening task: the log does not carry it, the box does (withTask). */
   task?: string;
 }) {
+  const [kind, setKind] = React.useState<ShareKind>("chat");
   const [links, setLinks] = React.useState<Partial<Record<ShareKind, ShareLink>>>({});
-  const [busy, setBusy] = React.useState<ShareKind | null>(null);
+  const [busy, setBusy] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
+  const all = React.useMemo(() => withTask(events, task), [events, task]);
+  const fmt = FORMATS.find((f) => f.kind === kind)!;
+  const link = links[kind];
 
   React.useEffect(() => {
     if (!open) return;
     const ctrl = new AbortController();
     api
       .shares(box, ctrl.signal)
-      .then((r) => {
-        setLinks(Object.fromEntries(r.shares.map((s) => [s.kind, s])));
-        setLoaded(true);
-      })
-      .catch(() => setLoaded(true));
+      .then((r) => setLinks(Object.fromEntries(r.shares.map((s) => [s.kind, s]))))
+      .catch(() => {})
+      .finally(() => setLoaded(true));
     return () => ctrl.abort();
   }, [open, box]);
 
-  const text = (f: TranscriptFormat) => {
+  const fileText = (f: TranscriptFormat) => {
     const head = { title, machine, url: window.location.href };
-    const all = withTask(events, task);
     return f === "json" ? toJson(all, head) : toMarkdown(all, head);
   };
 
-  const share = async (kind: ShareKind) => {
-    setBusy(kind);
+  const share = async () => {
+    setBusy(true);
     try {
-      const { share } = await api.share(box, kind, title, task);
       const had = !!links[kind];
+      const { share } = await api.share(box, kind, title, task);
       setLinks((l) => ({ ...l, [kind]: share }));
-      const copied = await copyText(share.url);
-      toast.success(had ? "Link updated with the latest conversation" : copied ? "Public link copied" : "Public link ready");
+      if (had) toast.success("Link updated with the latest conversation");
+      else toast.success((await copyText(share.url)) ? "Link created and copied" : "Link created");
     } catch (e) {
       toast.error("Could not share", { description: e instanceof Error ? e.message : String(e) });
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
-  const unshare = async (link: ShareLink) => {
+  const unshare = async (l: ShareLink) => {
     try {
-      await api.unshare(link.id);
-      setLinks((l) => ({ ...l, [link.kind]: undefined }));
-      toast.success("Link turned off. Anyone who opens it now sees nothing.");
+      await api.unshare(l.id);
+      setLinks((x) => ({ ...x, [l.kind]: undefined }));
+      toast.success("Link turned off");
     } catch (e) {
       toast.error("Could not turn the link off", { description: e instanceof Error ? e.message : String(e) });
     }
@@ -96,131 +92,203 @@ export function ShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent title="Share & export" description="Keep a copy for yourself, or make a read-only link. A link shows the conversation as it is now; nobody who opens it can change anything." className="sm:max-w-[34rem]">
-        <ul className="surface divide-y overflow-hidden" data-share-sheet>
-          {ROWS.map((r) => (
-            <ShareRow key={r.kind} row={r} link={links[r.kind]} loaded={loaded} busy={busy === r.kind} onShare={() => share(r.kind)} onUnshare={unshare} text={r.file ? () => text(r.file!) : undefined} filename={r.file ? transcriptFilename(title, r.file) : undefined} />
-          ))}
-        </ul>
-        <p className="text-muted-foreground mt-3 text-micro">Links are unlisted: a long random address, never linked from anywhere, and marked so search engines leave them out. Anyone you send one to can pass it on, so turn it off when you are done.</p>
+      <DialogContent title="Share" description="Read-only. A link shows the conversation as it is now." className="sm:max-w-[30rem]" onOpenAutoFocus={(e) => e.preventDefault()}>
+        <div className="flex flex-col gap-4 pb-1" data-share-sheet data-kind={kind}>
+          <Segmented<ShareKind>
+            value={kind}
+            onChange={setKind}
+            ariaLabel="Format"
+            className="w-full [&>button]:flex-1 [&>button]:justify-center"
+            options={FORMATS.map((f) => ({
+              value: f.kind,
+              label: (
+                <span className="inline-flex items-center gap-1.5">
+                  {f.label}
+                  {links[f.kind] && <span className="bg-foreground/70 size-1.5 rounded-full" aria-label="shared" />}
+                </span>
+              ),
+            }))}
+          />
+
+          <Preview kind={kind} events={all} title={title} file={fmt.file} fileText={fileText} />
+          <p className="text-muted-foreground -mt-2 px-1 text-micro">{fmt.note}</p>
+
+          <LinkField link={link} loaded={loaded} busy={busy} onCreate={share} onRefresh={share} onUnshare={unshare} />
+        </div>
       </DialogContent>
     </Dialog>
   );
 }
 
-function ShareRow({
-  row,
-  link,
-  loaded,
-  busy,
-  onShare,
-  onUnshare,
-  text,
-  filename,
-}: {
-  row: Row;
-  link?: ShareLink;
-  loaded: boolean;
-  busy: boolean;
-  onShare: () => void;
-  onUnshare: (l: ShareLink) => Promise<void>;
-  text?: () => string;
-  filename?: string;
-}) {
-  const [copied, setCopied] = React.useState(false);
-  const copy = async () => {
-    if (!text) return;
-    if (await copyText(text())) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    } else toast.error("The browser blocked the clipboard");
-  };
-  const download = () => {
-    if (!text || !filename) return;
-    try {
-      downloadText(filename, text(), row.file === "json" ? "application/json" : "text/markdown");
-      toast.success(`Saved ${filename}`);
-    } catch (e) {
-      toast.error("Could not export", { description: e instanceof Error ? e.message : String(e) });
-    }
-  };
-  return (
-    <li className="flex flex-col gap-2.5 px-4 py-3.5" data-share-row={row.kind}>
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="text-foreground text-meta font-medium">
-            {row.name}
-            {row.file && <span className="text-muted-foreground ml-1.5 font-mono text-micro font-normal">.{row.file}</span>}
-          </p>
-          <p className="text-muted-foreground mt-0.5 text-micro">{row.hint}</p>
-        </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {text && (
-            <Pill onClick={copy} label={copied ? "Copied" : "Copy"} icon={copied ? <Check className="text-ok" /> : <Copy />} />
-          )}
-          {text && <Pill onClick={download} label="Download" icon={<Download />} iconOnly />}
-          {!link && <Pill onClick={onShare} label="Public link" icon={busy ? <Loader2 className="animate-spin" /> : <Globe />} disabled={busy || !loaded} />}
-        </div>
-      </div>
-      {link && <LinkTile link={link} busy={busy} onRefresh={onShare} onUnshare={() => onUnshare(link)} />}
-    </li>
-  );
-}
+/** What leaves the thread, drawn small: the page for a conversation, the file's first lines otherwise. */
+function Preview({ kind, events, title, file, fileText }: { kind: ShareKind; events: TraceEvent[]; title: string; file?: TranscriptFormat; fileText: (f: TranscriptFormat) => string }) {
+  const still = useReducedMotion();
+  const you = events.find((e) => e.kind === "you")?.text.trim() ?? "";
+  const say = events.find((e) => e.kind === "say")?.text.trim() ?? "";
+  const steps = events.filter((e) => e.kind === "tool").length;
+  const turns = events.filter((e) => e.kind === "you").length;
+  const head = React.useMemo(() => {
+    if (!file) return "";
+    // The JSON preview is the head of the real file without serialising every event for it.
+    const text = file === "json" ? toJson(events.slice(0, 3), { title }) : toMarkdown(events.slice(0, 12), { title });
+    return text.split("\n").slice(0, 12).join("\n");
+  }, [file, events, title]);
 
-/** The live link, set into the row: the address, its two moves, when it was taken, and the off switch. */
-function LinkTile({ link, busy, onRefresh, onUnshare }: { link: ShareLink; busy: boolean; onRefresh: () => void; onUnshare: () => Promise<void> }) {
-  const [copied, setCopied] = React.useState(false);
-  const shown = link.url.replace(/^https?:\/\//, "");
   return (
-    <div className="tile flex flex-col gap-2 rounded-xl px-3 py-2.5" data-share-link={link.kind}>
-      <div className="flex items-center gap-2">
-        <Link2 className="text-muted-foreground size-3.5 shrink-0" aria-hidden />
-        <span className="text-foreground min-w-0 flex-1 truncate font-mono text-micro" title={link.url}>
-          {shown}
-        </span>
-        <Pill
-          onClick={async () => {
-            if (await copyText(link.url)) {
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 1500);
-            }
-          }}
-          label={copied ? "Copied" : "Copy link"}
-          icon={copied ? <Check className="text-ok" /> : <Copy />}
-        />
-        <a href={link.url} target="_blank" rel="noreferrer noopener" className="pill text-muted-foreground hover:text-foreground grid size-7 shrink-0 place-items-center rounded-full [&_svg]:size-3.5" aria-label="Open the link">
-          <ExternalLink />
-        </a>
+    <div className="surface relative overflow-hidden p-1" data-share-preview>
+      <div className="tile flex flex-col overflow-hidden rounded-xl">
+      <div className="relative h-36 overflow-hidden">
+        <AnimatePresence mode="popLayout" initial={false}>
+          <motion.div
+            key={kind}
+            initial={still ? false : { opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={still ? undefined : { opacity: 0, y: -6 }}
+            transition={{ duration: 0.18, ease: [0.2, 0, 0, 1] }}
+            className="absolute inset-0"
+          >
+            {kind === "chat" ? (
+              <div className="flex flex-col gap-2.5 px-4 pt-3.5">
+                <p className="text-foreground truncate font-serif text-[1.05rem] leading-tight">{title}</p>
+                {you && (
+                  <div className="you-bubble text-foreground ml-auto max-w-[80%] rounded-xl rounded-br-sm px-2.5 py-1.5 text-micro leading-snug">
+                    <p className="line-clamp-2">{you}</p>
+                  </div>
+                )}
+                {say && (
+                  <div className="flex flex-col gap-1">
+                    <span className="text-muted-foreground inline-flex items-center gap-1.5 text-[0.65rem] font-medium">
+                      <span className="agent-mark" aria-hidden />
+                      Agent
+                    </span>
+                    <p className="text-foreground/85 line-clamp-3 text-micro leading-snug">{say.replace(/[#*`>|_-]+/g, " ").replace(/\s+/g, " ")}</p>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <pre className="text-muted-foreground px-4 pt-3.5 font-mono text-[0.68rem] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">{head}</pre>
+            )}
+          </motion.div>
+        </AnimatePresence>
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-(--viz-tile) to-transparent" aria-hidden />
       </div>
-      <div className="text-muted-foreground flex items-center gap-2 text-micro">
-        <span className="min-w-0 flex-1 truncate tabular-nums">
-          Snapshot {when(link.updatedAt)} · {link.views === 0 ? "not opened yet" : `opened ${link.views} ${link.views === 1 ? "time" : "times"}`}
-        </span>
-        <button type="button" onClick={onRefresh} disabled={busy} className="hover:text-foreground inline-flex cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 disabled:opacity-50">
-          <RefreshCw className={cn("size-3", busy && "animate-spin")} aria-hidden />
-          Update
-        </button>
-        <ArmButton onConfirm={onUnshare} label="Turn off" armedLabel="Turn off link?" size="xs" />
+        <div className="flex h-10 shrink-0 items-center gap-1 border-t pr-1.5 pl-4">
+          <span className="text-muted-foreground mr-auto text-micro tabular-nums">
+            {turns} {turns === 1 ? "message" : "messages"} · {steps} {steps === 1 ? "step" : "steps"}
+          </span>
+          {file && <FileActions file={file} title={title} fileText={fileText} />}
+        </div>
       </div>
     </div>
   );
 }
 
-function Pill({ onClick, label, icon, disabled, iconOnly }: { onClick: () => void; label: string; icon: React.ReactNode; disabled?: boolean; iconOnly?: boolean }) {
+function FileActions({ file, title, fileText }: { file: TranscriptFormat; title: string; fileText: (f: TranscriptFormat) => string }) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    if (await copyText(fileText(file))) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } else toast.error("The browser blocked the clipboard");
+  };
+  const download = () => {
+    const name = transcriptFilename(title, file);
+    try {
+      downloadText(name, fileText(file), file === "json" ? "application/json" : "text/markdown");
+      toast.success(`Saved ${name}`);
+    } catch (e) {
+      toast.error("Could not export", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={iconOnly ? label : undefined}
-      className={cn(
-        "pill text-foreground inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full text-micro font-medium disabled:cursor-default disabled:opacity-50 [&_svg]:size-3.5",
-        iconOnly ? "w-7 justify-center" : "px-2.5"
-      )}
-    >
+    <>
+      <PillButton onClick={copy} label={copied ? "Copied" : "Copy"} icon={copied ? <Check className="text-ok" /> : <Copy />} />
+      <PillButton onClick={download} label="Download" icon={<Download />} />
+    </>
+  );
+}
+
+/**
+ * The link, one shape in both states so the sheet never jumps: a hairline field holding the address
+ * (or "Not shared") with the one filled action inside it, and a quiet line of facts and moves under it.
+ */
+function LinkField({
+  link,
+  loaded,
+  busy,
+  onCreate,
+  onRefresh,
+  onUnshare,
+}: {
+  link?: ShareLink;
+  loaded: boolean;
+  busy: boolean;
+  onCreate: () => void;
+  onRefresh: () => void;
+  onUnshare: (l: ShareLink) => Promise<void>;
+}) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    if (!link) return;
+    if (await copyText(link.url)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2" data-share-link={link ? "on" : "off"}>
+      <span className="text-muted-foreground px-1 text-micro font-medium">Public link</span>
+      <div className={cn("bg-background flex h-11 items-center gap-2 rounded-full border pr-1 pl-4 transition-colors", link && "border-line-strong")}>
+        <span className={cn("min-w-0 flex-1 truncate font-mono text-micro", link ? "text-foreground" : "text-faint")} title={link?.url}>
+          {link ? link.url.replace(/^https?:\/\//, "") : "Not shared"}
+        </span>
+        {link ? (
+          <button type="button" onClick={copy} className="bg-primary text-primary-foreground hover:bg-primary/85 inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 text-micro font-medium transition-colors [&_svg]:size-3.5">
+            {copied ? <Check /> : <Copy />}
+            {copied ? "Copied" : "Copy link"}
+          </button>
+        ) : (
+          <button type="button" onClick={onCreate} disabled={busy || !loaded} className="bg-primary text-primary-foreground hover:bg-primary/85 inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-4 text-micro font-medium transition-colors disabled:cursor-default disabled:opacity-60 [&_svg]:size-3.5">
+            {busy && <Loader2 className="animate-spin" />}
+            Create link
+          </button>
+        )}
+      </div>
+      <div className="text-muted-foreground flex h-7 items-center gap-1 px-1 text-micro">
+        {link ? (
+          <>
+            <span className="mr-auto min-w-0 truncate tabular-nums">
+              {when(link.updatedAt)} · {link.views === 0 ? "not opened yet" : `${link.views} ${link.views === 1 ? "view" : "views"}`}
+            </span>
+            <TextButton onClick={onRefresh} disabled={busy} icon={<RefreshCw className={cn(busy && "animate-spin")} />} label="Update" />
+            <a href={link.url} target="_blank" rel="noreferrer noopener" className="hover:text-foreground hover:bg-foreground/5 inline-flex h-7 items-center gap-1 rounded-full px-2 [&_svg]:size-3">
+              <ExternalLink aria-hidden />
+              Open
+            </a>
+            <ArmButton onConfirm={() => onUnshare(link)} label="Turn off" armedLabel="Turn off?" variant="ghost" size="xs" />
+          </>
+        ) : (
+          <span>Unlisted, never indexed by search. Turn it off any time.</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PillButton({ onClick, label, icon }: { onClick: () => void; label: string; icon: React.ReactNode }) {
+  return (
+    <button type="button" onClick={onClick} className="pill text-foreground inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 text-micro font-medium [&_svg]:size-3.5">
       {icon}
-      {!iconOnly && label}
+      {label}
+    </button>
+  );
+}
+
+function TextButton({ onClick, disabled, icon, label }: { onClick: () => void; disabled?: boolean; icon: React.ReactNode; label: string }) {
+  return (
+    <button type="button" onClick={onClick} disabled={disabled} className="hover:text-foreground hover:bg-foreground/5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-full px-2 disabled:opacity-50 [&_svg]:size-3">
+      {icon}
+      {label}
     </button>
   );
 }
@@ -236,6 +304,7 @@ async function copyText(s: string): Promise<boolean> {
 
 function when(ms: number): string {
   const d = new Date(ms);
-  const today = new Date().toDateString() === d.toDateString();
-  return today ? `at ${d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}` : `on ${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  return new Date().toDateString() === d.toDateString()
+    ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
