@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowUpRight, Check, ChevronRight, Copy, RotateCw, Square } from "lucide-react";
+import { ArrowUpRight, Check, ChevronRight, Copy, Link2, LoaderCircle, RotateCw, Square } from "lucide-react";
 import { toast } from "sonner";
 import type { RunDigest, RunOutcome } from "@/lib/api";
 import type { RunStats } from "@/lib/transcript";
@@ -15,6 +15,7 @@ import { fmtTokens, fmtUsd } from "./OutcomeCard";
 import { motion } from "motion/react";
 import { Odometer } from "@/components/viz/motion";
 import { useNow } from "@/hooks/useNow";
+import { copyWhenReady } from "@/lib/clipboard";
 
 /**
  * The run-end pill: one muted, single-line, rounded-full summary per finished run, replacing the
@@ -62,6 +63,7 @@ export function RunPill({
   context,
   onCopy,
   onAgain,
+  onShare,
   events,
 }: {
   outcome: RunOutcome | null;
@@ -75,12 +77,15 @@ export function RunPill({
   context?: ContextHealth | null;
   onCopy?: () => Promise<string>;
   onAgain?: () => void;
+  /** Creates the public link to the last exchange (your last message and the reply) and resolves to its URL; the pill copies it. */
+  onShare?: () => Promise<string>;
   /** The trace, so a finished WATCH reads "Stopped watching <target> · 12m" instead of "Run interrupted". */
   events?: TraceEvent[];
 }) {
   const [open, setOpen] = React.useState(false);
   const watch = React.useMemo(() => (events ? deriveWatch(events) : null), [events]);
   const [copied, setCopied] = React.useState(false);
+  const [shared, setShared] = React.useState<"idle" | "busy" | "copied">("idle");
   const bodyId = React.useId();
   if (!o && !d && !stats) return null;
 
@@ -97,6 +102,24 @@ export function RunPill({
       window.setTimeout(() => setCopied(false), 1600);
     } catch (e) {
       toast.error("Could not copy", { description: e instanceof Error ? e.message : String(e) });
+    }
+  };
+  const share = async () => {
+    if (!onShare || shared === "busy") return;
+    setShared("busy");
+    try {
+      const { text, copied } = await copyWhenReady(onShare());
+      if (copied) {
+        setShared("copied");
+        toast.success("Link to this reply copied", { description: "Your last message and the reply, read-only. Turn it off under ⋯ → Share & export." });
+        window.setTimeout(() => setShared("idle"), 1600);
+      } else {
+        setShared("idle");
+        toast.success("Public link ready", { description: text });
+      }
+    } catch (e) {
+      setShared("idle");
+      toast.error("Could not share", { description: e instanceof Error ? e.message : String(e) });
     }
   };
   const duration = durMs != null && durMs > 0 ? fmtDuration(Math.round(durMs / 1000)) : null;
@@ -257,6 +280,14 @@ export function RunPill({
       </button>
       <span className="ml-1 flex items-center" data-run-pill-actions>
         {onCopy && <Action onClick={copy} icon={copied ? <Check className="text-ok" /> : <Copy />} label={copied ? "Copied" : "Copy transcript"} />}
+        {onShare && (
+          <Action
+            onClick={share}
+            icon={shared === "busy" ? <LoaderCircle className="animate-spin" /> : shared === "copied" ? <Check className="text-ok" /> : <Link2 />}
+            label={shared === "copied" ? "Link copied" : "Copy public link"}
+            title="Copy a public, read-only link to your last message and this reply"
+          />
+        )}
         {onAgain && <Action onClick={onAgain} icon={<RotateCw />} label="Run again" title="Run again — new machine, same brief and repositories" />}
       </span>
       </div>

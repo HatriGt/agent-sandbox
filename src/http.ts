@@ -106,7 +106,7 @@ import { askParkEnabled, askParkGraceMs, askParkTtlSec, parkWaitingBox, shouldPa
 import { safeWorkspacePath } from "./artifact.js";
 import { gitStatus, gitCommitAll, gitPush } from "./git-ops.js";
 import { loadTitles, generateTitle, forgetTitle, saveTitle, cleanTitle } from "./titles.js";
-import { buildShareBody, getShare, isShareKind, listShares, noteShareView, revokeShare, sharePath, shareView, upsertShare, SHARE_MAX_BYTES } from "./shares.js";
+import { buildShareBody, getShare, isPageKind, isShareKind, listShares, noteShareView, revokeShare, sharePath, shareView, upsertShare, SHARE_MAX_BYTES } from "./shares.js";
 import { transcriptFilename, withTask } from "./transcript-format.js";
 import { runDelegateFlow } from "./delegate-flow.js";
 import { sseFrame, streamWatch } from "./watch-sse.js";
@@ -2535,7 +2535,7 @@ app.post("/shares.json", async (req: Request, res: Response) => {
   if (!dashAuthed(req, res)) return;
   const { box, kind, title, task } = (req.body ?? {}) as { box?: string; kind?: string; title?: string; task?: string };
   if (!box || !isBoxName(box)) return void res.status(400).json({ error: "box is required" });
-  if (!isShareKind(kind)) return void res.status(400).json({ error: "kind must be chat, md or json" });
+  if (!isShareKind(kind)) return void res.status(400).json({ error: "kind must be chat, turn, md or json" });
   try {
     ownership.check(box);
     // The opening task is the thread row's; the page's copy only when the row never learned it.
@@ -2564,7 +2564,7 @@ const SHARE_GONE = "This link was turned off, or it never existed.";
 app.get(/^\/s\/([A-Za-z0-9_-]{22})\/data\.json$/, (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   const row = getShare(db, (req.params as Record<string, string>)[0]);
-  if (!row || row.kind !== "chat") return void res.status(404).json({ error: SHARE_GONE });
+  if (!row || !isPageKind(row.kind)) return void res.status(404).json({ error: SHARE_GONE });
   noteShareView(db, row.id);
   res.type("application/json").send(row.body);
 });
@@ -2583,7 +2583,7 @@ app.get(/^\/s\/([A-Za-z0-9_-]{22})\/?$/, (req: Request, res: Response) => {
   res.setHeader("Cache-Control", "no-store");
   const row = getShare(db, (req.params as Record<string, string>)[0]);
   // A .md or .json share's bare address goes to its file; the page is only for the conversation.
-  if (row && row.kind !== "chat") return void res.redirect(302, sharePath(row.id, row.kind));
+  if (row && !isPageKind(row.kind)) return void res.redirect(302, sharePath(row.id, row.kind));
   if (!HAS_WEB) return void res.status(503).type("text/plain").send("Dashboard bundle missing.");
   // The shell for a gone link too: the page itself says it is gone, in the console's own voice.
   res.status(row ? 200 : 404).sendFile(join(WEB_DIST, "index.html"));

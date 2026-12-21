@@ -43,6 +43,8 @@ export function ShareDialog({
 }) {
   const [kind, setKind] = React.useState<ShareKind>("chat");
   const [links, setLinks] = React.useState<Partial<Record<ShareKind, ShareLink>>>({});
+  // Single-exchange links from the Done pill: several per thread, each frozen on its own turn.
+  const [turns, setTurns] = React.useState<ShareLink[]>([]);
   const [busy, setBusy] = React.useState(false);
   const [loaded, setLoaded] = React.useState(false);
   const all = React.useMemo(() => withTask(events, task), [events, task]);
@@ -54,7 +56,10 @@ export function ShareDialog({
     const ctrl = new AbortController();
     api
       .shares(box, ctrl.signal)
-      .then((r) => setLinks(Object.fromEntries(r.shares.map((s) => [s.kind, s]))))
+      .then((r) => {
+        setLinks(Object.fromEntries(r.shares.filter((s) => s.kind !== "turn").map((s) => [s.kind, s])));
+        setTurns(r.shares.filter((s) => s.kind === "turn").reverse());
+      })
       .catch(() => {})
       .finally(() => setLoaded(true));
     return () => ctrl.abort();
@@ -83,7 +88,8 @@ export function ShareDialog({
   const unshare = async (l: ShareLink) => {
     try {
       await api.unshare(l.id);
-      setLinks((x) => ({ ...x, [l.kind]: undefined }));
+      if (l.kind === "turn") setTurns((t) => t.filter((x) => x.id !== l.id));
+      else setLinks((x) => ({ ...x, [l.kind]: undefined }));
       toast.success("Link turned off");
     } catch (e) {
       toast.error("Could not turn the link off", { description: e instanceof Error ? e.message : String(e) });
@@ -114,6 +120,7 @@ export function ShareDialog({
           <p className="text-muted-foreground -mt-2 px-1 text-micro">{fmt.note}</p>
 
           <LinkField link={link} loaded={loaded} busy={busy} onCreate={share} onRefresh={share} onUnshare={unshare} />
+          {turns.length > 0 && <TurnLinks links={turns} onUnshare={unshare} />}
         </div>
       </DialogContent>
     </Dialog>
@@ -272,6 +279,48 @@ function LinkField({
         )}
       </div>
     </div>
+  );
+}
+
+/** Links to one exchange each (the Done pill's link button), newest first: copy, open, turn off. */
+function TurnLinks({ links, onUnshare }: { links: ShareLink[]; onUnshare: (l: ShareLink) => Promise<void> }) {
+  return (
+    <div className="flex flex-col gap-1.5" data-share-turns>
+      <span className="text-muted-foreground px-1 text-micro font-medium">Single replies shared</span>
+      <ul className="tile flex max-h-40 flex-col overflow-y-auto rounded-xl py-1">
+        {links.map((l) => (
+          <TurnRow key={l.id} link={l} onUnshare={onUnshare} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function TurnRow({ link, onUnshare }: { link: ShareLink; onUnshare: (l: ShareLink) => Promise<void> }) {
+  const [copied, setCopied] = React.useState(false);
+  const copy = async () => {
+    if (await copyText(link.url)) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    }
+  };
+  return (
+    <li className="text-muted-foreground flex h-9 items-center gap-1 pr-1 pl-3 text-micro" data-share-turn={link.id}>
+      <span className="text-foreground min-w-0 flex-1 truncate" title={link.lead}>
+        {link.lead || "Reply"}
+      </span>
+      <span className="shrink-0 tabular-nums">
+        {when(link.createdAt)}
+        {link.views > 0 && ` · ${link.views} ${link.views === 1 ? "view" : "views"}`}
+      </span>
+      <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy link"} title="Copy link" className="hover:text-foreground hover:bg-foreground/5 inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-full [&_svg]:size-3.5">
+        {copied ? <Check className="text-ok" /> : <Copy />}
+      </button>
+      <a href={link.url} target="_blank" rel="noreferrer noopener" aria-label="Open" title="Open" className="hover:text-foreground hover:bg-foreground/5 inline-flex size-7 shrink-0 items-center justify-center rounded-full [&_svg]:size-3.5">
+        <ExternalLink aria-hidden />
+      </a>
+      <ArmButton onConfirm={() => onUnshare(link)} label="Turn off" armedLabel="Turn off?" variant="ghost" size="xs" />
+    </li>
   );
 }
 
