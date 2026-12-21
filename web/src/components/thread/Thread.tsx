@@ -955,6 +955,8 @@ export function Thread({
     const r = await api.rename(box.name, t);
     setRenamed({ box: box.name, title: r.title });
   };
+  // The Done pill's link button: the same live chat link the Share sheet shows, refreshed to now.
+  const shareChat = async () => (await api.share(box.name, "chat", title, box.task)).share.url;
   const newFromThis = () => {
     setPrefill({ task: box.task ?? "", repos });
     onNew();
@@ -1503,6 +1505,7 @@ export function Thread({
                 durationSec={durationSec}
                 context={ctxHealth}
                 onAgain={newFromThis}
+                onShare={shareChat}
               />
             )}
             {finished && !sleeping && !loadingTrace && pendingReplies.length === 0 && steps.length > 0 && (

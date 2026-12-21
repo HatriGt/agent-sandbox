@@ -648,7 +648,7 @@ function scheduleItems(kind) {
 /* ───────────────────────────── browser ───────────────────────────── */
 const helperHeaders = () => { try { return { "x-asb-browser": fsx.readFileSync(pathx.join(osx.homedir(), ".asb", "browser.token"), "utf8").trim() }; } catch { return {}; } };
 const browser = await chromium.launch();
-const ctx = await browser.newContext({ bypassCSP: true, viewport: { width: W, height: H }, colorScheme: dark ? "dark" : "light", deviceScaleFactor: Number(flag("dsf", "1")), hasTouch: W < 500, isMobile: W < 500 });
+const ctx = await browser.newContext({ bypassCSP: true, viewport: { width: W, height: H }, colorScheme: dark ? "dark" : "light", deviceScaleFactor: Number(flag("dsf", "1")), hasTouch: W < 500, isMobile: W < 500, ...(flags.includes("--clip") ? { permissions: ["clipboard-read", "clipboard-write"] } : {}) });
 await ctx.addInitScript(
   ([t, d]) => {
     localStorage.setItem("asb-token", t);
@@ -682,6 +682,10 @@ await page.route("**/*", async (route) => {
     }
     case "/browser/install.json":
       return json(route, { ok: true });
+    case "/shares.json": {
+      if (route.request().method() === "POST") { await new Promise((r) => setTimeout(r, 400)); const id = "Xq3vN9pLw2RtYc7KbM4sAe"; return json(route, { share: { id, box: NAME, kind: "chat", title: "Sliding-window rate limiter", path: `/s/${id}`, url: `https://agent-sandbox.ajeethkumar.dev/s/${id}`, bytes: 9000, createdAt: Date.now(), updatedAt: Date.now(), views: 0, lastViewedAt: null } }); }
+      return json(route, { shares: [] });
+    }
     case "/workflows.json":
       return json(route, { limits: {}, dir: ".agent-sandbox/workflows", workflows: [] });
     case "/triggers/for-box.json":

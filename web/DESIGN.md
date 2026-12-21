@@ -2707,3 +2707,5 @@ The repository README carries the same grammar as the console, drawn as animated
   A turned-off link is one surface saying so.
 - Proof: `.shots/share/` (`page-shot.mjs`, `expand-probe.mjs`, `open-sheet.js` with
   `thread-fixture.mjs --eval-file --shot-after`), both schemes, 1440 and 390.
+
+**One-click share from the run-end pill (2026-12-21).** The Done pill carries a link icon beside Run again: one click creates or refreshes the chat link (the same live row the sheet shows, never a second link) and copies its URL. Spinner while it works, a check for 1.6 s, then a toast that names where to turn it off (⋯ → Share & export). The copy goes through `copyWhenReady` (web/src/lib/clipboard.ts): a ClipboardItem holding a promise, written inside the click, because Safari drops a `writeText` that runs after an await. Proof: `thread-fixture.mjs done --clip --eval-file=.shots/share/click-pill-share.js --shot-after`.
