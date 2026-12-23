@@ -3,11 +3,11 @@ import assert from "node:assert/strict";
 import { openMemoryDb } from "../src/db.ts";
 import {
   addressedToAgent, admitFollowup, ciTask, classifyEvent, commandOf, commandReply, commandTask, commandTurn, dedupeKey, enabledFor, excerptLog, FOLLOWUP_MARKER, followupLine,
-  mergeAsk, mergeMethods, mergeRule, repoRole,
+  mergeAsk, mergeMethods, mergeRule, repoRole, scheduledMergeApproved,
   MAX_ATTEMPTS, MAX_COMMANDS, normalizePrefs, parseAddressed, parseReply, REPLY_CLOSE, REPLY_OPEN, reviewTask, subjectOf, summaryComment, type Signal,
 } from "../src/pr-followups.ts";
 import { makeFollowupEngine, type GhRequest } from "../src/pr-followup-engine.ts";
-import { followupsForBox, getAgentPr, hookDeliveries, isListening, mentionsSourceId, rotateHook } from "../src/pr-followup-store.ts";
+import { attachBox, claimFollowup, followupsForBox, getAgentPr, hookDeliveries, isListening, mentionsSourceId, mergeGrantOnBox, rotateHook, updateFollowup } from "../src/pr-followup-store.ts";
 import { isAgentCommand, makeMentionWatcher, payloadOf } from "../src/agent-mentions.ts";
 import { GhRateLimitError } from "../src/repo-watch.ts";
 import type { RunDigest } from "../src/digest.ts";
@@ -192,6 +192,38 @@ test("merge on request: only an explicit ask, only from write access or better; 
   assert.match(turn, /gh pr merge 5 --repo acme\/app --merge --admin/);
   assert.match(commandTurn(pr, c, "add docs", 2), /never a force-push or merge/);
   assert.match(commandTask(pr, c, "add docs", 1), /never merge/);
+  // A merge asked for a later time is scheduled by the box, never handed back to the asker.
+  assert.match(soft, /you cannot wait here, so schedule it/);
+  assert.match(soft, /```schedule brief/);
+  assert.match(soft, /then run exactly `gh pr merge 5 --repo acme\/app --merge`/);
+  assert.match(soft, /Leave `approve: yes` out/);
+  assert.match(t, /then run exactly `gh pr merge 5 --repo acme\/app --merge --admin`/);
+  assert.doesNotMatch(soft, /when it is time/);
+  assert.doesNotMatch(refused, /schedule it/);
+});
+
+test("a merge scheduled from a granted /agent ask is already approved", () => {
+  const grant = { repo: "acme/app", number: 357 };
+  const at = Date.now() + 3_600_000;
+  const task = "Look: gh pr view 357 --repo acme/app. Run gh pr merge 357 --repo acme/app --merge. Comment on SPC-2501 and mark it Done. Target: #357";
+  assert.equal(scheduledMergeApproved(grant, { at, repo: "Acme/App", task }), true);
+  // No grant, a repeating run, another repository, another PR, or a brief the agent flagged: it waits.
+  assert.equal(scheduledMergeApproved(undefined, { at, repo: "acme/app", task }), false);
+  assert.equal(scheduledMergeApproved(grant, { repo: "acme/app", task }), false);
+  assert.equal(scheduledMergeApproved(grant, { at, repo: "acme/other", task }), false);
+  assert.equal(scheduledMergeApproved(grant, { at, task }), false);
+  assert.equal(scheduledMergeApproved(grant, { at, repo: "acme/app", task: "Merge #358 into Production" }), false);
+  assert.equal(scheduledMergeApproved(grant, { at, repo: "acme/app", task: task + " and then gh pr merge 358" }), false);
+  assert.equal(scheduledMergeApproved(grant, { at, repo: "acme/app", task, asked: true }), false);
+  // The grant is kept on the follow-up row and read back by the box that holds it.
+  const db = openMemoryDb();
+  const id = claimFollowup(db, { repo: "Acme/App", number: 357, owner: "o1", kind: "command", dedupeKey: "k1", attempt: 1, subject: "merge at 12.45" })!;
+  attachBox(db, id, "box-1");
+  assert.equal(mergeGrantOnBox(db, "box-1"), undefined);
+  updateFollowup(db, id, { merge: { by: "alice", role: "write", force: false, methods: ["merge"] } });
+  const g = mergeGrantOnBox(db, "box-1")!;
+  assert.deepEqual([g.repo, g.number, g.grant.by], ["acme/app", 357, "alice"]);
+  assert.equal(mergeGrantOnBox(db, "box-2"), undefined);
 });
 
 test("labels: the outcome line and the summary comment", () => {

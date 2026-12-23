@@ -431,6 +431,19 @@ export function mergeRule(ask: MergeAsk, asker: { login: string; role: RepoRole 
   return { ok: true, grant: { by: asker.login, role: asker.role, force, ...(ask.method ? { method: ask.method } : {}), methods, ...(note ? { note } : {}) } };
 }
 
+/**
+ * A merge the agent scheduled from a /agent ask that was itself granted a merge: the ask on the PR
+ * is the approval, so the schedule starts live instead of waiting paused for a tap in the console
+ * (the asker is on GitHub, not in the chat). Only a one-time run, on the granted repository, that
+ * names the granted PR and no other; anything else, or a brief the agent flagged, still waits.
+ */
+export function scheduledMergeApproved(grant: { repo: string; number: number } | undefined, p: { at?: number; repo?: string; task: string; asked?: boolean }): boolean {
+  if (!grant || p.asked || !p.at) return false;
+  if (!p.repo || p.repo.toLowerCase() !== grant.repo.toLowerCase()) return false;
+  const named = [...p.task.matchAll(/(?:#|\bpull\/|\bpr\s+(?:(?:merge|view|comment|checks|diff)\s+)?#?)(\d+)\b/gi)].map((m) => Number(m[1]));
+  return named.includes(grant.number) && named.every((n) => n === grant.number);
+}
+
 /** The task section that lets (or stops) a merge. Present only when the ask was to merge. */
 const mergeSection = (pr: PrRef, m: MergeRule): string => {
   const n = pr.number;
@@ -447,7 +460,7 @@ const mergeSection = (pr: PrRef, m: MergeRule): string => {
       ? `- This is a force merge from an admin: run \`${cmd}\`. \`--admin\` steps over branch protection (required reviews and checks are not waited for), so say in the reply that the admin override was used and name what it skipped (e.g. "review required", a failing check).`
       : `- Run \`${cmd}\` when GitHub reports it mergeable and nothing blocks it. Never add \`--admin\`: a required review, a failing check or an unresolved thread means no merge — report exactly what blocks it instead.`,
     `- ${g.methods.length ? `The repository allows: ${g.methods.join(", ")}. ` : ""}Use the method the ask names, otherwise the first allowed one; if GitHub refuses the method, try the next allowed one. Do not delete the branch unless asked.`,
-    `- An ask for a later time ("after 6 pm"): you cannot wait here. Merge now only if that time has already passed; otherwise do not merge, say so, and ask for \`${AGENT_COMMAND} merge\` when it is time.`,
+    `- An ask for a later time ("around 12.45 pm Dubai time", "after 6 pm"): you cannot wait here, so schedule it. Check \`date -u\` first; if that time has already passed, merge now. Otherwise do not merge now and do none of what the ask wants done after the merge: write one \`\`\`schedule brief (the SCHEDULE rules in your instructions) that carries the whole ask. \`when:\` is the ISO time with its UTC offset in the timezone the ask names ("around" means that time), \`repo: ${pr.repo}\`, \`target: #${n}\`. The steps start with the look above, then run exactly \`${cmd}\`, then everything else the ask wants after the merge (a ticket comment, an assignee, a status), one step each, with every ticket key, person and status looked up now and written into the brief. \`stop if\` names the PR being closed, already merged, or not mergeable${g.force ? "" : " (a required review, a failing check, a conflict)"}. \`report: pr comment\`. Leave \`approve: yes\` out: this ask on the PR is the approval, so the run is live the moment the brief is written and nobody has to tap anything. The reply then says nothing is merged yet, what is scheduled and for when (in the asker's timezone), and what the run will do after the merge.`,
     `- The reply says whether it merged and names the merge commit (\`gh pr view ${n} --repo ${pr.repo} --json mergeCommit\`), or what stopped it.`,
   ].join("\n");
 };

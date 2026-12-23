@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import type { Db } from "./db.js";
 import type { SecretBox } from "./secretbox.js";
-import type { FollowupKind, FollowupView, ReviewComment } from "./pr-followups.js";
+import type { FollowupKind, FollowupView, MergeGrant, ReviewComment } from "./pr-followups.js";
 import { newSecret } from "./triggers.js";
 
 /**
@@ -165,7 +165,8 @@ export function claimFollowup(
   return r.changes ? Number(r.lastInsertRowid) : null;
 }
 
-export function updateFollowup(db: Db, id: number, u: { subject?: string; comments?: ReviewComment[] }): void {
+export function updateFollowup(db: Db, id: number, u: { subject?: string; comments?: ReviewComment[]; merge?: MergeGrant }): void {
+  if (u.merge) db.prepare(`UPDATE pr_followups SET merge_json = ? WHERE id = ?`).run(JSON.stringify(u.merge), id);
   if (u.subject) db.prepare(`UPDATE pr_followups SET subject = ? WHERE id = ?`).run(u.subject, id);
   if (u.comments) db.prepare(`UPDATE pr_followups SET comments_json = ? WHERE id = ?`).run(JSON.stringify(u.comments), id);
 }
@@ -200,6 +201,22 @@ export function listeningFollowup(db: Db, repo: string, number: number, now = Da
     .prepare(`SELECT * FROM pr_followups WHERE repo = ? AND number = ? AND kind = 'command' AND box IS NOT NULL AND listen_until > ? ORDER BY id DESC LIMIT 1`)
     .get(lc(repo), number, now) as Record<string, any> | undefined;
   return r ? toRow(r) : undefined;
+}
+
+/**
+ * The pull request this box was allowed to merge, by its latest granted /agent ask: what makes a
+ * merge it schedules for later already approved (src/pr-followups.ts scheduledMergeApproved).
+ */
+export function mergeGrantOnBox(db: Db, box: string): { repo: string; number: number; grant: MergeGrant } | undefined {
+  const r = db.prepare(`SELECT repo, number, merge_json FROM pr_followups WHERE box = ? AND merge_json IS NOT NULL ORDER BY id DESC LIMIT 1`).get(box) as
+    | { repo: string; number: number; merge_json: string }
+    | undefined;
+  if (!r) return undefined;
+  try {
+    return { repo: r.repo, number: r.number, grant: JSON.parse(r.merge_json) as MergeGrant };
+  } catch {
+    return undefined;
+  }
 }
 
 /** Is this box inside a listening window (so no policy may destroy it yet)? */

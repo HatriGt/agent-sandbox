@@ -46,8 +46,10 @@ for a force merge gets the plain merge and is told why. The reply names the merg
 when the override was used and what it skipped, and the controller log carries one
 `[followup] … merge allowed/refused` line per ask. "Don't merge", "merge conflict", "merge main
 into this branch" and "after the merge" are not merge asks. An ask for a later time ("merge after
-6 pm") cannot wait in the sandbox: the agent merges only if the time has passed and otherwise asks
-for a `/agent merge` when it is time.
+6 pm") is scheduled: the agent merges now only if the time has passed, and otherwise writes a schedule
+brief for that time carrying the merge command and everything the ask wants done after it. The ask
+on the PR is the approval: a one-time run from that sandbox, on that repository, naming that PR and
+no other, starts live with no Approve tap; the run reports back as a PR comment.
 
 ## How comments reach the controller
 
