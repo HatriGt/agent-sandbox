@@ -44,6 +44,8 @@ export interface MentionDeps {
   get(owner: string, login: string, path: string, etag?: string): Promise<MentionAnswer>;
   /** The owner's "Answer /agent on any PR" setting. */
   enabled(owner: string): boolean;
+  /** The shared operator owner: it answers for a GitHub login only when no signed-in user holds that login. */
+  operator?: string;
   log?(m: string): void;
   now?(): number;
 }
@@ -111,6 +113,22 @@ export function payloadOf(issue: GhIssue, comment: GhComment): Record<string, un
 export function isAgentCommand(issue: GhIssue, comment: GhComment): boolean {
   if (!issue.pull_request) return false;
   return addressedToAgent(String(comment.body ?? ""));
+}
+
+/**
+ * One owner per GitHub login. The same login is often connected twice, on the operator and on the
+ * person's own account, and whichever read the comment first adopted the PR: the run then carried
+ * the operator's integrations (its Jira sign-in, its skills) instead of the person's. A signed-in
+ * user's account wins over the operator; between users the first listed keeps it.
+ */
+export function oneOwnerPerLogin<T extends { owner: string; login: string }>(accounts: T[], operator?: string): T[] {
+  const by = new Map<string, T>();
+  for (const a of accounts) {
+    const k = a.login.toLowerCase();
+    const cur = by.get(k);
+    if (!cur || (cur.owner === operator && a.owner !== operator)) by.set(k, a);
+  }
+  return [...by.values()];
 }
 
 export function makeMentionWatcher(d: MentionDeps) {
@@ -242,8 +260,8 @@ export function makeMentionWatcher(d: MentionDeps) {
       }
       // Every due account is read at once: one slow account never delays another's comment.
       await Promise.all(
-        accounts
-          .filter((a) => d.enabled(a.owner) && (nextAt.get(a.login) ?? 0) <= now())
+        oneOwnerPerLogin(accounts.filter((a) => d.enabled(a.owner)), d.operator)
+          .filter((a) => (nextAt.get(a.login) ?? 0) <= now())
           .map(async (a) => {
             const k = `${a.owner}\u0000${a.login}`;
             try {
