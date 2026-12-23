@@ -143,8 +143,8 @@ import { GhRateLimitError, makeRepoWatcher, rateInfoOf } from "./repo-watch.js";
 import { makeMentionWatcher } from "./agent-mentions.js";
 import { makeFollowupEngine, type GhRequest } from "./pr-followup-engine.js";
 import { registerFollowupRoutes } from "./pr-followup-routes.js";
-import { followupsForBox } from "./pr-followup-store.js";
-import { followupLine, normalizePrefs, type FollowupPrefs } from "./pr-followups.js";
+import { followupsForBox, mergeGrantOnBox } from "./pr-followup-store.js";
+import { followupLine, normalizePrefs, scheduledMergeApproved, type FollowupPrefs } from "./pr-followups.js";
 import { registerTriggerRoutes } from "./trigger-routes.js";
 import { hookAuditPath, hookBodyParser } from "./hooks.js";
 import { bumpScheduleStamp, createTrigger, firstSighting, getTriggerById, heldBySchedule, listTriggers, logDelivery, pruneDeliveries, scheduleStamp, setBriefChecks, type TriggerRow } from "./trigger-store.js";
@@ -1171,6 +1171,8 @@ const proposeAutomations = (box: string, owner: string, log: string, startedBy: 
   if (!proposals.length) return;
   const parent = startedBy?.kind === "trigger" ? getTriggerById(db, startedBy.triggerId) : undefined;
   const existing = listTriggers(db, owner);
+  // A /agent ask that was granted a merge has already approved the merge it schedules for later.
+  const grant = startedBy?.kind === "followup" ? mergeGrantOnBox(db, box) : undefined;
   for (const p of proposals) {
     if (existing.length >= 50) break;
     // Read from the live log on every sweep: one row per proposal per thread, and a dismissed one stays gone.
@@ -1180,7 +1182,8 @@ const proposeAutomations = (box: string, owner: string, log: string, startedBy: 
     // The agent's own title when it gave one (no time in it); else the task's first sentence.
     const name = p.title || p.task.split(/[.!?](?=\s|$)/)[0].trim().slice(0, 80) || (p.scope === "automation" ? "Automation" : "Follow-up");
     // Routine work starts on its own; critical work (or work the agent flagged) waits for the owner.
-    const ask = automateNeedsApproval(p.cron ?? "", p.task, p.asked);
+    const granted = scheduledMergeApproved(grant, { ...(p.at ? { at: p.at } : {}), ...(p.repo ? { repo: p.repo } : {}), task: p.task, ...(p.asked ? { asked: true } : {}) });
+    const ask = granted ? undefined : automateNeedsApproval(p.cron ?? "", p.task, p.asked);
     // A repo the task names ("in repo acme/api", a github.com URL) is cloned when it fires.
     const repo = p.repo ?? parent?.repos?.[0] ?? p.task.match(/(?:\brepo(?:sitory)?\s+|github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?(?=[\s,;:)]|\.?$|\.\s)/i)?.[1];
     // A brief (a ```schedule fence) travels whole, with where it came from: the chat, the user's
@@ -1212,7 +1215,7 @@ const proposeAutomations = (box: string, owner: string, log: string, startedBy: 
       { proposed: !!ask, sourceBox: box, scope: p.scope }
     );
     existing.push(row);
-    auditTrigger(owner, ask ? "trigger.propose" : "trigger.auto-create", { trigger: row.id, box, scope: p.scope, ...(ask ? { why: ask } : {}) });
+    auditTrigger(owner, ask ? "trigger.propose" : "trigger.auto-create", { trigger: row.id, box, scope: p.scope, ...(ask ? { why: ask } : {}), ...(granted && grant ? { approvedBy: `@${grant.grant.by} on ${grant.repo}#${grant.number}` } : {}) });
     console.error(`[triggers] ${box} ${ask ? `proposed (${ask})` : "scheduled"} ${p.scope} ${row.id}: ${p.at ? new Date(p.at).toISOString() : p.cron} — ${name}${p.brief ? ` (brief: ${p.brief.steps.length} steps, ${p.brief.needs.length} needs)` : ""}`);
     // The brief's needs are judged now, while the user is still in the chat that wrote it, so a
     // missing sign-in shows on the card today and not as a stalled box at fire time.

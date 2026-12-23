@@ -659,6 +659,11 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS shares_owner_box ON shares(owner, box, kind);
   `,
+  `
+  -- A /agent ask that was granted a merge (src/pr-followups.ts mergeRule): who asked and with what
+  -- override. A merge that ask scheduled for later is live without a second approval.
+  ALTER TABLE pr_followups ADD COLUMN merge_json TEXT;
+  `,
 ];
 
 export function openDb(dataDir: string): Db {

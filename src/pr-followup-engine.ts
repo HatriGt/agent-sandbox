@@ -284,6 +284,7 @@ export function makeFollowupEngine(d: EngineDeps) {
       subject = subjectOf(s);
       updateFollowup(d.db, id, { comments: [comment], subject });
       const merge = await mergeRuleFor(apr.owner, s.repo, s.author, s.command);
+      if (merge?.ok) updateFollowup(d.db, id, { merge: merge.grant });
       if (merge) log(`[followup] ${tag}: merge ${merge.ok ? `allowed for @${s.author} (${merge.grant.role}${merge.grant.force ? ", admin override" : ""})` : `refused: ${merge.reason}`}`);
       // The sandbox from the last reply is still listening: this ask is its next turn, not a new box.
       const live = d.continueFollowup ? listeningFollowup(d.db, apr.repo, apr.number, now()) : undefined;
