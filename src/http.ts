@@ -5957,6 +5957,7 @@ const mentionWatcher = makeMentionWatcher({
   engine: followups,
   log: (m) => console.error(m),
   enabled: (owner) => loadFollowupPrefs(owner).commandAnywhere,
+  operator: OPERATOR_OWNER,
   accounts: async () => {
     const out: Array<{ owner: string; login: string }> = [];
     const owners = [OPERATOR_OWNER, ...listUsers(db).map((u) => u.id)];

@@ -8,7 +8,7 @@ import {
 } from "../src/pr-followups.ts";
 import { makeFollowupEngine, type GhRequest } from "../src/pr-followup-engine.ts";
 import { attachBox, claimFollowup, followupsForBox, getAgentPr, hookDeliveries, isListening, mentionsSourceId, mergeGrantOnBox, rotateHook, updateFollowup } from "../src/pr-followup-store.ts";
-import { isAgentCommand, makeMentionWatcher, payloadOf } from "../src/agent-mentions.ts";
+import { isAgentCommand, makeMentionWatcher, oneOwnerPerLogin, payloadOf } from "../src/agent-mentions.ts";
 import { GhRateLimitError } from "../src/repo-watch.ts";
 import type { RunDigest } from "../src/digest.ts";
 
@@ -593,6 +593,13 @@ test("engine: adoption needs the owner's token to read the PR; the toggle off sk
 });
 
 /* ───────────── the PR comment poller ───────────── */
+
+test("a login connected on the operator and on a user is answered as the user", () => {
+  const both = [{ owner: "operator", login: "Alice" }, { owner: "u1", login: "alice" }, { owner: "operator", login: "bot" }, { owner: "u2", login: "alice" }];
+  assert.deepEqual(oneOwnerPerLogin(both, "operator"), [{ owner: "u1", login: "alice" }, { owner: "operator", login: "bot" }]);
+  // No operator named (token mode): the first listed keeps the login.
+  assert.deepEqual(oneOwnerPerLogin(both), [{ owner: "operator", login: "Alice" }, { owner: "operator", login: "bot" }]);
+});
 
 let clock = Date.parse("2026-10-22T05:00:00Z");
 const listedPr = (number: number, over: Record<string, unknown> = {}) => ({
