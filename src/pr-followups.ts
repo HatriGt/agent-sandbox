@@ -387,8 +387,12 @@ export function mergeAsk(command: string): MergeAsk | undefined {
   const t = command.toLowerCase().replace(/\s+/g, " ");
   if (!/\bmerg(e|es|ed|ing)\b/.test(t)) return undefined;
   if (/\b(don'?t|do not|never|not|without|no|stop|avoid)\s+(force[- ]?|admin[- ]?|auto[- ]?)?merg/.test(t)) return undefined;
-  if (/\bmerg(e|es|ed|ing)\s+(conflicts?|requests?|queue|commits?|base|main|master|develop|origin|upstream|from|in|into)\b/.test(t)) return undefined;
-  if (/\b(after|before|once|when|until|post|pre)[- ](the |it'?s |its |this |being )?merg/.test(t)) return undefined;
+  // A mention that is not the ask ("merge conflict", "after the merge") is set aside; what is left
+  // must still ask for a merge, so "merge this at 5 and after the merge update the ticket" is one.
+  const rest = t
+    .replace(/\bmerg(e|es|ed|ing)\s+(conflicts?|requests?|queue|commits?|base|main|master|develop|origin|upstream|from|in|into)\b/g, " ")
+    .replace(/\b(after|before|once|when|until|post|pre)[- ](the |it'?s |its |this |being )?merg(e|es|ed|ing)?\b/g, " ");
+  if (!/\bmerg(e|es|ed|ing)\b/.test(rest)) return undefined;
   const force = /\b(force|forced|admin|override|bypass)\b/.test(t);
   const method: MergeMethod | undefined = /\bsquash/.test(t) ? "squash" : /\brebase/.test(t) ? "rebase" : undefined;
   return { force, ...(method ? { method } : {}) };

@@ -151,6 +151,10 @@ test("merge on request: only an explicit ask, only from write access or better; 
   assert.deepEqual(mergeAsk("merge it"), { force: false });
   assert.deepEqual(mergeAsk("squash and merge when green"), { force: false, method: "squash" });
   assert.deepEqual(mergeAsk("admin override and merge this pr after 6.30PM Dubai time"), { force: true });
+  // A second mention that is not the ask does not cancel the one that is.
+  assert.deepEqual(mergeAsk('merge this at 11:45 UTC and then add a comment that says "post-merge step done"'), { force: false });
+  assert.deepEqual(mergeAsk("force merge this at 5pm and after the merge update the Jira ticket"), { force: true });
+  assert.deepEqual(mergeAsk("fix the merge conflict and then merge it"), { force: false });
   for (const no of ["don't merge yet", "do not merge", "fix the merge conflict", "merge main into this branch", "after the merge, tag it", "review before merging", "add a test"])
     assert.equal(mergeAsk(no), undefined, no);
   // GitHub's permission answer → a role; custom roles fall back to the base permission.
